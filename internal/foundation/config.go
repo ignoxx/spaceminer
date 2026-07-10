@@ -40,11 +40,11 @@ func AssetRoot(executable string) string {
 }
 
 func ClientWindow() Window {
-	return Window{Title: "Spaceminer — Client Foundation", Width: DefaultWindowWidth, Height: DefaultWindowHeight}
+	return Window{Title: "debug", Width: DefaultWindowWidth, Height: DefaultWindowHeight}
 }
 
 func ShowcaseWindow() Window {
-	return Window{Title: "Spaceminer — Offline Showcase", Width: DefaultWindowWidth, Height: DefaultWindowHeight}
+	return Window{Title: "debug", Width: DefaultWindowWidth, Height: DefaultWindowHeight}
 }
 
 func (w Window) Validate() error {
