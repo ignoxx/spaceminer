@@ -1,0 +1,117 @@
+// Package ebitenapp renders presentation scenes with Ebitengine.
+package ebitenapp
+
+import (
+	"fmt"
+	"image/color"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	text "github.com/hajimehoshi/ebiten/v2/text/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+	"golang.org/x/image/font/basicfont"
+
+	"github.com/ignoxx/spaceminer/internal/foundation"
+	"github.com/ignoxx/spaceminer/internal/presentation"
+)
+
+var fallbackFace = text.NewGoXFace(basicfont.Face7x13)
+
+type game struct {
+	scene presentation.Scene
+}
+
+// Run opens a desktop window and draws the supplied renderer-neutral scene.
+func Run(scene presentation.Scene, window foundation.Window) error {
+	if err := window.Validate(); err != nil {
+		return err
+	}
+	ebiten.SetWindowSize(window.Width, window.Height)
+	ebiten.SetWindowTitle(window.Title)
+	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	return ebiten.RunGame(&game{scene: scene})
+}
+
+func (g *game) Update() error { return nil }
+
+func (g *game) Layout(_, _ int) (int, int) {
+	return foundation.ReferenceWidth, foundation.ReferenceHeight
+}
+
+func (g *game) Draw(screen *ebiten.Image) {
+	palette := struct {
+		space, star, cyan, cyanSoft, amber, panel, text, muted color.RGBA
+	}{
+		space:    color.RGBA{R: 4, G: 9, B: 20, A: 255},
+		star:     color.RGBA{R: 148, G: 190, B: 214, A: 180},
+		cyan:     color.RGBA{R: 72, G: 224, B: 226, A: 255},
+		cyanSoft: color.RGBA{R: 31, G: 101, B: 119, A: 190},
+		amber:    color.RGBA{R: 255, G: 183, B: 77, A: 255},
+		panel:    color.RGBA{R: 9, G: 24, B: 43, A: 232},
+		text:     color.RGBA{R: 224, G: 242, B: 246, A: 255},
+		muted:    color.RGBA{R: 125, G: 158, B: 173, A: 255},
+	}
+
+	screen.Fill(palette.space)
+	for i, star := range g.scene.Stars {
+		radius := float32(1 + i%3)
+		vector.FillCircle(screen, star.X, star.Y, radius, palette.star, true)
+	}
+
+	// The station is a calm landmark, not gameplay geometry.
+	vector.FillCircle(screen, 590, 710, 112, color.RGBA{R: 12, G: 48, B: 66, A: 255}, true)
+	vector.StrokeCircle(screen, 590, 710, 155, 7, palette.cyanSoft, true)
+	vector.StrokeCircle(screen, 590, 710, 205, 3, palette.cyanSoft, true)
+	vector.StrokeLine(screen, 385, 710, 795, 710, 3, palette.cyanSoft, true)
+	vector.StrokeLine(screen, 590, 505, 590, 915, 3, palette.cyanSoft, true)
+	drawText(screen, "STATION / SAFE ZONE", 430, 970, 2.2, palette.cyan)
+
+	for _, object := range g.scene.Placeholders {
+		drawPlaceholder(screen, object, palette.amber, palette.panel, palette.text)
+	}
+
+	// Immediate-mode HUD panels are edge-anchored on the reference canvas.
+	vector.FillRect(screen, 72, 64, 700, 182, palette.panel, false)
+	vector.StrokeRect(screen, 72, 64, 700, 182, 3, palette.cyanSoft, true)
+	drawText(screen, "SPACEMINER", 110, 98, 3.2, palette.text)
+	drawText(screen, g.scene.Mode, 112, 168, 2.0, palette.cyan)
+
+	vector.FillRect(screen, 72, 1190, 760, 178, palette.panel, false)
+	vector.StrokeRect(screen, 72, 1190, 760, 178, 3, palette.cyanSoft, true)
+	drawText(screen, "HULL", 112, 1225, 1.8, palette.muted)
+	drawBar(screen, 250, 1227, 500, 24, 0.82, palette.cyan, palette.cyanSoft)
+	drawText(screen, "ENERGY", 112, 1288, 1.8, palette.muted)
+	drawBar(screen, 250, 1290, 500, 24, 0.64, palette.amber, palette.cyanSoft)
+
+	vector.FillRect(screen, 1885, 64, 603, 142, palette.panel, false)
+	vector.StrokeRect(screen, 1885, 64, 603, 142, 3, palette.cyanSoft, true)
+	drawText(screen, "PLACEHOLDER ASSETS ACTIVE", 1925, 100, 1.8, palette.amber)
+	drawText(screen, "DETERMINISTIC PRESENTATION FIXTURE", 1925, 154, 1.4, palette.muted)
+}
+
+func drawPlaceholder(screen *ebiten.Image, object presentation.PlaceholderObject, accent, panel, textColor color.RGBA) {
+	half := object.Size / 2
+	x := object.At.X - half
+	y := object.At.Y - half
+	vector.FillRect(screen, x, y, object.Size, object.Size, panel, false)
+	vector.StrokeRect(screen, x, y, object.Size, object.Size, 5, accent, true)
+	vector.StrokeLine(screen, x+16, y+16, x+object.Size-16, y+object.Size-16, 4, accent, true)
+	vector.StrokeLine(screen, x+object.Size-16, y+16, x+16, y+object.Size-16, 4, accent, true)
+	drawText(screen, object.Label, float64(x), float64(y+object.Size+22), 1.5, textColor)
+}
+
+func drawBar(screen *ebiten.Image, x, y, width, height float32, value float32, fill, track color.RGBA) {
+	vector.FillRect(screen, x, y, width, height, track, false)
+	vector.FillRect(screen, x, y, width*value, height, fill, false)
+}
+
+func drawText(screen *ebiten.Image, value string, x, y, scale float64, clr color.RGBA) {
+	op := &text.DrawOptions{}
+	op.GeoM.Scale(scale, scale)
+	op.GeoM.Translate(float64(x), float64(y))
+	op.ColorScale.ScaleWithColor(clr)
+	text.Draw(screen, value, fallbackFace, op)
+}
+
+func MissingAssetMessage(path string) string {
+	return fmt.Sprintf("missing asset %q; using explicit placeholder", path)
+}
