@@ -52,3 +52,41 @@ easy to change without a game-server connection: the `showcase` executable is
 the offline presentation laboratory for ships, asteroid cracks, lasers, trails,
 shaders, bloom, anti-aliasing, and stat bars. Missing assets must render a
 clear placeholder and be reported by validation.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for `ignoxx/spaceminer`. See
+`docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The repository uses the canonical five-role triage vocabulary. See
+`docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This is a single-context repository with `CONTEXT.md` and `docs/adr/` at the
+root. See `docs/agents/domain.md`.
+
+## Engineering rules
+
+- Mutable game state has exactly one owning actor and is modified only while
+  that actor processes messages.
+- Actors and goroutines communicate through messages. Never share or directly
+  mutate another actor's state; message payloads must be immutable or treated
+  as immutable after sending.
+- Do not use application-level mutexes to coordinate game state. Preserve actor
+  ownership and solve coordination through messages.
+- Implement the smallest complete solution that satisfies the current ticket,
+  GDC, and ADRs. If a problem can be solved simpler, propose it.
+- Prefer cohesive local code. Extract shared logic only when real duplication
+  or a required shared invariant exists.
+- If a tradeoff is required, choose correctness and robustness over short-term
+  convenience, without expanding beyond the accepted MVP scope.
+- Preserve unrelated changes and avoid unrelated refactors.
+- Optimize from measurements without weakening accepted behavior.
+- Use `ctx.Forward(pid)` for the exact current message when the forwarding actor
+  should become its sender. Use `ctx.Send(pid, msg)` for new or transformed
+  messages. `Forward` does not preserve the original sender.
