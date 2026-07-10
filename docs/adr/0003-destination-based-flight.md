@@ -1,0 +1,3 @@
+# Destination-based flight
+
+Flight is destination-based rather than a continuously held stop/start movement mode. A click sends a `MoveTo` intent, the client predicts travel immediately, and the server simulates toward the latest accepted destination until it is reached or another rule interrupts it. While LMB is held, the client sends immediately and then only when the world point under the cursor changes by a configurable threshold initially equivalent to four screen pixels at the current zoom, capped at 10 Hz; releasing LMB sends no stop command, so the ship continues toward the last received destination.
