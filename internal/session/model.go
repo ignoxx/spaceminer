@@ -8,13 +8,30 @@ type Identity struct {
 }
 
 type ShipDefinition struct {
-	ID   string
-	Name string
+	ID, Name, Description, Role, Visual                          string
+	Speed, BatteryCapacity, EnergyRegeneration                   float64
+	MiningSpeed, MiningRange, DrillStrength, RadiationResistance float64
+	CargoCapacity                                                uint32
 }
 
+type BiomeDefinition struct {
+	ID, Name, Background string
+	Radiation            float64
+}
+type AsteroidFamilyDefinition struct{ ID, Name, Visual string }
+type ResourceDefinition struct {
+	ID, Name, Icon string
+	CreditValue    uint32
+}
+type AchievementDefinition struct{ ID, Name, Description, Icon string }
+
 type PublicContent struct {
-	Version string
-	Ships   []ShipDefinition
+	Version          string
+	Ships            []ShipDefinition
+	Biomes           []BiomeDefinition
+	AsteroidFamilies []AsteroidFamilyDefinition
+	Resources        []ResourceDefinition
+	Achievements     []AchievementDefinition
 }
 
 type WorldSnapshot struct {

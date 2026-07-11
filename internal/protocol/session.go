@@ -94,25 +94,56 @@ func MarshalRejection(required uint64, reason string) ([]byte, error) {
 }
 
 func MarshalInitialState(state session.InitialState) ([][]byte, error) {
-	ships := make([]*spaceminerpb.ShipDefinition, len(state.Content.Ships))
-	for i, ship := range state.Content.Ships {
-		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name}
+	publicContent, err := publicContentMessage(state.Content)
+	if err != nil {
+		return nil, err
 	}
 	messages := []*spaceminerpb.ServerEnvelope{
 		{Payload: &spaceminerpb.ServerEnvelope_Authenticated{Authenticated: &spaceminerpb.Authenticated{AccountId: state.Identity.AccountID, SessionId: state.Identity.SessionID, DisplayName: state.Identity.DisplayName}}},
-		{Payload: &spaceminerpb.ServerEnvelope_PublicContent{PublicContent: &spaceminerpb.PublicContentSnapshot{Version: state.Content.Version, Ships: ships}}},
+		publicContent,
 		{Payload: &spaceminerpb.ServerEnvelope_World{World: &spaceminerpb.WorldSnapshot{UniverseId: state.World.UniverseID, PlayerShipId: state.World.PlayerShipID, X: state.World.X, Y: state.World.Y}}},
 		{Payload: &spaceminerpb.ServerEnvelope_InputEnabled{InputEnabled: &spaceminerpb.InputEnabled{}}},
 	}
 	encoded := make([][]byte, len(messages))
 	for i, message := range messages {
-		var err error
 		encoded[i], err = proto.Marshal(message)
 		if err != nil {
 			return nil, fmt.Errorf("encode initial message %d: %w", i, err)
 		}
 	}
 	return encoded, nil
+}
+
+func MarshalPublicContent(value session.PublicContent) ([]byte, error) {
+	message, err := publicContentMessage(value)
+	if err != nil {
+		return nil, err
+	}
+	return proto.Marshal(message)
+}
+
+func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnvelope, error) {
+	ships := make([]*spaceminerpb.ShipDefinition, len(value.Ships))
+	for i, ship := range value.Ships {
+		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance}
+	}
+	biomes := make([]*spaceminerpb.BiomeDefinition, len(value.Biomes))
+	for i, v := range value.Biomes {
+		biomes[i] = &spaceminerpb.BiomeDefinition{Id: v.ID, Name: v.Name, Background: v.Background, Radiation: v.Radiation}
+	}
+	families := make([]*spaceminerpb.AsteroidFamilyDefinition, len(value.AsteroidFamilies))
+	for i, v := range value.AsteroidFamilies {
+		families[i] = &spaceminerpb.AsteroidFamilyDefinition{Id: v.ID, Name: v.Name, Visual: v.Visual}
+	}
+	resources := make([]*spaceminerpb.ResourceDefinition, len(value.Resources))
+	for i, v := range value.Resources {
+		resources[i] = &spaceminerpb.ResourceDefinition{Id: v.ID, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue}
+	}
+	achievements := make([]*spaceminerpb.AchievementDefinition, len(value.Achievements))
+	for i, v := range value.Achievements {
+		achievements[i] = &spaceminerpb.AchievementDefinition{Id: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon}
+	}
+	return &spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PublicContent{PublicContent: &spaceminerpb.PublicContentSnapshot{Version: value.Version, Ships: ships, Biomes: biomes, AsteroidFamilies: families, Resources: resources, Achievements: achievements}}}, nil
 }
 
 func UnmarshalServer(data []byte) (*spaceminerpb.ServerEnvelope, error) {

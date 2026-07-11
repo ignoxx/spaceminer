@@ -1,0 +1,168 @@
+// Package content loads and validates immutable authored gameplay snapshots.
+package content
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+type Ship struct {
+	ID                  string  `toml:"id"`
+	Name                string  `toml:"name"`
+	Description         string  `toml:"description"`
+	Role                string  `toml:"role"`
+	Visual              string  `toml:"visual"`
+	Speed               float64 `toml:"speed"`
+	CargoCapacity       uint32  `toml:"cargo_capacity"`
+	BatteryCapacity     float64 `toml:"battery_capacity"`
+	EnergyRegeneration  float64 `toml:"energy_regeneration"`
+	MiningSpeed         float64 `toml:"mining_speed"`
+	MiningRange         float64 `toml:"mining_range"`
+	DrillStrength       float64 `toml:"drill_strength"`
+	RadiationResistance float64 `toml:"radiation_resistance"`
+}
+
+type Biome struct {
+	ID         string  `toml:"id"`
+	Name       string  `toml:"name"`
+	Background string  `toml:"background"`
+	Radiation  float64 `toml:"radiation"`
+}
+
+type AsteroidFamily struct {
+	ID     string `toml:"id"`
+	Name   string `toml:"name"`
+	Visual string `toml:"visual"`
+}
+
+type Resource struct {
+	ID          string `toml:"id"`
+	Name        string `toml:"name"`
+	Icon        string `toml:"icon"`
+	CreditValue uint32 `toml:"credit_value"`
+}
+
+type Achievement struct {
+	ID          string `toml:"id"`
+	Name        string `toml:"name"`
+	Description string `toml:"description"`
+	Icon        string `toml:"icon"`
+}
+
+type LootEntry struct {
+	ResourceID string  `toml:"resource_id"`
+	Weight     float64 `toml:"weight"`
+}
+
+type LootTable struct {
+	ID               string      `toml:"id"`
+	AsteroidFamilyID string      `toml:"asteroid_family_id"`
+	Entries          []LootEntry `toml:"entry"`
+}
+
+type Public struct {
+	Version              string
+	CompatibilityVersion uint64
+	Ships                []Ship
+	Biomes               []Biome
+	AsteroidFamilies     []AsteroidFamily
+	Resources            []Resource
+	Achievements         []Achievement
+}
+
+// Snapshot has no exported mutable fields. Accessors return copies so a loaded
+// snapshot can safely be treated as immutable after it crosses an actor boundary.
+type Snapshot struct {
+	version    string
+	public     Public
+	lootTables map[string]LootTable
+	warnings   []string
+}
+
+func newSnapshot(public Public, lootTables map[string]LootTable, warnings []string) *Snapshot {
+	return newSnapshotWithVersion(public.Version, public, lootTables, warnings)
+}
+
+func newSnapshotWithVersion(version string, public Public, lootTables map[string]LootTable, warnings []string) *Snapshot {
+	return &Snapshot{version: version, public: clonePublic(public), lootTables: cloneLootTables(lootTables), warnings: slices.Clone(warnings)}
+}
+
+func (s *Snapshot) Public() Public               { return clonePublic(s.public) }
+func (s *Snapshot) Version() string              { return s.version }
+func (s *Snapshot) PublicVersion() string        { return s.public.Version }
+func (s *Snapshot) CompatibilityVersion() uint64 { return s.public.CompatibilityVersion }
+func (s *Snapshot) Warnings() []string           { return slices.Clone(s.warnings) }
+
+func (s *Snapshot) Ship(id string) (Ship, bool) {
+	for _, ship := range s.public.Ships {
+		if ship.ID == id {
+			return ship, true
+		}
+	}
+	return Ship{}, false
+}
+
+func (s *Snapshot) LootTable(id string) (LootTable, bool) {
+	table, ok := s.lootTables[id]
+	table.Entries = slices.Clone(table.Entries)
+	return table, ok
+}
+
+func clonePublic(value Public) Public {
+	value.Ships = slices.Clone(value.Ships)
+	value.Biomes = slices.Clone(value.Biomes)
+	value.AsteroidFamilies = slices.Clone(value.AsteroidFamilies)
+	value.Resources = slices.Clone(value.Resources)
+	value.Achievements = slices.Clone(value.Achievements)
+	return value
+}
+
+func cloneLootTables(values map[string]LootTable) map[string]LootTable {
+	cloned := maps.Clone(values)
+	for id, table := range cloned {
+		table.Entries = slices.Clone(table.Entries)
+		cloned[id] = table
+	}
+	return cloned
+}
+
+// Activator owns the pending/active transition used at a simulation boundary.
+type Activator struct {
+	compatibilityVersion uint64
+	active               *Snapshot
+	pending              *Snapshot
+}
+
+func NewActivator(initial *Snapshot, compatibilityVersion uint64) (*Activator, error) {
+	if initial == nil {
+		return nil, fmt.Errorf("initial content snapshot is required")
+	}
+	if initial.CompatibilityVersion() != compatibilityVersion {
+		return nil, fmt.Errorf("content compatibility version %d does not match server version %d", initial.CompatibilityVersion(), compatibilityVersion)
+	}
+	return &Activator{active: initial, compatibilityVersion: compatibilityVersion}, nil
+}
+
+func (a *Activator) Active() *Snapshot { return a.active }
+
+func (a *Activator) Propose(candidate *Snapshot) error {
+	if candidate == nil {
+		return fmt.Errorf("candidate content snapshot is required")
+	}
+	if candidate.CompatibilityVersion() != a.compatibilityVersion {
+		return fmt.Errorf("content compatibility version %d does not match server version %d", candidate.CompatibilityVersion(), a.compatibilityVersion)
+	}
+	a.pending = candidate
+	return nil
+}
+
+// ActivatePending is called only by the owner at a world-tick boundary.
+func (a *Activator) ActivatePending() (*Snapshot, bool) {
+	if a.pending == nil || a.pending.Version() == a.active.Version() {
+		a.pending = nil
+		return a.active, false
+	}
+	a.active, a.pending = a.pending, nil
+	return a.active, true
+}

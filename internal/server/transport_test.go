@@ -6,12 +6,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
+	gamecontent "github.com/ignoxx/spaceminer/internal/content"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
 )
@@ -71,6 +74,104 @@ func TestTwoConnectedPlayersReceiveAuthoritativeMovement(t *testing.T) {
 		}
 	received:
 	}
+}
+
+func TestCompatibleConnectedAndNewClientsReceiveActivatedPublicRevision(t *testing.T) {
+	app := startedTestApplication(t)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	first, err := gameclient.Connect(ctx, websocketURL(server.URL), "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+
+	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
+	shipPath := filepath.Join(source, "public/ships/starter.toml")
+	data, err := os.ReadFile(shipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(data), "name = \"Starter Ship\"", "name = \"Starter Ship Revised\"", 1)
+	edited = strings.Replace(edited, "\nspeed = 120\n", "\nspeed = 60\n", 1)
+	if err := os.WriteFile(shipPath, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := gamecontent.Load(source, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.ProposeContent(candidate); err != nil {
+		t.Fatal(err)
+	}
+
+	for {
+		select {
+		case event := <-first.Events:
+			if event.PublicContent != nil && event.PublicContent.Version == candidate.PublicVersion() {
+				if event.PublicContent.Ships[0].Name != "Starter Ship Revised" {
+					t.Fatalf("public update = %+v", event.PublicContent)
+				}
+				goto updated
+			}
+		case <-ctx.Done():
+			t.Fatal("connected client did not receive activated public revision")
+		}
+	}
+updated:
+	second, err := gameclient.Connect(ctx, websocketURL(server.URL), "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if second.Initial.Content.Version != candidate.PublicVersion() {
+		t.Fatalf("new client version = %q, want %q", second.Initial.Content.Version, candidate.PublicVersion())
+	}
+	if err := first.SendMoveTo(ctx, movement.Point{X: 100, Y: 0}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case event := <-first.Events:
+			if event.Movement != nil && event.Movement.ShipId == first.Initial.World.PlayerShipID && event.Movement.Destination.X == 1000 {
+				if event.Movement.Speed != 600 {
+					t.Fatalf("data-driven speed = %d, want 600", event.Movement.Speed)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("did not receive movement using revised authored speed")
+		}
+	}
+}
+
+func copyContentTree(t *testing.T, source string) string {
+	t.Helper()
+	destination := t.TempDir()
+	err := filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(destination, relative)
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0o700)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return destination
 }
 
 func TestIncompatibleHandshakeIsRejectedBeforeWorldEntry(t *testing.T) {

@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,9 +21,12 @@ func TestRunHonorsCancellationDuringStartup(t *testing.T) {
 	cancel()
 	done := make(chan error, 1)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	config := DefaultConfig()
+	config.ContentDirectory = resolveDevelopmentPath(config.ContentDirectory)
+	config.ContentAssetDirectory = resolveDevelopmentPath(config.ContentAssetDirectory)
 
 	go func() {
-		done <- Run(ctx, DefaultConfig(), logger)
+		done <- Run(ctx, config, logger)
 	}()
 
 	select {
@@ -30,6 +36,24 @@ func TestRunHonorsCancellationDuringStartup(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("Run did not honor startup cancellation")
+	}
+}
+
+func TestRunRejectsInvalidStartupContentWithActionableError(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "public"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "public/content.toml"), []byte("compatibility_version = 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := DefaultConfig()
+	config.ContentDirectory = root
+	config.ContentAssetDirectory = t.TempDir()
+	config.ContentReload = false
+	err := Run(context.Background(), config, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err == nil || !strings.Contains(err.Error(), "load startup content") || !strings.Contains(err.Error(), "compatibility_version must be positive") {
+		t.Fatalf("Run() error = %v", err)
 	}
 }
 

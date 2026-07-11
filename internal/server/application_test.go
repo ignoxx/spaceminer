@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	gamecontent "github.com/ignoxx/spaceminer/internal/content"
 	"github.com/ignoxx/spaceminer/internal/movement"
 
 	"github.com/anthdm/hollywood/actor"
@@ -47,6 +51,46 @@ func TestApplicationLifecycle(t *testing.T) {
 
 	if err := app.Close(ctx); err != nil {
 		t.Fatalf("second Close() error = %v", err)
+	}
+}
+
+func TestWorldActorAppliesBalanceByShipDefinition(t *testing.T) {
+	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
+	starterPath := filepath.Join(source, "public/ships/starter.toml")
+	data, err := os.ReadFile(starterPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scout := strings.Replace(string(data), `id = "starter"`, `id = "scout"`, 1)
+	scout = strings.Replace(scout, `name = "Starter Ship"`, `name = "Scout"`, 1)
+	scout = strings.Replace(scout, "\nspeed = 120\n", "\nspeed = 240\n", 1)
+	if err := os.WriteFile(filepath.Join(source, "public/ships/scout.toml"), []byte(scout), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := gamecontent.Load(source, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := gamecontent.NewActivator(snapshot, snapshot.CompatibilityVersion())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	world := worldActor{
+		content:         content,
+		shipDefinitions: map[string]string{"ship:starter": "starter", "ship:scout": "scout"},
+		ships: map[string]movement.State{
+			"ship:starter": {Speed: 1, Destination: movement.Point{X: 1000}, UpdatedAt: now},
+			"ship:scout":   {Speed: 1, Destination: movement.Point{X: 1000}, UpdatedAt: now},
+		},
+		versions: map[string]uint64{"ship:starter": 1, "ship:scout": 1},
+	}
+	world.applyActiveShipBalance(now)
+	if got := world.ships["ship:starter"].Speed; got != 120 {
+		t.Fatalf("starter speed = %v, want 120", got)
+	}
+	if got := world.ships["ship:scout"].Speed; got != 240 {
+		t.Fatalf("scout speed = %v, want 240", got)
 	}
 }
 
@@ -204,7 +248,7 @@ func TestReconnectTransfersAuthorityAndSendsCurrentState(t *testing.T) {
 	if len(matches) != 1 {
 		t.Fatalf("reconnect ship snapshots = %d, want 1", len(matches))
 	}
-	if matches[0].State.Destination.X != 500 || matches[0].State.Speed != authoritativeShipSpeed {
+	if matches[0].State.Destination.X != 500 || matches[0].State.Speed != old.entered.state.Content.Ships[0].Speed {
 		t.Fatalf("reconnect state = %+v", matches[0].State)
 	}
 }
