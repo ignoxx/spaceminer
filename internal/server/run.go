@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"net/http"
 )
 
 func Run(ctx context.Context, config Config, logger *slog.Logger) error {
@@ -13,6 +15,9 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 	if err := app.Start(); err != nil {
 		return err
 	}
+	server := &http.Server{Addr: config.ListenAddress, Handler: sessionHandler{app: app, logger: logger, compatibilityVersion: config.CompatibilityVersion}}
+	serveErrors := make(chan error, 1)
+	go func() { serveErrors <- server.ListenAndServe() }()
 
 	select {
 	case <-app.Ready():
@@ -21,13 +26,24 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 		logger.Info("server foundation stopping before WorldActor became ready")
 	}
 
+	var runErr error
 	if ctx.Err() == nil {
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+		case err := <-serveErrors:
+			if !errors.Is(err, http.ErrServerClosed) {
+				runErr = err
+			}
+		}
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), config.ShutdownTimeout)
-	defer cancel()
-	if err := app.Close(shutdownCtx); err != nil {
+	serverShutdownCtx, cancelServer := context.WithTimeout(context.Background(), config.ShutdownTimeout)
+	serverShutdownErr := server.Shutdown(serverShutdownCtx)
+	cancelServer()
+	actorShutdownCtx, cancelActor := context.WithTimeout(context.Background(), config.ShutdownTimeout)
+	actorShutdownErr := app.Close(actorShutdownCtx)
+	cancelActor()
+	if err := errors.Join(runErr, serverShutdownErr, actorShutdownErr); err != nil {
 		return err
 	}
 	logger.Info("server foundation stopped cleanly")

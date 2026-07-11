@@ -14,6 +14,8 @@ import (
 func main() {
 	config := server.DefaultConfig()
 	flag.DurationVar(&config.ShutdownTimeout, "shutdown-timeout", config.ShutdownTimeout, "maximum graceful shutdown time")
+	flag.StringVar(&config.ListenAddress, "listen", config.ListenAddress, "HTTP address for the game WebSocket")
+	flag.Uint64Var(&config.CompatibilityVersion, "compatibility-version", config.CompatibilityVersion, "exact client compatibility version accepted by the server")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
