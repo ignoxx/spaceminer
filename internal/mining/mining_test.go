@@ -1,0 +1,98 @@
+package mining
+
+import (
+	"math/rand/v2"
+	"testing"
+	"time"
+
+	"github.com/ignoxx/spaceminer/internal/movement"
+)
+
+func TestTargetAndIntentTransitionsAreIdempotent(t *testing.T) {
+	p := Player{}
+	if !p.SelectTarget("a") || p.SelectTarget("a") || !p.StartMining() || p.StartMining() {
+		t.Fatal("target/start transitions were not idempotent")
+	}
+	if !p.SelectTarget("b") || p.MiningIntent || p.MiningActive {
+		t.Fatal("target change did not clear mining")
+	}
+	if !p.StartMining() || !p.StopMining() || p.StopMining() {
+		t.Fatal("stop transitions were not idempotent")
+	}
+}
+
+func TestRangePauseAndResumePreservesIntent(t *testing.T) {
+	p, asteroid := fixture()
+	p.SelectTarget(asteroid.ID)
+	p.StartMining()
+	rng := rand.New(rand.NewPCG(1, 2))
+	Step(&p, &asteroid, loot(), time.Second, time.Unix(1, 0), rng)
+	if !p.MiningActive || asteroid.HP != 90 {
+		t.Fatalf("initial mining = active %v, hp %d", p.MiningActive, asteroid.HP)
+	}
+	p.Position.X = 1000
+	Step(&p, &asteroid, loot(), time.Second, time.Unix(2, 0), rng)
+	if p.MiningActive || !p.MiningIntent || asteroid.HP != 90 {
+		t.Fatalf("out of range = active %v intent %v hp %d", p.MiningActive, p.MiningIntent, asteroid.HP)
+	}
+	p.Position.X = 0
+	Step(&p, &asteroid, loot(), time.Second, time.Unix(3, 0), rng)
+	if !p.MiningActive || asteroid.HP != 80 {
+		t.Fatalf("return = active %v hp %d", p.MiningActive, asteroid.HP)
+	}
+}
+
+func TestAtomicExtractionHonorsCargoEnergyAndEquipment(t *testing.T) {
+	p, asteroid := fixture()
+	p.CargoCapacity = 3
+	p.Energy = 1
+	p.MiningEnergyPerSecond = 1
+	p.SelectTarget(asteroid.ID)
+	p.StartMining()
+	result := Step(&p, &asteroid, loot(), time.Second, time.Unix(1, 0), rand.New(rand.NewPCG(3, 4)))
+	if asteroid.HP != 97 || p.CargoUsed != 3 || result.Extracted["ferrite"] != 3 || p.Energy < 0 {
+		t.Fatalf("atomic step = hp %d cargo %d loot %+v energy %v", asteroid.HP, p.CargoUsed, result.Extracted, p.Energy)
+	}
+	Step(&p, &asteroid, loot(), time.Second, time.Unix(2, 0), rand.New(rand.NewPCG(3, 4)))
+	if asteroid.HP != 97 || p.CargoUsed != 3 || p.MiningActive {
+		t.Fatal("full cargo allowed further extraction")
+	}
+}
+
+func TestDepletedAsteroidRejectsMiningThenRespawns(t *testing.T) {
+	p, asteroid := fixture()
+	asteroid.HP = 1
+	p.SelectTarget(asteroid.ID)
+	p.StartMining()
+	rng := rand.New(rand.NewPCG(5, 6))
+	result := Step(&p, &asteroid, loot(), time.Second, time.Unix(10, 0), rng)
+	if !result.Depleted || asteroid.HP != 0 || p.MiningActive {
+		t.Fatalf("depletion = %+v hp %d active %v", result, asteroid.HP, p.MiningActive)
+	}
+	Step(&p, &asteroid, loot(), time.Second, time.Unix(14, 0), rng)
+	if asteroid.HP != 0 {
+		t.Fatal("asteroid respawned before its deadline")
+	}
+	result = Step(&p, &asteroid, loot(), 0, time.Unix(15, 0), rng)
+	if !result.Respawned || asteroid.HP != asteroid.MaxHP {
+		t.Fatalf("respawn = %+v hp %d", result, asteroid.HP)
+	}
+}
+
+func TestWeightedLootGeneration(t *testing.T) {
+	p, asteroid := fixture()
+	p.SelectTarget(asteroid.ID)
+	p.StartMining()
+	entries := []LootEntry{{ResourceID: "common", Weight: 1}, {ResourceID: "rare", Weight: 1}}
+	result := Step(&p, &asteroid, entries, time.Second, time.Unix(1, 0), rand.New(rand.NewPCG(7, 8)))
+	if len(result.Extracted) != 2 || result.Extracted["common"]+result.Extracted["rare"] != 10 {
+		t.Fatalf("loot = %+v", result.Extracted)
+	}
+}
+
+func fixture() (Player, Asteroid) {
+	return Player{Cargo: make(map[string]uint32), CargoCapacity: 100, Energy: 100, BatteryCapacity: 100, EnergyRegeneration: 1, MiningSpeed: 10, MiningEnergyPerSecond: 1, MiningRange: 100, DrillStrength: 10},
+		Asteroid{ID: "a", Position: movement.Point{X: 10}, MaxHP: 100, HP: 100, Resistance: 10, RespawnDelay: 5 * time.Second}
+}
+
+func loot() []LootEntry { return []LootEntry{{ResourceID: "ferrite", Weight: 1}} }

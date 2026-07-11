@@ -101,12 +101,18 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		for i, update := range message.movement {
 			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, State: update.State}
 		}
-		snapshot, snapshotErr := protocol.MarshalInterestSnapshot(entities)
-		if err != nil || snapshotErr != nil {
+		miningUpdates := make([]protocol.MiningUpdate, len(message.activeMining))
+		for i, update := range message.activeMining {
+			miningUpdates[i] = protocol.MiningUpdate{ShipID: update.ShipID, AsteroidID: update.AsteroidID, Active: update.Active}
+		}
+		snapshot, snapshotErr := protocol.MarshalWorldInterestSnapshot(entities, message.asteroids, miningUpdates)
+		playerMining, miningErr := protocol.MarshalPlayerMining(message.mining.TargetID, message.mining.MiningIntent, message.mining.MiningActive, message.mining.Energy)
+		cargo, cargoErr := protocol.MarshalCargo(message.cargo.Used, message.cargo.Capacity, message.cargo.Items)
+		if err != nil || snapshotErr != nil || miningErr != nil || cargoErr != nil {
 			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
 			return
 		}
-		ordered := append(initial[:len(initial)-1:len(initial)-1], snapshot, initial[len(initial)-1])
+		ordered := append(initial[:len(initial)-1:len(initial)-1], snapshot, playerMining, cargo, initial[len(initial)-1])
 		if !s.enqueueEssential(ordered...) {
 			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
 			return
@@ -127,6 +133,31 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		payload, err := protocol.MarshalPublicContent(message.content)
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue public content update")
+		}
+	case AsteroidUpdate:
+		payload, err := protocol.MarshalAsteroid(&message.Asteroid)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue asteroid update")
+		}
+	case PlayerMiningUpdate:
+		payload, err := protocol.MarshalPlayerMining(message.TargetID, message.MiningIntent, message.MiningActive, message.Energy)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue private mining update")
+		}
+	case MiningStateUpdate:
+		payload, err := protocol.MarshalMining(protocol.MiningUpdate{ShipID: message.ShipID, AsteroidID: message.AsteroidID, Active: message.Active})
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue shared mining update")
+		}
+	case CargoUpdate:
+		payload, err := protocol.MarshalCargo(message.Used, message.Capacity, message.Items)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue cargo update")
+		}
+	case LootUpdate:
+		payload, err := protocol.MarshalLoot(message.Extracted)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue loot update")
 		}
 	case sessionReplaced:
 		s.stop(ctx, websocket.StatusPolicyViolation, "session replaced by a newer connection")
@@ -183,13 +214,23 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 		s.metrics.worldMessageQueued()
 		ctx.Send(s.world, enterUniverse{localIdentity: message.DevelopmentIdentity, session: ctx.PID(), queuedAt: time.Now()})
 	case sessionLive:
-		if message.MoveTo == nil {
-			s.reject(ctx, "MoveTo required")
-			return
-		}
 		now := time.Now()
-		s.metrics.worldMessageQueued()
-		ctx.Send(s.world, moveTo{sessionID: s.sessionID, destination: *message.MoveTo, at: now, queuedAt: now})
+		switch {
+		case message.MoveTo != nil:
+			s.metrics.worldMessageQueued()
+			ctx.Send(s.world, moveTo{sessionID: s.sessionID, destination: *message.MoveTo, at: now, queuedAt: now})
+		case message.SelectTarget != nil:
+			s.metrics.worldMessageQueued()
+			ctx.Send(s.world, selectTarget{sessionID: s.sessionID, asteroidID: *message.SelectTarget, queuedAt: now})
+		case message.StartMining:
+			s.metrics.worldMessageQueued()
+			ctx.Send(s.world, startMining{sessionID: s.sessionID, queuedAt: now})
+		case message.StopMining:
+			s.metrics.worldMessageQueued()
+			ctx.Send(s.world, stopMining{sessionID: s.sessionID, queuedAt: now})
+		default:
+			s.reject(ctx, "gameplay command required")
+		}
 	default:
 		s.reject(ctx, "session is not ready for input")
 	}

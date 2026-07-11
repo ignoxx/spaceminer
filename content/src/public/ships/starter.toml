@@ -8,6 +8,7 @@ cargo_capacity = 24
 battery_capacity = 100
 energy_regeneration = 8
 mining_speed = 10
+mining_energy_per_second = 5
 mining_range = 180
 drill_strength = 10
 radiation_resistance = 0

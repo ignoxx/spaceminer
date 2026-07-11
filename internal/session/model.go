@@ -11,6 +11,7 @@ type ShipDefinition struct {
 	ID, Name, Description, Role, Visual                          string
 	Speed, BatteryCapacity, EnergyRegeneration                   float64
 	MiningSpeed, MiningRange, DrillStrength, RadiationResistance float64
+	MiningEnergyPerSecond                                        float64
 	CargoCapacity                                                uint32
 }
 
@@ -19,6 +20,11 @@ type BiomeDefinition struct {
 	Radiation            float64
 }
 type AsteroidFamilyDefinition struct{ ID, Name, Visual string }
+type AsteroidDefinition struct {
+	ID, FamilyID                     string
+	X, Y, Resistance, RespawnSeconds float64
+	MaxHP                            uint32
+}
 type ResourceDefinition struct {
 	ID, Name, Icon string
 	CreditValue    uint32
@@ -30,6 +36,7 @@ type PublicContent struct {
 	Ships            []ShipDefinition
 	Biomes           []BiomeDefinition
 	AsteroidFamilies []AsteroidFamilyDefinition
+	Asteroids        []AsteroidDefinition
 	Resources        []ResourceDefinition
 	Achievements     []AchievementDefinition
 }

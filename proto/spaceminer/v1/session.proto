@@ -9,6 +9,9 @@ message ClientEnvelope {
     ClientHello hello = 1;
     DevAuth dev_auth = 2;
     MoveTo move_to = 3;
+    SelectTarget select_target = 4;
+    StartMining start_mining = 5;
+    StopMining stop_mining = 6;
   }
 }
 
@@ -19,6 +22,9 @@ message DevAuth { string local_identity = 1; }
 message QuantizedPoint { sint32 x = 1; sint32 y = 2; }
 
 message MoveTo { QuantizedPoint destination = 1; }
+message SelectTarget { string asteroid_id = 1; }
+message StartMining {}
+message StopMining {}
 
 message ServerEnvelope {
   oneof payload {
@@ -30,6 +36,11 @@ message ServerEnvelope {
     MovementUpdate movement = 6;
     EntityLeft entity_left = 7;
     InterestSnapshot interest_snapshot = 8;
+    AsteroidState asteroid = 9;
+    PlayerMiningState player_mining = 10;
+    MiningUpdate mining = 11;
+    CargoUpdate cargo = 12;
+    LootUpdate loot = 13;
   }
 }
 
@@ -51,6 +62,7 @@ message PublicContentSnapshot {
   repeated AsteroidFamilyDefinition asteroid_families = 4;
   repeated ResourceDefinition resources = 5;
   repeated AchievementDefinition achievements = 6;
+  repeated AsteroidDefinition asteroids = 7;
 }
 
 message ShipDefinition {
@@ -67,6 +79,7 @@ message ShipDefinition {
   double mining_range = 11;
   double drill_strength = 12;
   double radiation_resistance = 13;
+  double mining_energy_per_second = 14;
 }
 
 message BiomeDefinition {
@@ -80,6 +93,16 @@ message AsteroidFamilyDefinition {
   string id = 1;
   string name = 2;
   string visual = 3;
+}
+
+message AsteroidDefinition {
+  string id = 1;
+  string family_id = 2;
+  double x = 3;
+  double y = 4;
+  uint32 max_hp = 5;
+  double resistance = 6;
+  double respawn_seconds = 7;
 }
 
 message ResourceDefinition {
@@ -116,4 +139,39 @@ message MovementUpdate {
 
 message EntityLeft { string entity_id = 1; }
 
-message InterestSnapshot { repeated MovementUpdate entities = 1; }
+message InterestSnapshot {
+  repeated MovementUpdate entities = 1;
+  repeated AsteroidState asteroids = 2;
+  repeated MiningUpdate mining = 3;
+}
+
+message AsteroidState {
+  string asteroid_id = 1;
+  string family_id = 2;
+  QuantizedPoint position = 3;
+  uint32 max_hp = 4;
+  uint32 remaining_hp = 5;
+  bool depleted = 6;
+  int64 respawn_at_millis = 7;
+}
+
+message PlayerMiningState {
+  string target_asteroid_id = 1;
+  bool mining_intent = 2;
+  bool mining_active = 3;
+  double energy = 4;
+}
+
+message MiningUpdate {
+  string ship_id = 1;
+  string asteroid_id = 2;
+  bool active = 3;
+}
+
+message CargoItem { string resource_id = 1; uint32 quantity = 2; }
+message CargoUpdate {
+  uint32 used = 1;
+  uint32 capacity = 2;
+  repeated CargoItem items = 3;
+}
+message LootUpdate { repeated CargoItem extracted = 1; }

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
@@ -101,6 +102,61 @@ func TestMovementProtocolRoundTripUsesQuantizedCoordinates(t *testing.T) {
 	}
 	if got := envelope.GetMovement(); got.ShipId != "ship:one" || got.Start.X != 123 || got.Speed != 1200 || !got.Moving {
 		t.Fatalf("movement = %+v", got)
+	}
+}
+
+func TestExplicitMiningCommandsRoundTrip(t *testing.T) {
+	selectBytes, err := MarshalSelectTarget("foundation-static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := UnmarshalClient(selectBytes)
+	if err != nil || selected.SelectTarget == nil || *selected.SelectTarget != "foundation-static" {
+		t.Fatalf("SelectTarget = %+v, %v", selected, err)
+	}
+	startBytes, _ := MarshalStartMining()
+	started, err := UnmarshalClient(startBytes)
+	if err != nil || !started.StartMining {
+		t.Fatalf("StartMining = %+v, %v", started, err)
+	}
+	stopBytes, _ := MarshalStopMining()
+	stopped, err := UnmarshalClient(stopBytes)
+	if err != nil || !stopped.StopMining {
+		t.Fatalf("StopMining = %+v, %v", stopped, err)
+	}
+}
+
+func TestSharedAsteroidAndMiningUpdatesContainNoPrivateLootData(t *testing.T) {
+	asteroid := mining.Asteroid{ID: "foundation-static", FamilyID: "foundation", MaxHP: 20, HP: 10, Position: movement.Point{X: 100}}
+	data, err := MarshalAsteroid(&asteroid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := UnmarshalServer(data)
+	if err != nil || envelope.GetAsteroid().GetRemainingHp() != 10 {
+		t.Fatalf("asteroid = %+v, %v", envelope.GetAsteroid(), err)
+	}
+	fields := envelope.GetAsteroid().ProtoReflect().Descriptor().Fields()
+	for _, name := range []protoreflect.Name{"loot", "cargo", "weight", "probability"} {
+		if fields.ByName(name) != nil {
+			t.Fatalf("shared asteroid exposes private field %q", name)
+		}
+	}
+	data, err = MarshalMining(MiningUpdate{ShipID: "ship:miner", AsteroidID: asteroid.ID, Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err = UnmarshalServer(data)
+	if err != nil || !envelope.GetMining().GetActive() {
+		t.Fatalf("mining update = %+v, %v", envelope.GetMining(), err)
+	}
+	data, err = MarshalLoot(map[string]uint32{"ferrite": 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err = UnmarshalServer(data)
+	if err != nil || envelope.GetLoot().GetExtracted()[0].GetQuantity() != 2 {
+		t.Fatalf("private loot = %+v, %v", envelope.GetLoot(), err)
 	}
 }
 

@@ -4,24 +4,41 @@ package protocol
 
 import (
 	"fmt"
+	"sort"
 
+	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 3
+const CurrentCompatibilityVersion uint64 = 4
 
 type ClientMessage struct {
 	CompatibilityVersion uint64
 	DevelopmentIdentity  string
 	MoveTo               *movement.Point
+	SelectTarget         *string
+	StartMining          bool
+	StopMining           bool
 }
 
 func MarshalMoveTo(destination movement.Point) ([]byte, error) {
 	x, y := movement.Quantize(destination)
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_MoveTo{MoveTo: &spaceminerpb.MoveTo{Destination: &spaceminerpb.QuantizedPoint{X: x, Y: y}}}})
+}
+
+func MarshalSelectTarget(asteroidID string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SelectTarget{SelectTarget: &spaceminerpb.SelectTarget{AsteroidId: asteroidID}}})
+}
+
+func MarshalStartMining() ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_StartMining{StartMining: &spaceminerpb.StartMining{}}})
+}
+
+func MarshalStopMining() ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_StopMining{StopMining: &spaceminerpb.StopMining{}}})
 }
 
 func MarshalClientHello(version uint64) ([]byte, error) {
@@ -52,6 +69,13 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		}
 		point := movement.Dequantize(payload.MoveTo.Destination.X, payload.MoveTo.Destination.Y)
 		return ClientMessage{MoveTo: &point}, nil
+	case *spaceminerpb.ClientEnvelope_SelectTarget:
+		asteroidID := payload.SelectTarget.AsteroidId
+		return ClientMessage{SelectTarget: &asteroidID}, nil
+	case *spaceminerpb.ClientEnvelope_StartMining:
+		return ClientMessage{StartMining: true}, nil
+	case *spaceminerpb.ClientEnvelope_StopMining:
+		return ClientMessage{StopMining: true}, nil
 	default:
 		return ClientMessage{}, fmt.Errorf("client message has no supported payload")
 	}
@@ -75,12 +99,75 @@ type EntityMovement struct {
 	State    movement.State
 }
 
+type MiningUpdate struct {
+	ShipID, AsteroidID string
+	Active             bool
+}
+
 func MarshalInterestSnapshot(entities []EntityMovement) ([]byte, error) {
+	return MarshalWorldInterestSnapshot(entities, nil, nil)
+}
+
+func MarshalWorldInterestSnapshot(entities []EntityMovement, asteroids []mining.Asteroid, miningUpdates []MiningUpdate) ([]byte, error) {
 	messages := make([]*spaceminerpb.MovementUpdate, len(entities))
 	for i, entity := range entities {
 		messages[i] = movementMessage(entity.EntityID, entity.State, entity.State.Speed > 0)
 	}
-	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_InterestSnapshot{InterestSnapshot: &spaceminerpb.InterestSnapshot{Entities: messages}}})
+	asteroidMessages := make([]*spaceminerpb.AsteroidState, len(asteroids))
+	for i := range asteroids {
+		asteroidMessages[i] = asteroidMessage(&asteroids[i])
+	}
+	miningMessages := make([]*spaceminerpb.MiningUpdate, len(miningUpdates))
+	for i, update := range miningUpdates {
+		miningMessages[i] = miningMessage(update)
+	}
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_InterestSnapshot{InterestSnapshot: &spaceminerpb.InterestSnapshot{Entities: messages, Asteroids: asteroidMessages, Mining: miningMessages}}})
+}
+
+func MarshalAsteroid(asteroid *mining.Asteroid) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Asteroid{Asteroid: asteroidMessage(asteroid)}})
+}
+
+func asteroidMessage(asteroid *mining.Asteroid) *spaceminerpb.AsteroidState {
+	x, y := movement.Quantize(asteroid.Position)
+	var respawnAt int64
+	if !asteroid.RespawnAt.IsZero() {
+		respawnAt = asteroid.RespawnAt.UnixMilli()
+	}
+	return &spaceminerpb.AsteroidState{AsteroidId: asteroid.ID, FamilyId: asteroid.FamilyID, Position: &spaceminerpb.QuantizedPoint{X: x, Y: y}, MaxHp: asteroid.MaxHP, RemainingHp: asteroid.HP, Depleted: asteroid.HP == 0, RespawnAtMillis: respawnAt}
+}
+
+func MarshalPlayerMining(targetID string, intent, active bool, energy float64) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PlayerMining{PlayerMining: &spaceminerpb.PlayerMiningState{TargetAsteroidId: targetID, MiningIntent: intent, MiningActive: active, Energy: energy}}})
+}
+
+func MarshalMining(update MiningUpdate) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Mining{Mining: miningMessage(update)}})
+}
+
+func miningMessage(update MiningUpdate) *spaceminerpb.MiningUpdate {
+	return &spaceminerpb.MiningUpdate{ShipId: update.ShipID, AsteroidId: update.AsteroidID, Active: update.Active}
+}
+
+func MarshalCargo(used, capacity uint32, items map[string]uint32) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Cargo{Cargo: &spaceminerpb.CargoUpdate{Used: used, Capacity: capacity, Items: cargoItems(items)}}})
+}
+
+func MarshalLoot(extracted map[string]uint32) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Loot{Loot: &spaceminerpb.LootUpdate{Extracted: cargoItems(extracted)}}})
+}
+
+func cargoItems(values map[string]uint32) []*spaceminerpb.CargoItem {
+	ids := make([]string, 0, len(values))
+	for id := range values {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	items := make([]*spaceminerpb.CargoItem, 0, len(ids))
+	for _, id := range ids {
+		items = append(items, &spaceminerpb.CargoItem{ResourceId: id, Quantity: values[id]})
+	}
+	return items
 }
 
 func MarshalEntityLeft(entityID string) ([]byte, error) {
@@ -125,7 +212,7 @@ func MarshalPublicContent(value session.PublicContent) ([]byte, error) {
 func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnvelope, error) {
 	ships := make([]*spaceminerpb.ShipDefinition, len(value.Ships))
 	for i, ship := range value.Ships {
-		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance}
+		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance, MiningEnergyPerSecond: ship.MiningEnergyPerSecond}
 	}
 	biomes := make([]*spaceminerpb.BiomeDefinition, len(value.Biomes))
 	for i, v := range value.Biomes {
@@ -143,7 +230,11 @@ func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnve
 	for i, v := range value.Achievements {
 		achievements[i] = &spaceminerpb.AchievementDefinition{Id: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon}
 	}
-	return &spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PublicContent{PublicContent: &spaceminerpb.PublicContentSnapshot{Version: value.Version, Ships: ships, Biomes: biomes, AsteroidFamilies: families, Resources: resources, Achievements: achievements}}}, nil
+	asteroids := make([]*spaceminerpb.AsteroidDefinition, len(value.Asteroids))
+	for i, v := range value.Asteroids {
+		asteroids[i] = &spaceminerpb.AsteroidDefinition{Id: v.ID, FamilyId: v.FamilyID, X: v.X, Y: v.Y, MaxHp: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds}
+	}
+	return &spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PublicContent{PublicContent: &spaceminerpb.PublicContentSnapshot{Version: value.Version, Ships: ships, Biomes: biomes, AsteroidFamilies: families, Resources: resources, Achievements: achievements, Asteroids: asteroids}}}, nil
 }
 
 func UnmarshalServer(data []byte) (*spaceminerpb.ServerEnvelope, error) {
