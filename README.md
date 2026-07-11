@@ -28,9 +28,11 @@ go run ./cmd/showcase
 go run ./cmd/bot
 ```
 
-The server and bot run until interrupted with Ctrl-C. The client currently
-selects a server address but renders deterministic placeholder content while
-networking is implemented in a later ticket. The showcase is always offline:
+The server runs a local DevAuth endpoint until interrupted with Ctrl-C. The
+client connects to its selected WebSocket address, passes the compatibility
+gate, authenticates as the local development player, and waits for public
+content plus the authoritative world snapshot before opening its window. The
+showcase is always offline:
 it performs no networking or authentication and uses the same presentation
 renderer as the client.
 
@@ -44,7 +46,7 @@ Useful options:
 go run ./cmd/client -server ws://127.0.0.1:8080 -assets assets
 go run ./cmd/showcase -assets assets
 go run ./cmd/bot -server ws://127.0.0.1:8080
-go run ./cmd/server -shutdown-timeout 5s
+go run ./cmd/server -listen 127.0.0.1:8080 -shutdown-timeout 5s
 ```
 
 ## Validate

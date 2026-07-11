@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package spaceminer.v1;
+
+option go_package = "github.com/ignoxx/spaceminer/proto/spaceminer/v1;spaceminerv1";
+
+message ClientEnvelope {
+  oneof payload {
+    ClientHello hello = 1;
+    DevAuth dev_auth = 2;
+  }
+}
+
+message ClientHello { uint64 compatibility_version = 1; }
+
+message DevAuth { string local_identity = 1; }
+
+message ServerEnvelope {
+  oneof payload {
+    HandshakeRejected handshake_rejected = 1;
+    Authenticated authenticated = 2;
+    PublicContentSnapshot public_content = 3;
+    WorldSnapshot world = 4;
+    InputEnabled input_enabled = 5;
+  }
+}
+
+message HandshakeRejected {
+  uint64 required_compatibility_version = 1;
+  string reason = 2;
+}
+
+message Authenticated {
+  string account_id = 1;
+  string session_id = 2;
+  string display_name = 3;
+}
+
+message PublicContentSnapshot {
+  string version = 1;
+  repeated ShipDefinition ships = 2;
+}
+
+message ShipDefinition {
+  string id = 1;
+  string name = 2;
+}
+
+message WorldSnapshot {
+  string universe_id = 1;
+  string player_ship_id = 2;
+  sint64 x = 3;
+  sint64 y = 4;
+}
+
+message InputEnabled {}

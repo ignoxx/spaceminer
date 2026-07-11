@@ -1,14 +1,18 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/ignoxx/spaceminer/internal/assets"
+	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/foundation"
 	"github.com/ignoxx/spaceminer/internal/presentation"
 	"github.com/ignoxx/spaceminer/internal/presentation/ebitenapp"
+	"github.com/ignoxx/spaceminer/internal/session"
 )
 
 func main() {
@@ -25,10 +29,17 @@ func main() {
 		slog.Error("invalid client configuration", "err", err)
 		os.Exit(1)
 	}
+	connectCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	state, err := gameclient.EnterUniverse(connectCtx, *serverAddress, session.DefaultLocalIdentity)
+	cancel()
+	if err != nil {
+		slog.Error("could not enter universe", "err", err)
+		os.Exit(1)
+	}
 
 	scene := presentation.NewPlaceholderScene(presentation.ClientMode)
 	reportMissingAssets(*assetRoot, scene)
-	slog.Info("client foundation selected server", "address", *serverAddress)
+	slog.Info("client entered universe", "address", *serverAddress, "account_id", state.Identity.AccountID, "content_version", state.Content.Version, "universe_id", state.World.UniverseID)
 	if err := ebitenapp.Run(scene, foundation.ClientWindow()); err != nil {
 		slog.Error("client stopped with an error", "err", err)
 		os.Exit(1)

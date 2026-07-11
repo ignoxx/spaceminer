@@ -4,9 +4,11 @@ go 1.24.0
 
 require (
 	github.com/anthdm/hollywood v1.0.5
+	github.com/coder/websocket v1.8.14
 	github.com/hajimehoshi/ebiten/v2 v2.9.9
 	github.com/mlange-42/ark v0.8.3
 	golang.org/x/image v0.31.0
+	google.golang.org/protobuf v1.32.0
 )
 
 require (
@@ -22,5 +24,4 @@ require (
 	golang.org/x/sync v0.17.0 // indirect
 	golang.org/x/sys v0.36.0 // indirect
 	golang.org/x/text v0.29.0 // indirect
-	google.golang.org/protobuf v1.32.0 // indirect
 )
