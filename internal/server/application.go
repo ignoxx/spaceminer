@@ -24,6 +24,7 @@ var ErrAlreadyStarted = errors.New("server application already started")
 type Config struct {
 	ShutdownTimeout      time.Duration
 	ListenAddress        string
+	MetricsListenAddress string
 	CompatibilityVersion uint64
 	Interest             InterestConfig
 }
@@ -42,6 +43,7 @@ func DefaultConfig() Config {
 	return Config{
 		ShutdownTimeout:      5 * time.Second,
 		ListenAddress:        "127.0.0.1:8080",
+		MetricsListenAddress: "127.0.0.1:8081",
 		CompatibilityVersion: protocol.CurrentCompatibilityVersion,
 		Interest: InterestConfig{
 			CellSize: 500, NearRadius: 1000, FarRadius: 2000, LeaveHysteresis: .10,
@@ -56,6 +58,9 @@ func (c Config) Validate() error {
 	}
 	if c.ListenAddress == "" {
 		return fmt.Errorf("listen address must not be empty")
+	}
+	if c.MetricsListenAddress == "" {
+		return fmt.Errorf("metrics listen address must not be empty")
 	}
 	if c.CompatibilityVersion == 0 {
 		return fmt.Errorf("compatibility version must be positive")
@@ -82,6 +87,7 @@ type Application struct {
 	sessions *actor.PID
 	producer actor.Producer
 	config   InterestConfig
+	metrics  *serverMetrics
 	shutdown <-chan struct{}
 	ready    chan struct{}
 	stopped  chan struct{}
@@ -107,8 +113,9 @@ func NewWithConfig(config Config) *Application {
 		stopped: make(chan struct{}),
 		closed:  make(chan struct{}),
 		config:  config.Interest,
+		metrics: &serverMetrics{},
 	}
-	app.producer = newWorldActor(app.ready, app.stopped, app.config)
+	app.producer = newWorldActor(app.ready, app.stopped, app.config, app.metrics)
 	return app
 }
 
@@ -125,7 +132,7 @@ func (a *Application) Start() error {
 	}
 	a.engine = engine
 	a.world = engine.Spawn(a.producer, "world", actor.WithID("root"))
-	a.sessions = engine.Spawn(newSessionSupervisor(a.world), "sessions", actor.WithID("root"))
+	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.metrics), "sessions", actor.WithID("root"))
 	a.started = true
 	return nil
 }
@@ -133,6 +140,8 @@ func (a *Application) Start() error {
 func (a *Application) Ready() <-chan struct{} { return a.ready }
 
 func (a *Application) Stopped() <-chan struct{} { return a.stopped }
+
+func (a *Application) Metrics() MetricsSnapshot { return a.metrics.snapshot() }
 
 func (a *Application) AcceptSession(connection *websocket.Conn, compatibilityVersion uint64, logger *slog.Logger) error {
 	a.mu.Lock()
@@ -209,6 +218,8 @@ type worldActor struct {
 	config       InterestConfig
 	tick         uint64
 	ticker       actor.SendRepeater
+	metrics      *serverMetrics
+	lastTickAt   time.Time
 }
 
 type worldSession struct {
@@ -229,6 +240,7 @@ const (
 type enterUniverse struct {
 	localIdentity string
 	session       *actor.PID
+	queuedAt      time.Time
 }
 type universeEntered struct {
 	state    session.InitialState
@@ -240,17 +252,23 @@ type moveTo struct {
 	sessionID   string
 	destination movement.Point
 	at          time.Time
+	queuedAt    time.Time
 }
-type leaveUniverse struct{ sessionID string }
+type leaveUniverse struct {
+	sessionID string
+	queuedAt  time.Time
+}
 type simulationTick struct{}
 type EntityLeft struct{ EntityID string }
 
-func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig) actor.Producer {
+const worldTickInterval = 100 * time.Millisecond
+
+func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, metrics *serverMetrics) actor.Producer {
 	return func() actor.Receiver {
 		return &worldActor{
 			ready: ready, stopped: stopped, ships: make(map[string]movement.State), sessions: make(map[string]worldSession),
 			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
-			grid: interest.NewGrid(config.CellSize), config: config,
+			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
 		}
 	}
 }
@@ -260,7 +278,8 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 	case actor.Started:
 		// The Ark world is created and remains reachable only inside WorldActor.
 		w.world = ecs.NewWorld()
-		w.ticker = ctx.SendRepeat(ctx.PID(), simulationTick{}, 100*time.Millisecond)
+		w.lastTickAt = time.Now()
+		w.ticker = ctx.SendRepeat(ctx.PID(), simulationTick{}, worldTickInterval)
 		close(w.ready)
 	case actor.Stopped:
 		w.ticker.Stop()
@@ -268,6 +287,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		close(w.stopped)
 	case enterUniverse:
 		request := ctx.Message().(enterUniverse)
+		w.metrics.worldMessageHandled(request.queuedAt)
 		w.nextSession++
 		identity, err := session.AuthenticateDevelopment(request.localIdentity, w.nextSession)
 		if err != nil {
@@ -299,6 +319,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		}, movement: movementState})
 	case moveTo:
 		request := ctx.Message().(moveTo)
+		w.metrics.worldMessageHandled(request.queuedAt)
 		connected, exists := w.sessions[request.sessionID]
 		if !exists {
 			return
@@ -315,6 +336,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.versions[connected.shipID]++
 	case leaveUniverse:
 		request := ctx.Message().(leaveUniverse)
+		w.metrics.worldMessageHandled(request.queuedAt)
 		connected, exists := w.sessions[request.sessionID]
 		if !exists {
 			return
@@ -325,6 +347,11 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			w.disconnected[connected.shipID] = time.Now().Add(w.config.DisconnectGrace)
 		}
 	case simulationTick:
+		startedAt := time.Now()
+		if delay := startedAt.Sub(w.lastTickAt) - worldTickInterval; delay > 0 {
+			updateMaxUint64(&w.metrics.worldTickMaxSchedulingDelayNanos, uint64(delay))
+		}
+		w.lastTickAt = startedAt
 		now := time.Now()
 		w.tick++
 		for shipID, state := range w.ships {
@@ -344,6 +371,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			w.publishDueMovement(ctx, &connected, now)
 			w.sessions[sessionID] = connected
 		}
+		w.metrics.observeWorldTick(time.Since(startedAt))
 	}
 }
 

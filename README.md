@@ -27,6 +27,7 @@ make run-client
 make run-two-clients
 make run-showcase
 make run-bot
+make load-test
 ```
 
 The server runs a local DevAuth endpoint until interrupted with Ctrl-C. The
@@ -48,9 +49,17 @@ make run-client CLIENT_ARGS="-server ws://127.0.0.1:8080 -assets assets"
 make run-two-clients
 make run-client CLIENT_ARGS="-identity another-player -window-width 640 -window-height 720 -window-x 640 -window-y 0"
 make run-showcase SHOWCASE_ARGS="-assets assets"
-make run-bot BOT_ARGS="-server ws://127.0.0.1:8080"
-make run-server SERVER_ARGS="-listen 127.0.0.1:8080 -compatibility-version 1 -shutdown-timeout 5s"
+make run-bot BOT_ARGS="-server ws://127.0.0.1:8080 -metrics http://127.0.0.1:8081/debug/load-metrics -clients 100 -duration 15s"
+make run-server SERVER_ARGS="-listen 127.0.0.1:8080 -metrics-listen 127.0.0.1:8081 -compatibility-version 1 -shutdown-timeout 5s"
 ```
+
+`make load-test` starts a fresh local server, runs 100 independent DevAuth bots
+in one concentrated destination-movement scenario, and writes one JSON result to
+standard output. Override the bounded run with, for example,
+`make load-test LOAD_ARGS="-duration 30s"`. The command exits non-zero when
+connections, protocol traffic, liveness, or full colocated replication fail.
+Server telemetry is served separately from the game connection and defaults to
+the loopback-only address `127.0.0.1:8081`.
 
 ## Validate
 

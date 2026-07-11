@@ -9,7 +9,7 @@ import (
 )
 
 func TestSessionActorCoalescesMovementToNewestStatePerShip(t *testing.T) {
-	session := &sessionActor{outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), writerBusy: true}
+	session := &sessionActor{outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), writerBusy: true, metrics: &serverMetrics{}}
 	now := time.Unix(1, 0)
 	session.enqueueMovement(MovementUpdate{ShipID: "ship:one", State: movement.State{Destination: movement.Point{X: 10}, UpdatedAt: now}})
 	session.enqueueMovement(MovementUpdate{ShipID: "ship:one", State: movement.State{Destination: movement.Point{X: 20}, UpdatedAt: now}})
@@ -26,12 +26,27 @@ func TestSessionActorCoalescesMovementToNewestStatePerShip(t *testing.T) {
 }
 
 func TestSessionActorBoundsEssentialOutboundWork(t *testing.T) {
-	session := &sessionActor{outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), writerBusy: true}
+	session := &sessionActor{outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), writerBusy: true, metrics: &serverMetrics{}}
 	payloads := make([][]byte, sessionEssentialCapacity+1)
 	if session.enqueueEssential(payloads...) {
 		t.Fatal("essential work above capacity was accepted")
 	}
 	if len(session.essential) != 0 {
 		t.Fatalf("partial essential enqueue left %d messages", len(session.essential))
+	}
+}
+
+func TestSessionActorAccountsForCompletedWriteOnActor(t *testing.T) {
+	metrics := &serverMetrics{}
+	metrics.observeSessionQueue(1)
+	session := &sessionActor{outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), writerBusy: true, metrics: metrics}
+
+	session.outboundWriteCompleted()
+
+	if session.writerBusy {
+		t.Fatal("completed write remained busy")
+	}
+	if got := metrics.snapshot().SessionOutboundCurrentDepth; got != 0 {
+		t.Fatalf("outbound queue depth = %d, want 0", got)
 	}
 }
