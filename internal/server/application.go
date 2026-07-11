@@ -289,7 +289,6 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			}
 		}
 		connected := worldSession{accountID: identity.AccountID, shipID: shipID, actor: request.session, interest: make(map[string]relevanceTier), lastPublished: make(map[string]uint64)}
-		w.sessions[identity.SessionID] = connected
 		w.accounts[identity.AccountID] = identity.SessionID
 		movementState := w.initialInterest(&connected, now)
 		w.sessions[identity.SessionID] = connected
