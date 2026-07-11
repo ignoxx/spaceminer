@@ -266,22 +266,23 @@ func (a *Application) finishShutdown(shutdown <-chan struct{}) {
 }
 
 type worldActor struct {
-	world        *ecs.World
-	nextSession  uint64
-	ready        chan<- struct{}
-	stopped      chan<- struct{}
-	ships        map[string]movement.State
-	sessions     map[string]worldSession
-	accounts     map[string]string
-	disconnected map[string]time.Time
-	versions     map[string]uint64
-	grid         *interest.Grid
-	config       InterestConfig
-	tick         uint64
-	ticker       actor.SendRepeater
-	metrics      *serverMetrics
-	lastTickAt   time.Time
-	content      *gamecontent.Activator
+	world           *ecs.World
+	nextSession     uint64
+	ready           chan<- struct{}
+	stopped         chan<- struct{}
+	ships           map[string]movement.State
+	shipDefinitions map[string]string
+	sessions        map[string]worldSession
+	accounts        map[string]string
+	disconnected    map[string]time.Time
+	versions        map[string]uint64
+	grid            *interest.Grid
+	config          InterestConfig
+	tick            uint64
+	ticker          actor.SendRepeater
+	metrics         *serverMetrics
+	lastTickAt      time.Time
+	content         *gamecontent.Activator
 }
 
 type worldSession struct {
@@ -330,7 +331,7 @@ const worldTickInterval = 100 * time.Millisecond
 func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, metrics *serverMetrics, content *gamecontent.Activator) actor.Producer {
 	return func() actor.Receiver {
 		return &worldActor{
-			ready: ready, stopped: stopped, ships: make(map[string]movement.State), sessions: make(map[string]worldSession),
+			ready: ready, stopped: stopped, ships: make(map[string]movement.State), shipDefinitions: make(map[string]string), sessions: make(map[string]worldSession),
 			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
 			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
 			content: content,
@@ -363,6 +364,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		now := time.Now()
 		if _, exists := w.ships[shipID]; !exists {
 			w.ships[shipID] = movement.State{UpdatedAt: now}
+			w.shipDefinitions[shipID] = "starter"
 			w.versions[shipID] = 1
 		}
 		w.grid.Upsert(shipID, w.ships[shipID].At(now).Position)
@@ -393,7 +395,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			return
 		}
 		state := w.ships[connected.shipID].At(request.at)
-		state.Destination, state.Speed, state.UpdatedAt = request.destination, w.activeShipSpeed(), request.at
+		state.Destination, state.Speed, state.UpdatedAt = request.destination, w.activeShipSpeed(connected.shipID), request.at
 		if state.Position == state.Destination {
 			state.Speed = 0
 		}
@@ -453,8 +455,12 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 	}
 }
 
-func (w *worldActor) activeShipSpeed() float64 {
-	ship, exists := w.content.Active().Ship("starter")
+func (w *worldActor) activeShipSpeed(shipID string) float64 {
+	definitionID, exists := w.shipDefinitions[shipID]
+	if !exists {
+		return 0
+	}
+	ship, exists := w.content.Active().Ship(definitionID)
 	if !exists {
 		return 0
 	}
@@ -462,8 +468,8 @@ func (w *worldActor) activeShipSpeed() float64 {
 }
 
 func (w *worldActor) applyActiveShipBalance(now time.Time) {
-	speed := w.activeShipSpeed()
 	for id, state := range w.ships {
+		speed := w.activeShipSpeed(id)
 		if state.Speed <= 0 || state.Speed == speed {
 			continue
 		}
@@ -586,6 +592,7 @@ func (w *worldActor) expireDisconnected(ctx *actor.Context, now time.Time) {
 		}
 		delete(w.disconnected, shipID)
 		delete(w.ships, shipID)
+		delete(w.shipDefinitions, shipID)
 		delete(w.versions, shipID)
 		w.grid.Remove(shipID)
 		for sessionID, connected := range w.sessions {
