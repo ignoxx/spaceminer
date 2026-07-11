@@ -40,6 +40,9 @@ func TestApplicationLifecycle(t *testing.T) {
 	if pid := engine.Registry.GetPID("world", "root"); pid != nil {
 		t.Fatalf("WorldActor remained registered after shutdown: %v", pid)
 	}
+	if pid := engine.Registry.GetPID("sessions", "root"); pid != nil {
+		t.Fatalf("session supervisor remained registered after shutdown: %v", pid)
+	}
 
 	if err := app.Close(ctx); err != nil {
 		t.Fatalf("second Close() error = %v", err)
@@ -50,34 +53,13 @@ func TestMoveToAdvancesAnalyticallyAndBroadcastsToBothSessions(t *testing.T) {
 	app := startedTestApplication(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	first, err := app.OpenSession(ctx, "first")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Leave(first.sessionID)
-	second, err := app.OpenSession(ctx, "second")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Leave(second.sessionID)
-	drain := func(ch <-chan MovementUpdate) {
-		for {
-			select {
-			case <-ch:
-			default:
-				return
-			}
-		}
-	}
-	drain(first.Updates)
-	drain(second.Updates)
-	if err := app.MoveTo(ctx, first.sessionID, movement.Point{X: 100}); err != nil {
-		t.Fatal(err)
-	}
-	for name, updates := range map[string]<-chan MovementUpdate{"first": first.Updates, "second": second.Updates} {
+	first := connectWorldProbe(t, app, "first", "first")
+	second := connectWorldProbe(t, app, "second", "second")
+	app.engine.Send(app.world, moveTo{sessionID: first.entered.state.Identity.SessionID, destination: movement.Point{X: 100}, at: time.Now()})
+	for name, updates := range map[string]<-chan MovementUpdate{"first": first.updates, "second": second.updates} {
 		select {
 		case update := <-updates:
-			if update.ShipID != first.Initial.World.PlayerShipID || update.State.Destination.X != 100 {
+			if update.ShipID != first.entered.state.World.PlayerShipID || update.State.Destination.X != 100 {
 				t.Fatalf("%s update = %+v", name, update)
 			}
 		case <-ctx.Done():
@@ -85,10 +67,8 @@ func TestMoveToAdvancesAnalyticallyAndBroadcastsToBothSessions(t *testing.T) {
 		}
 	}
 	time.Sleep(10 * time.Millisecond)
-	if err := app.MoveTo(ctx, first.sessionID, movement.Point{Y: 100}); err != nil {
-		t.Fatal(err)
-	}
-	update := <-first.Updates
+	app.engine.Send(app.world, moveTo{sessionID: first.entered.state.Identity.SessionID, destination: movement.Point{Y: 100}, at: time.Now()})
+	update := <-first.updates
 	if update.State.Position.X <= 0 {
 		t.Fatalf("replacement did not analytically advance: %+v", update.State)
 	}
@@ -98,18 +78,11 @@ func TestArrivalBroadcastUsesUnifiedIdleMovementState(t *testing.T) {
 	app := startedTestApplication(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	live, err := app.OpenSession(ctx, "arrival")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Leave(live.sessionID)
-	<-live.Updates
-	if err := app.MoveTo(ctx, live.sessionID, movement.Point{X: .1}); err != nil {
-		t.Fatal(err)
-	}
+	live := connectWorldProbe(t, app, "arrival", "arrival")
+	app.engine.Send(app.world, moveTo{sessionID: live.entered.state.Identity.SessionID, destination: movement.Point{X: .1}, at: time.Now()})
 	for {
 		select {
-		case update := <-live.Updates:
+		case update := <-live.updates:
 			if update.State.Speed == 0 {
 				if update.State.Position != update.State.Destination {
 					t.Fatalf("idle state = %+v", update.State)
@@ -123,16 +96,43 @@ func TestArrivalBroadcastUsesUnifiedIdleMovementState(t *testing.T) {
 }
 
 func TestMoveToRejectsDestinationOutsideWireRange(t *testing.T) {
-	app := startedTestApplication(t)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	live, err := app.OpenSession(ctx, "bounds")
-	if err != nil {
-		t.Fatal(err)
+	if validDestination(movement.Point{X: maxDestinationCoordinate + 1}) {
+		t.Fatal("out-of-range destination passed validation")
 	}
-	defer app.Leave(live.sessionID)
-	if err := app.MoveTo(ctx, live.sessionID, movement.Point{X: maxDestinationCoordinate + 1}); err == nil {
-		t.Fatal("out-of-range destination was accepted")
+}
+
+type probeConnection struct {
+	entered universeEntered
+	updates <-chan MovementUpdate
+}
+
+type worldProbe struct {
+	entered chan<- universeEntered
+	updates chan<- MovementUpdate
+}
+
+func (p *worldProbe) Receive(ctx *actor.Context) {
+	switch message := ctx.Message().(type) {
+	case universeEntered:
+		p.entered <- message
+	case MovementUpdate:
+		p.updates <- message
+	}
+}
+
+func connectWorldProbe(t *testing.T, app *Application, id, identity string) probeConnection {
+	t.Helper()
+	entered := make(chan universeEntered, 1)
+	updates := make(chan MovementUpdate, 8)
+	pid := app.engine.Spawn(func() actor.Receiver { return &worldProbe{entered: entered, updates: updates} }, "probe", actor.WithID(id))
+	t.Cleanup(func() { app.engine.Stop(pid) })
+	app.engine.Send(app.world, enterUniverse{localIdentity: identity, session: pid})
+	select {
+	case state := <-entered:
+		return probeConnection{entered: state, updates: updates}
+	case <-time.After(time.Second):
+		t.Fatal("probe did not enter universe")
+		return probeConnection{}
 	}
 }
 
