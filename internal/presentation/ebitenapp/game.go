@@ -42,6 +42,9 @@ func Run(scene presentation.Scene, window foundation.Window) error {
 	}
 	ebiten.SetWindowSize(window.Width, window.Height)
 	ebiten.SetWindowTitle(window.Title)
+	if window.Positioned {
+		ebiten.SetWindowPosition(window.X, window.Y)
+	}
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	return ebiten.RunGame(&game{scene: scene})
 }
@@ -52,6 +55,9 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	}
 	ebiten.SetWindowSize(window.Width, window.Height)
 	ebiten.SetWindowTitle(window.Title)
+	if window.Positioned {
+		ebiten.SetWindowPosition(window.X, window.Y)
+	}
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	return ebiten.RunGame(&game{scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: make(map[string]*gameclient.Flight)})
 }

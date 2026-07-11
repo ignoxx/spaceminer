@@ -24,13 +24,14 @@ make build
 ```sh
 make run-server
 make run-client
+make run-two-clients
 make run-showcase
 make run-bot
 ```
 
 The server runs a local DevAuth endpoint until interrupted with Ctrl-C. The
 client connects to its selected WebSocket address, passes the compatibility
-gate, authenticates as the local development player, and waits for public
+gate, authenticates as the selected local development identity, and waits for public
 content plus the authoritative world snapshot before opening its window. The
 showcase is always offline:
 it performs no networking or authentication and uses the same presentation
@@ -44,6 +45,8 @@ Useful options:
 
 ```sh
 make run-client CLIENT_ARGS="-server ws://127.0.0.1:8080 -assets assets"
+make run-two-clients
+make run-client CLIENT_ARGS="-identity another-player -window-width 640 -window-height 720 -window-x 640 -window-y 0"
 make run-showcase SHOWCASE_ARGS="-assets assets"
 make run-bot BOT_ARGS="-server ws://127.0.0.1:8080"
 make run-server SERVER_ARGS="-listen 127.0.0.1:8080 -compatibility-version 1 -shutdown-timeout 5s"

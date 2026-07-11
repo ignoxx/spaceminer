@@ -20,9 +20,12 @@ const (
 
 // Window describes a desktop window while preserving a fixed reference canvas.
 type Window struct {
-	Title  string
-	Width  int
-	Height int
+	Title      string
+	Width      int
+	Height     int
+	X          int
+	Y          int
+	Positioned bool
 }
 
 // ExecutableAssetRoot resolves the loose asset bundle beside the executable.
@@ -53,6 +56,9 @@ func (w Window) Validate() error {
 	}
 	if w.Width <= 0 || w.Height <= 0 {
 		return fmt.Errorf("window dimensions must be positive")
+	}
+	if w.Positioned && (w.X < 0 || w.Y < 0) {
+		return fmt.Errorf("window position must not be negative")
 	}
 	return nil
 }
