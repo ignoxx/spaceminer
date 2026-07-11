@@ -8,12 +8,17 @@ message ClientEnvelope {
   oneof payload {
     ClientHello hello = 1;
     DevAuth dev_auth = 2;
+    MoveTo move_to = 3;
   }
 }
 
 message ClientHello { uint64 compatibility_version = 1; }
 
 message DevAuth { string local_identity = 1; }
+
+message QuantizedPoint { sint32 x = 1; sint32 y = 2; }
+
+message MoveTo { QuantizedPoint destination = 1; }
 
 message ServerEnvelope {
   oneof payload {
@@ -22,6 +27,7 @@ message ServerEnvelope {
     PublicContentSnapshot public_content = 3;
     WorldSnapshot world = 4;
     InputEnabled input_enabled = 5;
+    MovementUpdate movement = 6;
   }
 }
 
@@ -54,3 +60,12 @@ message WorldSnapshot {
 }
 
 message InputEnabled {}
+
+message MovementUpdate {
+  string ship_id = 1;
+  QuantizedPoint start = 2;
+  QuantizedPoint destination = 3;
+  uint32 speed = 4;
+  int64 server_time_millis = 5;
+  bool moving = 6;
+}

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ignoxx/spaceminer/internal/movement"
+
 	"github.com/anthdm/hollywood/actor"
 )
 
@@ -41,6 +43,96 @@ func TestApplicationLifecycle(t *testing.T) {
 
 	if err := app.Close(ctx); err != nil {
 		t.Fatalf("second Close() error = %v", err)
+	}
+}
+
+func TestMoveToAdvancesAnalyticallyAndBroadcastsToBothSessions(t *testing.T) {
+	app := startedTestApplication(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	first, err := app.OpenSession(ctx, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Leave(first.sessionID)
+	second, err := app.OpenSession(ctx, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Leave(second.sessionID)
+	drain := func(ch <-chan MovementUpdate) {
+		for {
+			select {
+			case <-ch:
+			default:
+				return
+			}
+		}
+	}
+	drain(first.Updates)
+	drain(second.Updates)
+	if err := app.MoveTo(ctx, first.sessionID, movement.Point{X: 100}); err != nil {
+		t.Fatal(err)
+	}
+	for name, updates := range map[string]<-chan MovementUpdate{"first": first.Updates, "second": second.Updates} {
+		select {
+		case update := <-updates:
+			if update.ShipID != first.Initial.World.PlayerShipID || update.State.Destination.X != 100 {
+				t.Fatalf("%s update = %+v", name, update)
+			}
+		case <-ctx.Done():
+			t.Fatalf("%s did not receive broadcast", name)
+		}
+	}
+	time.Sleep(10 * time.Millisecond)
+	if err := app.MoveTo(ctx, first.sessionID, movement.Point{Y: 100}); err != nil {
+		t.Fatal(err)
+	}
+	update := <-first.Updates
+	if update.State.Position.X <= 0 {
+		t.Fatalf("replacement did not analytically advance: %+v", update.State)
+	}
+}
+
+func TestArrivalBroadcastUsesUnifiedIdleMovementState(t *testing.T) {
+	app := startedTestApplication(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	live, err := app.OpenSession(ctx, "arrival")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Leave(live.sessionID)
+	<-live.Updates
+	if err := app.MoveTo(ctx, live.sessionID, movement.Point{X: .1}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case update := <-live.Updates:
+			if update.State.Speed == 0 {
+				if update.State.Position != update.State.Destination {
+					t.Fatalf("idle state = %+v", update.State)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("arrival was not broadcast")
+		}
+	}
+}
+
+func TestMoveToRejectsDestinationOutsideWireRange(t *testing.T) {
+	app := startedTestApplication(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	live, err := app.OpenSession(ctx, "bounds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Leave(live.sessionID)
+	if err := app.MoveTo(ctx, live.sessionID, movement.Point{X: maxDestinationCoordinate + 1}); err == nil {
+		t.Fatal("out-of-range destination was accepted")
 	}
 }
 

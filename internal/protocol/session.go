@@ -5,16 +5,23 @@ package protocol
 import (
 	"fmt"
 
+	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 1
+const CurrentCompatibilityVersion uint64 = 2
 
 type ClientMessage struct {
 	CompatibilityVersion uint64
 	DevelopmentIdentity  string
+	MoveTo               *movement.Point
+}
+
+func MarshalMoveTo(destination movement.Point) ([]byte, error) {
+	x, y := movement.Quantize(destination)
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_MoveTo{MoveTo: &spaceminerpb.MoveTo{Destination: &spaceminerpb.QuantizedPoint{X: x, Y: y}}}})
 }
 
 func MarshalClientHello(version uint64) ([]byte, error) {
@@ -39,9 +46,24 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		return ClientMessage{CompatibilityVersion: payload.Hello.CompatibilityVersion}, nil
 	case *spaceminerpb.ClientEnvelope_DevAuth:
 		return ClientMessage{DevelopmentIdentity: payload.DevAuth.LocalIdentity}, nil
+	case *spaceminerpb.ClientEnvelope_MoveTo:
+		if payload.MoveTo.Destination == nil {
+			return ClientMessage{}, fmt.Errorf("MoveTo has no destination")
+		}
+		point := movement.Dequantize(payload.MoveTo.Destination.X, payload.MoveTo.Destination.Y)
+		return ClientMessage{MoveTo: &point}, nil
 	default:
 		return ClientMessage{}, fmt.Errorf("client message has no supported payload")
 	}
+}
+
+func MarshalMovement(shipID string, state movement.State, moving bool) ([]byte, error) {
+	sx, sy := movement.Quantize(state.Position)
+	dx, dy := movement.Quantize(state.Destination)
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Movement{Movement: &spaceminerpb.MovementUpdate{
+		ShipId: shipID, Start: &spaceminerpb.QuantizedPoint{X: sx, Y: sy}, Destination: &spaceminerpb.QuantizedPoint{X: dx, Y: dy},
+		Speed: uint32(movement.UnitsPerWireUnit * state.Speed), ServerTimeMillis: state.UpdatedAt.UnixMilli(), Moving: moving,
+	}}})
 }
 
 func MarshalRejection(required uint64, reason string) ([]byte, error) {

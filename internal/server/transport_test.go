@@ -12,7 +12,9 @@ import (
 
 	"github.com/coder/websocket"
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
+	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
 func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
@@ -31,6 +33,40 @@ func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
 	}
 	if state.Identity.SessionID == "" || state.Content.Version == "" || len(state.Content.Ships) == 0 || state.World.UniverseID != "shared-universe" {
 		t.Fatalf("incomplete initial state: %+v", state)
+	}
+}
+
+func TestTwoConnectedPlayersReceiveAuthoritativeMovement(t *testing.T) {
+	app := startedTestApplication(t)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	first, err := gameclient.Connect(ctx, websocketURL(server.URL), "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := gameclient.Connect(ctx, websocketURL(server.URL), "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if err := first.SendMoveTo(ctx, movement.Point{X: 250, Y: 80}); err != nil {
+		t.Fatal(err)
+	}
+	for name, updates := range map[string]<-chan *spaceminerpb.MovementUpdate{"local": first.Updates, "remote": second.Updates} {
+		for {
+			select {
+			case update := <-updates:
+				if update.ShipId == first.Initial.World.PlayerShipID && update.Destination.X == 2500 && update.Destination.Y == 800 {
+					goto received
+				}
+			case <-ctx.Done():
+				t.Fatalf("%s client did not receive movement", name)
+			}
+		}
+	received:
 	}
 }
 
