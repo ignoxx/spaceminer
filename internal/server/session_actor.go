@@ -91,12 +91,19 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		s.sessionID = message.state.Identity.SessionID
 		s.phase = sessionLive
 		initial, err := protocol.MarshalInitialState(message.state)
-		if err != nil || !s.enqueueEssential(initial...) {
+		entities := make([]protocol.EntityMovement, len(message.movement))
+		for i, update := range message.movement {
+			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, State: update.State}
+		}
+		snapshot, snapshotErr := protocol.MarshalInterestSnapshot(entities)
+		if err != nil || snapshotErr != nil {
 			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
 			return
 		}
-		for _, update := range message.movement {
-			s.enqueueMovement(update)
+		ordered := append(initial[:len(initial)-1:len(initial)-1], snapshot, initial[len(initial)-1])
+		if !s.enqueueEssential(ordered...) {
+			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
+			return
 		}
 		s.flushOutbound()
 		s.logger.Info("development player entered universe", "account_id", message.state.Identity.AccountID, "session_id", s.sessionID)
@@ -105,6 +112,13 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 	case MovementUpdate:
 		s.enqueueMovement(message)
 		s.flushOutbound()
+	case EntityLeft:
+		payload, err := protocol.MarshalEntityLeft(message.EntityID)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue interest leave")
+		}
+	case sessionReplaced:
+		s.stop(ctx, websocket.StatusPolicyViolation, "session replaced by a newer connection")
 	case outboundWritten:
 		s.writerBusy = false
 		s.flushOutbound()

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -57,13 +58,19 @@ func TestMoveToAdvancesAnalyticallyAndBroadcastsToBothSessions(t *testing.T) {
 	second := connectWorldProbe(t, app, "second", "second")
 	app.engine.Send(app.world, moveTo{sessionID: first.entered.state.Identity.SessionID, destination: movement.Point{X: 100}, at: time.Now()})
 	for name, updates := range map[string]<-chan MovementUpdate{"first": first.updates, "second": second.updates} {
-		select {
-		case update := <-updates:
-			if update.ShipID != first.entered.state.World.PlayerShipID || update.State.Destination.X != 100 {
-				t.Fatalf("%s update = %+v", name, update)
+		for {
+			select {
+			case update := <-updates:
+				if update.ShipID != first.entered.state.World.PlayerShipID {
+					continue
+				}
+				if update.ShipID != first.entered.state.World.PlayerShipID || update.State.Destination.X != 100 {
+					t.Fatalf("%s update = %+v", name, update)
+				}
+			case <-ctx.Done():
+				t.Fatalf("%s did not receive broadcast", name)
 			}
-		case <-ctx.Done():
-			t.Fatalf("%s did not receive broadcast", name)
+			break
 		}
 	}
 	time.Sleep(10 * time.Millisecond)
@@ -101,14 +108,158 @@ func TestMoveToRejectsDestinationOutsideWireRange(t *testing.T) {
 	}
 }
 
+func TestExactDistanceAndLeaveHysteresis(t *testing.T) {
+	config := DefaultConfig().Interest
+	config.FarRadius = 100
+	config.LeaveHysteresis = .10
+	for _, test := range []struct {
+		name       string
+		distance   float64
+		interested bool
+		want       bool
+	}{
+		{"entry boundary", 100, false, true},
+		{"candidate outside circle", 100.01, false, false},
+		{"retained in hysteresis", 110, true, true},
+		{"leave beyond hysteresis", 110.01, true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := relevantAtDistance(test.distance, test.interested, config); got != test.want {
+				t.Fatalf("relevantAtDistance() = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestNearAndFarTierCadencesAreIndependent(t *testing.T) {
+	config := DefaultConfig().Interest
+	config.NearUpdateEveryTicks = 2
+	config.FarUpdateEveryTicks = 3
+	if !updateDue(relevanceNear, 2, config) || updateDue(relevanceFar, 2, config) {
+		t.Fatal("tick 2 did not select only the configured near tier")
+	}
+	if updateDue(relevanceNear, 3, config) || !updateDue(relevanceFar, 3, config) {
+		t.Fatal("tick 3 did not select only the configured far tier")
+	}
+}
+
+func TestInterestEnterUnchangedAndLeaveMembership(t *testing.T) {
+	config := DefaultConfig()
+	config.Interest.NearRadius = 1000
+	config.Interest.FarRadius = 2000
+	app := startedTestApplicationWithConfig(t, config)
+	first := connectWorldProbe(t, app, "membership-first", "membership-first")
+	second := connectWorldProbe(t, app, "membership-second", "membership-second")
+	secondShip := second.entered.state.World.PlayerShipID
+
+	select {
+	case update := <-first.updates:
+		if update.ShipID != secondShip {
+			t.Fatalf("entered ship = %q", update.ShipID)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("interest entry did not send complete current state")
+	}
+	select {
+	case update := <-first.updates:
+		t.Fatalf("unchanged membership emitted update: %+v", update)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	app.engine.Send(app.world, moveTo{sessionID: second.entered.state.Identity.SessionID, destination: movement.Point{X: 2100}, at: time.Now().Add(-time.Minute)})
+	select {
+	case left := <-first.leaves:
+		t.Fatalf("ship left inside hysteresis: %+v", left)
+	case <-time.After(150 * time.Millisecond):
+	}
+	app.engine.Send(app.world, moveTo{sessionID: second.entered.state.Identity.SessionID, destination: movement.Point{X: 2201}, at: time.Now().Add(-time.Minute)})
+	select {
+	case left := <-first.leaves:
+		if left.EntityID != secondShip {
+			t.Fatalf("left entity = %q", left.EntityID)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("interest leave was not emitted beyond hysteresis")
+	}
+}
+
+func TestReconnectTransfersAuthorityAndSendsCurrentState(t *testing.T) {
+	app := startedTestApplication(t)
+	old := connectWorldProbe(t, app, "reconnect-old", "same-account")
+	shipID := old.entered.state.World.PlayerShipID
+	app.engine.Send(app.world, moveTo{sessionID: old.entered.state.Identity.SessionID, destination: movement.Point{X: 500}, at: time.Now()})
+	reconnected := connectWorldProbe(t, app, "reconnect-new", "same-account")
+
+	select {
+	case <-old.replaced:
+	case <-time.After(time.Second):
+		t.Fatal("old session was not replaced")
+	}
+	var matches []MovementUpdate
+	for _, update := range reconnected.entered.movement {
+		if update.ShipID == shipID {
+			matches = append(matches, update)
+		}
+	}
+	if len(matches) != 1 {
+		t.Fatalf("reconnect ship snapshots = %d, want 1", len(matches))
+	}
+	if matches[0].State.Destination.X != 500 || matches[0].State.Speed != authoritativeShipSpeed {
+		t.Fatalf("reconnect state = %+v", matches[0].State)
+	}
+}
+
+func TestManyColocatedPlayersHaveNoVisibilityCap(t *testing.T) {
+	app := startedTestApplication(t)
+	sink := app.engine.Spawn(func() actor.Receiver { return &discardWorldMessages{} }, "probe", actor.WithID("many-sink"))
+	t.Cleanup(func() { app.engine.Stop(sink) })
+	const existing = 300
+	for i := 0; i < existing; i++ {
+		app.engine.Send(app.world, enterUniverse{localIdentity: fmt.Sprintf("colocated-%d", i), session: sink})
+	}
+	observer := connectWorldProbe(t, app, "many-observer", "many-observer")
+	if got := len(observer.entered.movement); got != existing+1 {
+		t.Fatalf("colocated relevant snapshots = %d, want %d", got, existing+1)
+	}
+}
+
+type discardWorldMessages struct{}
+
+func (*discardWorldMessages) Receive(*actor.Context) {}
+
+func startedTestApplicationWithConfig(t *testing.T, config Config) *Application {
+	t.Helper()
+	app := NewWithConfig(config)
+	if err := app.Start(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-app.Ready():
+	case <-time.After(time.Second):
+		t.Fatal("world did not start")
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := app.Close(ctx); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+	return app
+}
+
 type probeConnection struct {
-	entered universeEntered
-	updates <-chan MovementUpdate
+	entered  universeEntered
+	updates  <-chan MovementUpdate
+	leaves   <-chan EntityLeft
+	replaced <-chan struct{}
 }
 
 type worldProbe struct {
-	entered chan<- universeEntered
-	updates chan<- MovementUpdate
+	entered  chan<- universeEntered
+	updates  chan<- MovementUpdate
+	leaves   chan<- EntityLeft
+	replaced chan<- struct{}
 }
 
 func (p *worldProbe) Receive(ctx *actor.Context) {
@@ -117,6 +268,10 @@ func (p *worldProbe) Receive(ctx *actor.Context) {
 		p.entered <- message
 	case MovementUpdate:
 		p.updates <- message
+	case EntityLeft:
+		p.leaves <- message
+	case sessionReplaced:
+		p.replaced <- struct{}{}
 	}
 }
 
@@ -124,12 +279,16 @@ func connectWorldProbe(t *testing.T, app *Application, id, identity string) prob
 	t.Helper()
 	entered := make(chan universeEntered, 1)
 	updates := make(chan MovementUpdate, 8)
-	pid := app.engine.Spawn(func() actor.Receiver { return &worldProbe{entered: entered, updates: updates} }, "probe", actor.WithID(id))
+	leaves := make(chan EntityLeft, 8)
+	replaced := make(chan struct{}, 1)
+	pid := app.engine.Spawn(func() actor.Receiver {
+		return &worldProbe{entered: entered, updates: updates, leaves: leaves, replaced: replaced}
+	}, "probe", actor.WithID(id))
 	t.Cleanup(func() { app.engine.Stop(pid) })
 	app.engine.Send(app.world, enterUniverse{localIdentity: identity, session: pid})
 	select {
 	case state := <-entered:
-		return probeConnection{entered: state, updates: updates}
+		return probeConnection{entered: state, updates: updates, leaves: leaves, replaced: replaced}
 	case <-time.After(time.Second):
 		t.Fatal("probe did not enter universe")
 		return probeConnection{}

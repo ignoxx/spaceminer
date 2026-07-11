@@ -28,6 +28,8 @@ message ServerEnvelope {
     WorldSnapshot world = 4;
     InputEnabled input_enabled = 5;
     MovementUpdate movement = 6;
+    EntityLeft entity_left = 7;
+    InterestSnapshot interest_snapshot = 8;
   }
 }
 
@@ -69,3 +71,7 @@ message MovementUpdate {
   int64 server_time_millis = 5;
   bool moving = 6;
 }
+
+message EntityLeft { string entity_id = 1; }
+
+message InterestSnapshot { repeated MovementUpdate entities = 1; }

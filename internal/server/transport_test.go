@@ -14,7 +14,6 @@ import (
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
-	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
 func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
@@ -55,10 +54,14 @@ func TestTwoConnectedPlayersReceiveAuthoritativeMovement(t *testing.T) {
 	if err := first.SendMoveTo(ctx, movement.Point{X: 250, Y: 80}); err != nil {
 		t.Fatal(err)
 	}
-	for name, updates := range map[string]<-chan *spaceminerpb.MovementUpdate{"local": first.Updates, "remote": second.Updates} {
+	for name, events := range map[string]<-chan gameclient.EntityEvent{"local": first.Events, "remote": second.Events} {
 		for {
 			select {
-			case update := <-updates:
+			case event := <-events:
+				update := event.Movement
+				if update == nil {
+					continue
+				}
 				if update.ShipId == first.Initial.World.PlayerShipID && update.Destination.X == 2500 && update.Destination.Y == 800 {
 					goto received
 				}

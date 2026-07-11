@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -84,5 +85,38 @@ func TestMovementProtocolRoundTripUsesQuantizedCoordinates(t *testing.T) {
 	}
 	if got := envelope.GetMovement(); got.ShipId != "ship:one" || got.Start.X != 123 || got.Speed != 1200 || !got.Moving {
 		t.Fatalf("movement = %+v", got)
+	}
+}
+
+func TestEntityLeftProtocolRoundTrip(t *testing.T) {
+	data, err := MarshalEntityLeft("ship:one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := UnmarshalServer(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := envelope.GetEntityLeft().GetEntityId(); got != "ship:one" {
+		t.Fatalf("entity left = %q", got)
+	}
+}
+
+func TestInterestSnapshotDoesNotCapColocatedEntities(t *testing.T) {
+	const count = 300
+	entities := make([]EntityMovement, count)
+	for i := range entities {
+		entities[i] = EntityMovement{EntityID: fmt.Sprintf("ship:%d", i), State: movement.State{UpdatedAt: time.Unix(1, 0)}}
+	}
+	data, err := MarshalInterestSnapshot(entities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := UnmarshalServer(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(envelope.GetInterestSnapshot().GetEntities()); got != count {
+		t.Fatalf("snapshot entities = %d, want %d", got, count)
 	}
 }

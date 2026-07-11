@@ -11,7 +11,7 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 	if err := config.Validate(); err != nil {
 		return err
 	}
-	app := New()
+	app := NewWithConfig(config)
 	if err := app.Start(); err != nil {
 		return err
 	}
