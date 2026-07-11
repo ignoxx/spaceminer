@@ -15,17 +15,17 @@ points while gameplay systems and authored art are still under construction.
 From a clean checkout, download dependencies and build all four entry points:
 
 ```sh
-go mod download
-go build ./cmd/server ./cmd/client ./cmd/showcase ./cmd/bot
+make download
+make build
 ```
 
 ## Run
 
 ```sh
-go run ./cmd/server
-go run ./cmd/client
-go run ./cmd/showcase
-go run ./cmd/bot
+make run-server
+make run-client
+make run-showcase
+make run-bot
 ```
 
 The server runs a local DevAuth endpoint until interrupted with Ctrl-C. The
@@ -43,17 +43,14 @@ clear programmatic placeholders so unfinished art never prevents visual work.
 Useful options:
 
 ```sh
-go run ./cmd/client -server ws://127.0.0.1:8080 -assets assets
-go run ./cmd/showcase -assets assets
-go run ./cmd/bot -server ws://127.0.0.1:8080
-go run ./cmd/server -listen 127.0.0.1:8080 -compatibility-version 1 -shutdown-timeout 5s
+make run-client CLIENT_ARGS="-server ws://127.0.0.1:8080 -assets assets"
+make run-showcase SHOWCASE_ARGS="-assets assets"
+make run-bot BOT_ARGS="-server ws://127.0.0.1:8080"
+make run-server SERVER_ARGS="-listen 127.0.0.1:8080 -compatibility-version 1 -shutdown-timeout 5s"
 ```
 
 ## Validate
 
 ```sh
-gofmt -w cmd internal
-go test ./...
-go vet ./...
-go build ./cmd/server ./cmd/client ./cmd/showcase ./cmd/bot
+make validate
 ```
