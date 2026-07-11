@@ -46,7 +46,7 @@ Useful options:
 go run ./cmd/client -server ws://127.0.0.1:8080 -assets assets
 go run ./cmd/showcase -assets assets
 go run ./cmd/bot -server ws://127.0.0.1:8080
-go run ./cmd/server -listen 127.0.0.1:8080 -shutdown-timeout 5s
+go run ./cmd/server -listen 127.0.0.1:8080 -compatibility-version 1 -shutdown-timeout 5s
 ```
 
 ## Validate

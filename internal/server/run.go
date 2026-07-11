@@ -15,7 +15,7 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 	if err := app.Start(); err != nil {
 		return err
 	}
-	server := &http.Server{Addr: config.ListenAddress, Handler: sessionHandler{app: app, logger: logger}}
+	server := &http.Server{Addr: config.ListenAddress, Handler: sessionHandler{app: app, logger: logger, compatibilityVersion: config.CompatibilityVersion}}
 	serveErrors := make(chan error, 1)
 	go func() { serveErrors <- server.ListenAndServe() }()
 
@@ -37,16 +37,14 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 		}
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), config.ShutdownTimeout)
-	defer cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
+	serverShutdownCtx, cancelServer := context.WithTimeout(context.Background(), config.ShutdownTimeout)
+	serverShutdownErr := server.Shutdown(serverShutdownCtx)
+	cancelServer()
+	actorShutdownCtx, cancelActor := context.WithTimeout(context.Background(), config.ShutdownTimeout)
+	actorShutdownErr := app.Close(actorShutdownCtx)
+	cancelActor()
+	if err := errors.Join(runErr, serverShutdownErr, actorShutdownErr); err != nil {
 		return err
-	}
-	if err := app.Close(shutdownCtx); err != nil {
-		return err
-	}
-	if runErr != nil {
-		return runErr
 	}
 	logger.Info("server foundation stopped cleanly")
 	return nil

@@ -17,7 +17,7 @@ func EnterUniverse(ctx context.Context, address, localIdentity string) (session.
 		return session.InitialState{}, fmt.Errorf("connect to game server: %w", err)
 	}
 	defer connection.CloseNow()
-	hello, err := protocol.MarshalClientHello(protocol.CompatibilityVersion)
+	hello, err := protocol.MarshalClientHello(protocol.CurrentCompatibilityVersion)
 	if err != nil {
 		return session.InitialState{}, err
 	}

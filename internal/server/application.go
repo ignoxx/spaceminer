@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/anthdm/hollywood/actor"
+	"github.com/ignoxx/spaceminer/internal/protocol"
 	"github.com/ignoxx/spaceminer/internal/session"
 	"github.com/mlange-42/ark/ecs"
 )
@@ -16,12 +17,17 @@ import (
 var ErrAlreadyStarted = errors.New("server application already started")
 
 type Config struct {
-	ShutdownTimeout time.Duration
-	ListenAddress   string
+	ShutdownTimeout      time.Duration
+	ListenAddress        string
+	CompatibilityVersion uint64
 }
 
 func DefaultConfig() Config {
-	return Config{ShutdownTimeout: 5 * time.Second, ListenAddress: "127.0.0.1:8080"}
+	return Config{
+		ShutdownTimeout:      5 * time.Second,
+		ListenAddress:        "127.0.0.1:8080",
+		CompatibilityVersion: protocol.CurrentCompatibilityVersion,
+	}
 }
 
 func (c Config) Validate() error {
@@ -31,6 +37,9 @@ func (c Config) Validate() error {
 	if c.ListenAddress == "" {
 		return fmt.Errorf("listen address must not be empty")
 	}
+	if c.CompatibilityVersion == 0 {
+		return fmt.Errorf("compatibility version must be positive")
+	}
 	return nil
 }
 
@@ -38,6 +47,7 @@ func (c Config) Validate() error {
 type Application struct {
 	mu       sync.Mutex
 	started  bool
+	closing  bool
 	engine   *actor.Engine
 	world    *actor.PID
 	producer actor.Producer
@@ -81,12 +91,14 @@ func (a *Application) Stopped() <-chan struct{} { return a.stopped }
 
 func (a *Application) EnterUniverse(ctx context.Context, localIdentity string) (session.InitialState, error) {
 	a.mu.Lock()
-	engine, world := a.engine, a.world
-	a.mu.Unlock()
-	if engine == nil || world == nil {
+	if a.engine == nil || a.world == nil || a.closing {
+		a.mu.Unlock()
 		return session.InitialState{}, fmt.Errorf("server application is not running")
 	}
-	response := engine.Request(world, enterUniverse{localIdentity: localIdentity}, requestTimeout(ctx))
+	// Enqueue the request while holding the lifecycle lock so Close cannot poison
+	// WorldActor between the running-state check and message delivery.
+	response := a.engine.Request(a.world, enterUniverse{localIdentity: localIdentity}, requestTimeout(ctx))
+	a.mu.Unlock()
 	result, err := response.Result()
 	if err != nil {
 		return session.InitialState{}, fmt.Errorf("enter universe: %w", err)
@@ -114,6 +126,7 @@ func (a *Application) Close(ctx context.Context) error {
 		a.mu.Unlock()
 		return nil
 	}
+	a.closing = true
 	if a.shutdown == nil {
 		// Poison's context closes only when Hollywood has actually stopped the
 		// actor. Keep caller cancellation separate so the outcome is unambiguous.

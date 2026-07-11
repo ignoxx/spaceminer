@@ -133,6 +133,11 @@ func TestConfigValidation(t *testing.T) {
 	if err := (Config{}).Validate(); err == nil {
 		t.Fatal("zero shutdown timeout unexpectedly passed validation")
 	}
+	config := DefaultConfig()
+	config.CompatibilityVersion = 0
+	if err := config.Validate(); err == nil {
+		t.Fatal("zero compatibility version unexpectedly passed validation")
+	}
 }
 
 type block struct{}

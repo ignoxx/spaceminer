@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CompatibilityVersion uint64 = 1
+const CurrentCompatibilityVersion uint64 = 1
 
 type ClientMessage struct {
 	CompatibilityVersion uint64

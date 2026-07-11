@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ import (
 
 func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
 	app := startedTestApplication(t)
-	server := httptest.NewServer(sessionHandler{app: app, logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := httptest.NewServer(testSessionHandler(app))
 	defer server.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -35,7 +36,7 @@ func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
 
 func TestIncompatibleHandshakeIsRejectedBeforeWorldEntry(t *testing.T) {
 	app := startedTestApplication(t)
-	server := httptest.NewServer(sessionHandler{app: app, logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := httptest.NewServer(testSessionHandler(app))
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -44,7 +45,7 @@ func TestIncompatibleHandshakeIsRejectedBeforeWorldEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer connection.CloseNow()
-	hello, err := protocol.MarshalClientHello(protocol.CompatibilityVersion - 1)
+	hello, err := protocol.MarshalClientHello(protocol.CurrentCompatibilityVersion - 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestIncompatibleHandshakeIsRejectedBeforeWorldEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	rejection := envelope.GetHandshakeRejected()
-	if rejection == nil || rejection.RequiredCompatibilityVersion != protocol.CompatibilityVersion || !strings.Contains(rejection.Reason, "update required") {
+	if rejection == nil || rejection.RequiredCompatibilityVersion != protocol.CurrentCompatibilityVersion || !strings.Contains(rejection.Reason, "update required") {
 		t.Fatalf("unclear rejection: %+v", rejection)
 	}
 	state, err := gameclient.EnterUniverse(ctx, websocketURL(server.URL), "miner")
@@ -71,7 +72,47 @@ func TestIncompatibleHandshakeIsRejectedBeforeWorldEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.HasSuffix(state.Identity.SessionID, ":1") {
-		t.Fatalf("rejected handshake created a session before authentication: %q", state.Identity.SessionID)
+		t.Fatalf("expected session 1 after rejected handshake, got %q", state.Identity.SessionID)
+	}
+}
+
+func TestSessionHandlerRejectsUnsupportedHTTPRoutes(t *testing.T) {
+	handler := testSessionHandler(startedTestApplication(t))
+	for _, test := range []struct {
+		name   string
+		method string
+		path   string
+		status int
+	}{
+		{name: "method", method: http.MethodPost, path: "/", status: http.StatusMethodNotAllowed},
+		{name: "path", method: http.MethodGet, path: "/health", status: http.StatusNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
+			if response.Code != test.status {
+				t.Fatalf("status = %d, want %d", response.Code, test.status)
+			}
+		})
+	}
+}
+
+func TestWhitespaceDevAuthIsRejectedBeforeWorldEntry(t *testing.T) {
+	app := startedTestApplication(t)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := gameclient.EnterUniverse(ctx, websocketURL(server.URL), "   ")
+	if err == nil || !strings.Contains(err.Error(), "DevAuth required") {
+		t.Fatalf("error = %v, want clear DevAuth rejection", err)
+	}
+	state, err := gameclient.EnterUniverse(ctx, websocketURL(server.URL), "miner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(state.Identity.SessionID, ":1") {
+		t.Fatalf("expected session 1 after rejected DevAuth, got %q", state.Identity.SessionID)
 	}
 }
 
@@ -97,3 +138,7 @@ func startedTestApplication(t *testing.T) *Application {
 }
 
 func websocketURL(httpURL string) string { return "ws" + strings.TrimPrefix(httpURL, "http") }
+
+func testSessionHandler(app *Application) sessionHandler {
+	return sessionHandler{app: app, logger: slog.New(slog.NewTextHandler(io.Discard, nil)), compatibilityVersion: protocol.CurrentCompatibilityVersion}
+}

@@ -8,7 +8,7 @@ import (
 )
 
 func TestProtocolRoundTrip(t *testing.T) {
-	helloBytes, err := MarshalClientHello(CompatibilityVersion)
+	helloBytes, err := MarshalClientHello(CurrentCompatibilityVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -16,7 +16,7 @@ func TestProtocolRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hello.CompatibilityVersion != CompatibilityVersion {
+	if hello.CompatibilityVersion != CurrentCompatibilityVersion {
 		t.Fatalf("compatibility version = %d", hello.CompatibilityVersion)
 	}
 

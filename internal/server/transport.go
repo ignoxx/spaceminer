@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -12,11 +13,20 @@ import (
 )
 
 type sessionHandler struct {
-	app    *Application
-	logger *slog.Logger
+	app                  *Application
+	logger               *slog.Logger
+	compatibilityVersion uint64
 }
 
 func (h sessionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
 	connection, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -30,9 +40,9 @@ func (h sessionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		connection.Close(websocket.StatusPolicyViolation, "ClientHello required")
 		return
 	}
-	if hello.CompatibilityVersion != protocol.CompatibilityVersion {
-		reason := fmt.Sprintf("update required: server requires compatibility version %d", protocol.CompatibilityVersion)
-		if payload, marshalErr := protocol.MarshalRejection(protocol.CompatibilityVersion, reason); marshalErr == nil {
+	if hello.CompatibilityVersion != h.compatibilityVersion {
+		reason := fmt.Sprintf("update required: server requires compatibility version %d", h.compatibilityVersion)
+		if payload, marshalErr := protocol.MarshalRejection(h.compatibilityVersion, reason); marshalErr == nil {
 			_ = connection.Write(ctx, websocket.MessageBinary, payload)
 		}
 		connection.Close(websocket.StatusPolicyViolation, reason)
@@ -40,13 +50,13 @@ func (h sessionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	auth, err := readClientMessage(ctx, connection)
-	if err != nil || auth.DevelopmentIdentity == "" {
+	if err != nil || strings.TrimSpace(auth.DevelopmentIdentity) == "" {
 		connection.Close(websocket.StatusPolicyViolation, "DevAuth required")
 		return
 	}
 	state, err := h.app.EnterUniverse(ctx, auth.DevelopmentIdentity)
 	if err != nil {
-		connection.Close(websocket.StatusInternalError, "could not enter universe")
+		connection.Close(websocket.StatusPolicyViolation, "DevAuth rejected: "+err.Error())
 		return
 	}
 	messages, err := protocol.MarshalInitialState(state)
