@@ -2,22 +2,30 @@
 package ebitenapp
 
 import (
+	"context"
 	"fmt"
 	"image/color"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	text "github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	"golang.org/x/image/font/basicfont"
 
+	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/foundation"
+	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/presentation"
 )
 
 var fallbackFace = text.NewGoXFace(basicfont.Face7x13)
 
 type game struct {
-	scene presentation.Scene
+	scene   presentation.Scene
+	session *gameclient.GameSession
+	input   gameclient.DestinationInput
+	flights map[string]*gameclient.Flight
 }
 
 // Run opens a desktop window and draws the supplied renderer-neutral scene.
@@ -31,7 +39,73 @@ func Run(scene presentation.Scene, window foundation.Window) error {
 	return ebiten.RunGame(&game{scene: scene})
 }
 
-func (g *game) Update() error { return nil }
+func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession) error {
+	if err := window.Validate(); err != nil {
+		return err
+	}
+	ebiten.SetWindowSize(window.Width, window.Height)
+	ebiten.SetWindowTitle(window.Title)
+	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	return ebiten.RunGame(&game{scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: make(map[string]*gameclient.Flight)})
+}
+
+func (g *game) Update() error {
+	if g.session == nil {
+		return nil
+	}
+	now := time.Now()
+	for {
+		select {
+		case update, ok := <-g.session.Updates:
+			if !ok {
+				return fmt.Errorf("game server connection closed")
+			}
+			start, destination := movement.Dequantize(update.Start.X, update.Start.Y), movement.Dequantize(update.Destination.X, update.Destination.Y)
+			state := movement.State{Position: start, Destination: destination, Speed: float64(update.Speed) / movement.UnitsPerWireUnit, UpdatedAt: time.UnixMilli(update.ServerTimeMillis)}
+			flight := g.flights[update.ShipId]
+			if flight == nil {
+				flight = &gameclient.Flight{}
+				g.flights[update.ShipId] = flight
+			}
+			flight.Correct(state, now)
+		default:
+			goto input
+		}
+	}
+input:
+	x, y := ebiten.CursorPosition()
+	world := movement.Point{X: float64(x), Y: float64(y)}
+	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	point, send := g.input.Update(pressed, ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft), world, interactiveAt(float32(x), float32(y), g.scene), now)
+	if send {
+		flight := g.flights[g.session.Initial.World.PlayerShipID]
+		if flight == nil {
+			flight = &gameclient.Flight{}
+			g.flights[g.session.Initial.World.PlayerShipID] = flight
+		}
+		flight.Predict(point, 120, now)
+		if err := g.session.SendMoveTo(context.Background(), point); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func interactiveAt(x, y float32, scene presentation.Scene) bool {
+	if x >= 72 && x <= 832 && y >= 1190 && y <= 1368 {
+		return true
+	}
+	if x >= 72 && x <= 772 && y >= 64 && y <= 246 {
+		return true
+	}
+	for _, object := range scene.Placeholders {
+		half := object.Size / 2
+		if x >= object.At.X-half && x <= object.At.X+half && y >= object.At.Y-half && y <= object.At.Y+half {
+			return true
+		}
+	}
+	return false
+}
 
 func (g *game) Layout(_, _ int) (int, int) {
 	return foundation.ReferenceWidth, foundation.ReferenceHeight
@@ -67,6 +141,14 @@ func (g *game) Draw(screen *ebiten.Image) {
 
 	for _, object := range g.scene.Placeholders {
 		drawPlaceholder(screen, object, palette.amber, palette.panel, palette.text)
+	}
+	for id, flight := range g.flights {
+		state := flight.State.At(time.Now())
+		clr := palette.cyan
+		if g.session != nil && id != g.session.Initial.World.PlayerShipID {
+			clr = palette.amber
+		}
+		vector.FillCircle(screen, float32(state.Position.X), float32(state.Position.Y), 28, clr, true)
 	}
 
 	// Immediate-mode HUD panels are edge-anchored on the reference canvas.

@@ -54,12 +54,13 @@ func (h sessionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		connection.Close(websocket.StatusPolicyViolation, "DevAuth required")
 		return
 	}
-	state, err := h.app.EnterUniverse(ctx, auth.DevelopmentIdentity)
+	live, err := h.app.OpenSession(ctx, auth.DevelopmentIdentity)
 	if err != nil {
 		connection.Close(websocket.StatusPolicyViolation, "DevAuth rejected: "+err.Error())
 		return
 	}
-	messages, err := protocol.MarshalInitialState(state)
+	defer h.app.Leave(live.sessionID)
+	messages, err := protocol.MarshalInitialState(live.Initial)
 	if err != nil {
 		connection.Close(websocket.StatusInternalError, "could not encode initial state")
 		return
@@ -69,8 +70,44 @@ func (h sessionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.logger.Info("development player entered universe", "account_id", state.Identity.AccountID, "session_id", state.Identity.SessionID)
-	connection.Close(websocket.StatusNormalClosure, "initial state delivered")
+	h.logger.Info("development player entered universe", "account_id", live.Initial.Identity.AccountID, "session_id", live.Initial.Identity.SessionID)
+	liveCtx, cancelLive := context.WithCancel(r.Context())
+	defer cancelLive()
+	errCh := make(chan error, 2)
+	go func() {
+		for update := range live.Updates {
+			payload, marshalErr := protocol.MarshalMovement(update.ShipID, update.State, update.State.Speed > 0)
+			if marshalErr != nil {
+				errCh <- marshalErr
+				return
+			}
+			if writeErr := connection.Write(liveCtx, websocket.MessageBinary, payload); writeErr != nil {
+				errCh <- writeErr
+				return
+			}
+		}
+		errCh <- nil
+	}()
+	go func() {
+		for {
+			message, readErr := readClientMessage(liveCtx, connection)
+			if readErr != nil {
+				errCh <- readErr
+				return
+			}
+			if message.MoveTo == nil {
+				connection.Close(websocket.StatusPolicyViolation, "MoveTo required")
+				errCh <- fmt.Errorf("unexpected client message")
+				return
+			}
+			if moveErr := h.app.MoveTo(liveCtx, live.sessionID, *message.MoveTo); moveErr != nil {
+				connection.Close(websocket.StatusPolicyViolation, "invalid MoveTo")
+				errCh <- moveErr
+				return
+			}
+		}
+	}()
+	<-errCh
 }
 
 func readClientMessage(ctx context.Context, connection *websocket.Conn) (protocol.ClientMessage, error) {

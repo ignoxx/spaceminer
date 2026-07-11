@@ -2,7 +2,9 @@ package protocol
 
 import (
 	"testing"
+	"time"
 
+	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
@@ -55,5 +57,32 @@ func TestProtocolRoundTrip(t *testing.T) {
 				t.Fatalf("last payload = %T", envelope.Payload)
 			}
 		}
+	}
+}
+
+func TestMovementProtocolRoundTripUsesQuantizedCoordinates(t *testing.T) {
+	want := movement.Point{X: 12.3, Y: -4.5}
+	data, err := MarshalMoveTo(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := UnmarshalClient(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.MoveTo == nil || *decoded.MoveTo != want {
+		t.Fatalf("MoveTo = %+v", decoded.MoveTo)
+	}
+	state := movement.State{Position: want, Destination: movement.Point{X: 20}, Speed: 120, UpdatedAt: time.Unix(5, 0)}
+	data, err = MarshalMovement("ship:one", state, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := UnmarshalServer(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := envelope.GetMovement(); got.ShipId != "ship:one" || got.Start.X != 123 || got.Speed != 1200 || !got.Moving {
+		t.Fatalf("movement = %+v", got)
 	}
 }
