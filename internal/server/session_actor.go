@@ -150,6 +150,9 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 			return
 		}
 		s.phase = sessionAwaitingWorld
+		// Connection-level deadlines, including recovery when WorldActor does
+		// not answer after a restart, belong to the session resilience work in
+		// issue #18. The client handshake timeout closes this MVP connection.
 		ctx.Send(s.world, enterUniverse{localIdentity: message.DevelopmentIdentity, session: ctx.PID()})
 	case sessionLive:
 		if message.MoveTo == nil {
