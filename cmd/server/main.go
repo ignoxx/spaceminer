@@ -16,6 +16,13 @@ func main() {
 	flag.DurationVar(&config.ShutdownTimeout, "shutdown-timeout", config.ShutdownTimeout, "maximum graceful shutdown time")
 	flag.StringVar(&config.ListenAddress, "listen", config.ListenAddress, "HTTP address for the game WebSocket")
 	flag.Uint64Var(&config.CompatibilityVersion, "compatibility-version", config.CompatibilityVersion, "exact client compatibility version accepted by the server")
+	flag.Float64Var(&config.Interest.CellSize, "interest-cell-size", config.Interest.CellSize, "server spatial-index cell size in game units")
+	flag.Float64Var(&config.Interest.NearRadius, "interest-near-radius", config.Interest.NearRadius, "server-owned near relevance radius in game units")
+	flag.Float64Var(&config.Interest.FarRadius, "interest-far-radius", config.Interest.FarRadius, "server-owned maximum relevance radius in game units")
+	flag.Float64Var(&config.Interest.LeaveHysteresis, "interest-leave-hysteresis", config.Interest.LeaveHysteresis, "fractional margin beyond the far radius before an entity leaves interest")
+	flag.Uint64Var(&config.Interest.NearUpdateEveryTicks, "interest-near-update-ticks", config.Interest.NearUpdateEveryTicks, "near-tier update interval in world ticks")
+	flag.Uint64Var(&config.Interest.FarUpdateEveryTicks, "interest-far-update-ticks", config.Interest.FarUpdateEveryTicks, "far-tier update interval in world ticks")
+	flag.DurationVar(&config.Interest.DisconnectGrace, "disconnect-grace", config.Interest.DisconnectGrace, "time an unexpectedly disconnected ship remains in the live world")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

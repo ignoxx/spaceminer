@@ -15,7 +15,12 @@ import (
 type GameSession struct {
 	Initial    session.InitialState
 	connection *websocket.Conn
-	Updates    chan *spaceminerpb.MovementUpdate
+	Events     chan EntityEvent
+}
+
+type EntityEvent struct {
+	Movement     *spaceminerpb.MovementUpdate
+	LeftEntityID string
 }
 
 func EnterUniverse(ctx context.Context, address, localIdentity string) (session.InitialState, error) {
@@ -47,6 +52,7 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 		}
 	}
 	var state session.InitialState
+	var pendingUpdates []*spaceminerpb.MovementUpdate
 	for {
 		messageType, data, err := connection.Read(ctx)
 		if err != nil {
@@ -71,12 +77,21 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 			}
 		case *spaceminerpb.ServerEnvelope_World:
 			state.World = session.WorldSnapshot{UniverseID: payload.World.UniverseId, PlayerShipID: payload.World.PlayerShipId, X: payload.World.X, Y: payload.World.Y}
+		case *spaceminerpb.ServerEnvelope_InterestSnapshot:
+			pendingUpdates = append(pendingUpdates, payload.InterestSnapshot.Entities...)
 		case *spaceminerpb.ServerEnvelope_InputEnabled:
 			if state.Identity.AccountID == "" || state.Content.Version == "" || state.World.UniverseID == "" {
 				return fail(fmt.Errorf("server enabled input before complete initial state"))
 			}
-			connected := &GameSession{Initial: state, connection: connection, Updates: make(chan *spaceminerpb.MovementUpdate, 32)}
-			go connected.readUpdates()
+			capacity := 32
+			if len(pendingUpdates) > capacity {
+				capacity = len(pendingUpdates)
+			}
+			connected := &GameSession{Initial: state, connection: connection, Events: make(chan EntityEvent, capacity)}
+			for _, update := range pendingUpdates {
+				connected.Events <- EntityEvent{Movement: update}
+			}
+			go connected.readEvents()
 			return connected, nil
 		}
 	}
@@ -92,8 +107,8 @@ func (s *GameSession) SendMoveTo(ctx context.Context, destination movement.Point
 
 func (s *GameSession) Close() { _ = s.connection.Close(websocket.StatusNormalClosure, "client closed") }
 
-func (s *GameSession) readUpdates() {
-	defer close(s.Updates)
+func (s *GameSession) readEvents() {
+	defer close(s.Events)
 	for {
 		messageType, data, err := s.connection.Read(context.Background())
 		if err != nil {
@@ -107,7 +122,15 @@ func (s *GameSession) readUpdates() {
 			return
 		}
 		if update := envelope.GetMovement(); update != nil {
-			s.Updates <- update
+			s.Events <- EntityEvent{Movement: update}
+		}
+		if left := envelope.GetEntityLeft(); left != nil {
+			s.Events <- EntityEvent{LeftEntityID: left.EntityId}
+		}
+		if snapshot := envelope.GetInterestSnapshot(); snapshot != nil {
+			for _, update := range snapshot.Entities {
+				s.Events <- EntityEvent{Movement: update}
+			}
 		}
 	}
 }

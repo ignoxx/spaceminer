@@ -12,6 +12,7 @@ import (
 
 	"github.com/anthdm/hollywood/actor"
 	"github.com/coder/websocket"
+	"github.com/ignoxx/spaceminer/internal/interest"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
 	"github.com/ignoxx/spaceminer/internal/session"
@@ -24,6 +25,17 @@ type Config struct {
 	ShutdownTimeout      time.Duration
 	ListenAddress        string
 	CompatibilityVersion uint64
+	Interest             InterestConfig
+}
+
+type InterestConfig struct {
+	CellSize             float64
+	NearRadius           float64
+	FarRadius            float64
+	LeaveHysteresis      float64
+	NearUpdateEveryTicks uint64
+	FarUpdateEveryTicks  uint64
+	DisconnectGrace      time.Duration
 }
 
 func DefaultConfig() Config {
@@ -31,6 +43,10 @@ func DefaultConfig() Config {
 		ShutdownTimeout:      5 * time.Second,
 		ListenAddress:        "127.0.0.1:8080",
 		CompatibilityVersion: protocol.CurrentCompatibilityVersion,
+		Interest: InterestConfig{
+			CellSize: 500, NearRadius: 1000, FarRadius: 2000, LeaveHysteresis: .10,
+			NearUpdateEveryTicks: 1, FarUpdateEveryTicks: 5, DisconnectGrace: 60 * time.Second,
+		},
 	}
 }
 
@@ -44,6 +60,15 @@ func (c Config) Validate() error {
 	if c.CompatibilityVersion == 0 {
 		return fmt.Errorf("compatibility version must be positive")
 	}
+	if c.Interest.CellSize <= 0 || c.Interest.NearRadius <= 0 || c.Interest.FarRadius < c.Interest.NearRadius {
+		return fmt.Errorf("interest cell size and radii must be positive, with far radius at least near radius")
+	}
+	if c.Interest.LeaveHysteresis < 0 || c.Interest.NearUpdateEveryTicks == 0 || c.Interest.FarUpdateEveryTicks == 0 {
+		return fmt.Errorf("interest hysteresis must not be negative and update tick intervals must be positive")
+	}
+	if c.Interest.DisconnectGrace <= 0 {
+		return fmt.Errorf("disconnect grace must be positive")
+	}
 	return nil
 }
 
@@ -56,6 +81,7 @@ type Application struct {
 	world    *actor.PID
 	sessions *actor.PID
 	producer actor.Producer
+	config   InterestConfig
 	shutdown <-chan struct{}
 	ready    chan struct{}
 	stopped  chan struct{}
@@ -72,12 +98,17 @@ type MovementUpdate struct {
 }
 
 func New() *Application {
+	return NewWithConfig(DefaultConfig())
+}
+
+func NewWithConfig(config Config) *Application {
 	app := &Application{
 		ready:   make(chan struct{}),
 		stopped: make(chan struct{}),
 		closed:  make(chan struct{}),
+		config:  config.Interest,
 	}
-	app.producer = newWorldActor(app.ready, app.stopped)
+	app.producer = newWorldActor(app.ready, app.stopped, app.config)
 	return app
 }
 
@@ -165,19 +196,35 @@ func (a *Application) finishShutdown(shutdown <-chan struct{}) {
 }
 
 type worldActor struct {
-	world       *ecs.World
-	nextSession uint64
-	ready       chan<- struct{}
-	stopped     chan<- struct{}
-	ships       map[string]movement.State
-	sessions    map[string]worldSession
-	ticker      actor.SendRepeater
+	world        *ecs.World
+	nextSession  uint64
+	ready        chan<- struct{}
+	stopped      chan<- struct{}
+	ships        map[string]movement.State
+	sessions     map[string]worldSession
+	accounts     map[string]string
+	disconnected map[string]time.Time
+	versions     map[string]uint64
+	grid         *interest.Grid
+	config       InterestConfig
+	tick         uint64
+	ticker       actor.SendRepeater
 }
 
 type worldSession struct {
-	shipID string
-	actor  *actor.PID
+	accountID     string
+	shipID        string
+	actor         *actor.PID
+	interest      map[string]relevanceTier
+	lastPublished map[string]uint64
 }
+
+type relevanceTier uint8
+
+const (
+	relevanceFar relevanceTier = iota + 1
+	relevanceNear
+)
 
 type enterUniverse struct {
 	localIdentity string
@@ -188,6 +235,7 @@ type universeEntered struct {
 	movement []MovementUpdate
 }
 type universeEntryRejected struct{ reason string }
+type sessionReplaced struct{}
 type moveTo struct {
 	sessionID   string
 	destination movement.Point
@@ -195,10 +243,15 @@ type moveTo struct {
 }
 type leaveUniverse struct{ sessionID string }
 type simulationTick struct{}
+type EntityLeft struct{ EntityID string }
 
-func newWorldActor(ready, stopped chan<- struct{}) actor.Producer {
+func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig) actor.Producer {
 	return func() actor.Receiver {
-		return &worldActor{ready: ready, stopped: stopped, ships: make(map[string]movement.State), sessions: make(map[string]worldSession)}
+		return &worldActor{
+			ready: ready, stopped: stopped, ships: make(map[string]movement.State), sessions: make(map[string]worldSession),
+			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
+			grid: interest.NewGrid(config.CellSize), config: config,
+		}
 	}
 }
 
@@ -225,12 +278,21 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		now := time.Now()
 		if _, exists := w.ships[shipID]; !exists {
 			w.ships[shipID] = movement.State{UpdatedAt: now}
+			w.versions[shipID] = 1
 		}
-		w.sessions[identity.SessionID] = worldSession{shipID: shipID, actor: request.session}
-		movementState := make([]MovementUpdate, 0, len(w.ships))
-		for id, ship := range w.ships {
-			movementState = append(movementState, MovementUpdate{ShipID: id, State: ship.At(now)})
+		w.grid.Upsert(shipID, w.ships[shipID].At(now).Position)
+		delete(w.disconnected, shipID)
+		if previousID, exists := w.accounts[identity.AccountID]; exists {
+			if previous, live := w.sessions[previousID]; live {
+				ctx.Send(previous.actor, sessionReplaced{})
+				delete(w.sessions, previousID)
+			}
 		}
+		connected := worldSession{accountID: identity.AccountID, shipID: shipID, actor: request.session, interest: make(map[string]relevanceTier), lastPublished: make(map[string]uint64)}
+		w.sessions[identity.SessionID] = connected
+		w.accounts[identity.AccountID] = identity.SessionID
+		movementState := w.initialInterest(&connected, now)
+		w.sessions[identity.SessionID] = connected
 		ctx.Send(request.session, universeEntered{state: session.InitialState{
 			Identity: identity,
 			Content:  session.PublicContent{Version: "development-1", Ships: []session.ShipDefinition{{ID: "starter", Name: "Starter Ship"}}},
@@ -251,15 +313,21 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			state.Speed = 0
 		}
 		w.ships[connected.shipID] = state
-		update := MovementUpdate{ShipID: connected.shipID, State: state}
-		w.publishMovement(ctx, update)
+		w.versions[connected.shipID]++
 	case leaveUniverse:
 		request := ctx.Message().(leaveUniverse)
-		if _, exists := w.sessions[request.sessionID]; exists {
-			delete(w.sessions, request.sessionID)
+		connected, exists := w.sessions[request.sessionID]
+		if !exists {
+			return
+		}
+		delete(w.sessions, request.sessionID)
+		if w.accounts[connected.accountID] == request.sessionID {
+			delete(w.accounts, connected.accountID)
+			w.disconnected[connected.shipID] = time.Now().Add(w.config.DisconnectGrace)
 		}
 	case simulationTick:
 		now := time.Now()
+		w.tick++
 		for shipID, state := range w.ships {
 			wasMoving := state.Speed > 0
 			state = state.At(now)
@@ -267,20 +335,126 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			if wasMoving && state.Speed == 0 {
 				// Arrival uses the same movement state as travel: start and
 				// destination coincide and speed is zero.
-				update := MovementUpdate{ShipID: shipID, State: state}
-				w.publishMovement(ctx, update)
+				w.versions[shipID]++
 			}
+			w.grid.Upsert(shipID, state.Position)
+		}
+		w.expireDisconnected(ctx, now)
+		for sessionID, connected := range w.sessions {
+			w.recalculateInterest(ctx, &connected, now)
+			w.publishDueMovement(ctx, &connected, now)
+			w.sessions[sessionID] = connected
 		}
 	}
 }
 
-func (w *worldActor) publishMovement(ctx *actor.Context, update MovementUpdate) {
-	// Until spatial interest management materializes world cells, every session
-	// in this single materialized universe is interested. Keeping the policy at
-	// this boundary prevents movement producers from encoding that assumption.
-	for _, subscriber := range w.sessions {
-		ctx.Send(subscriber.actor, update)
+func (w *worldActor) initialInterest(connected *worldSession, now time.Time) []MovementUpdate {
+	observer := w.ships[connected.shipID].At(now).Position
+	updates := make([]MovementUpdate, 0)
+	for _, shipID := range w.grid.Candidates(observer, w.config.FarRadius) {
+		state := w.ships[shipID].At(now)
+		distance := math.Hypot(state.Position.X-observer.X, state.Position.Y-observer.Y)
+		if distance > w.config.FarRadius {
+			continue
+		}
+		connected.interest[shipID] = w.tier(distance)
+		connected.lastPublished[shipID] = w.versions[shipID]
+		updates = append(updates, MovementUpdate{ShipID: shipID, State: state})
 	}
+	return updates
+}
+
+func (w *worldActor) recalculateInterest(ctx *actor.Context, connected *worldSession, now time.Time) {
+	observer := w.ships[connected.shipID].At(now).Position
+	leaveRadius := w.config.FarRadius * (1 + w.config.LeaveHysteresis)
+	candidates := make(map[string]struct{})
+	for _, shipID := range w.grid.Candidates(observer, leaveRadius) {
+		candidates[shipID] = struct{}{}
+	}
+	for shipID := range connected.interest {
+		candidates[shipID] = struct{}{}
+	}
+	for shipID := range candidates {
+		state, exists := w.ships[shipID]
+		if !exists {
+			w.leaveInterest(ctx, connected, shipID)
+			continue
+		}
+		state = state.At(now)
+		distance := math.Hypot(state.Position.X-observer.X, state.Position.Y-observer.Y)
+		_, wasInterested := connected.interest[shipID]
+		if !relevantAtDistance(distance, wasInterested, w.config) {
+			if wasInterested {
+				w.leaveInterest(ctx, connected, shipID)
+			}
+			continue
+		}
+		connected.interest[shipID] = w.tier(distance)
+		if !wasInterested {
+			ctx.Send(connected.actor, MovementUpdate{ShipID: shipID, State: state})
+			connected.lastPublished[shipID] = w.versions[shipID]
+		}
+	}
+}
+
+func relevantAtDistance(distance float64, wasInterested bool, config InterestConfig) bool {
+	limit := config.FarRadius
+	if wasInterested {
+		limit *= 1 + config.LeaveHysteresis
+	}
+	return distance <= limit
+}
+
+func (w *worldActor) leaveInterest(ctx *actor.Context, connected *worldSession, shipID string) {
+	delete(connected.interest, shipID)
+	delete(connected.lastPublished, shipID)
+	ctx.Send(connected.actor, EntityLeft{EntityID: shipID})
+}
+
+func (w *worldActor) publishDueMovement(ctx *actor.Context, connected *worldSession, now time.Time) {
+	for shipID, tier := range connected.interest {
+		if connected.lastPublished[shipID] >= w.versions[shipID] {
+			continue
+		}
+		if !updateDue(tier, w.tick, w.config) {
+			continue
+		}
+		ctx.Send(connected.actor, MovementUpdate{ShipID: shipID, State: w.ships[shipID].At(now)})
+		connected.lastPublished[shipID] = w.versions[shipID]
+	}
+}
+
+func updateDue(tier relevanceTier, tick uint64, config InterestConfig) bool {
+	interval := config.FarUpdateEveryTicks
+	if tier == relevanceNear {
+		interval = config.NearUpdateEveryTicks
+	}
+	return tick%interval == 0
+}
+
+func (w *worldActor) expireDisconnected(ctx *actor.Context, now time.Time) {
+	for shipID, deadline := range w.disconnected {
+		if now.Before(deadline) {
+			continue
+		}
+		delete(w.disconnected, shipID)
+		delete(w.ships, shipID)
+		delete(w.versions, shipID)
+		w.grid.Remove(shipID)
+		for sessionID, connected := range w.sessions {
+			if _, exists := connected.interest[shipID]; exists {
+				w.leaveInterest(ctx, &connected, shipID)
+			}
+			w.sessions[sessionID] = connected
+		}
+	}
+}
+
+func (w *worldActor) tier(distance float64) relevanceTier {
+	if distance <= w.config.NearRadius {
+		return relevanceNear
+	}
+	return relevanceFar
 }
 
 func validDestination(destination movement.Point) bool {

@@ -63,9 +63,17 @@ func (g *game) Update() error {
 	now := time.Now()
 	for {
 		select {
-		case update, ok := <-g.session.Updates:
+		case event, ok := <-g.session.Events:
 			if !ok {
 				return fmt.Errorf("game server connection closed")
+			}
+			if event.LeftEntityID != "" {
+				delete(g.flights, event.LeftEntityID)
+				continue
+			}
+			update := event.Movement
+			if update == nil {
+				continue
 			}
 			start, destination := movement.Dequantize(update.Start.X, update.Start.Y), movement.Dequantize(update.Destination.X, update.Destination.Y)
 			state := movement.State{Position: start, Destination: destination, Speed: float64(update.Speed) / movement.UnitsPerWireUnit, UpdatedAt: time.UnixMilli(update.ServerTimeMillis)}

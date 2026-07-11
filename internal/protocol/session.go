@@ -11,7 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 2
+const CurrentCompatibilityVersion uint64 = 3
 
 type ClientMessage struct {
 	CompatibilityVersion uint64
@@ -58,12 +58,33 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 }
 
 func MarshalMovement(shipID string, state movement.State, moving bool) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Movement{Movement: movementMessage(shipID, state, moving)}})
+}
+
+func movementMessage(shipID string, state movement.State, moving bool) *spaceminerpb.MovementUpdate {
 	sx, sy := movement.Quantize(state.Position)
 	dx, dy := movement.Quantize(state.Destination)
-	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Movement{Movement: &spaceminerpb.MovementUpdate{
+	return &spaceminerpb.MovementUpdate{
 		ShipId: shipID, Start: &spaceminerpb.QuantizedPoint{X: sx, Y: sy}, Destination: &spaceminerpb.QuantizedPoint{X: dx, Y: dy},
 		Speed: uint32(movement.UnitsPerWireUnit * state.Speed), ServerTimeMillis: state.UpdatedAt.UnixMilli(), Moving: moving,
-	}}})
+	}
+}
+
+type EntityMovement struct {
+	EntityID string
+	State    movement.State
+}
+
+func MarshalInterestSnapshot(entities []EntityMovement) ([]byte, error) {
+	messages := make([]*spaceminerpb.MovementUpdate, len(entities))
+	for i, entity := range entities {
+		messages[i] = movementMessage(entity.EntityID, entity.State, entity.State.Speed > 0)
+	}
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_InterestSnapshot{InterestSnapshot: &spaceminerpb.InterestSnapshot{Entities: messages}}})
+}
+
+func MarshalEntityLeft(entityID string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_EntityLeft{EntityLeft: &spaceminerpb.EntityLeft{EntityId: entityID}}})
 }
 
 func MarshalRejection(required uint64, reason string) ([]byte, error) {
