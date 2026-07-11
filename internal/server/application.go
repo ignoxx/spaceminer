@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"sync"
 	"time"
 
 	"github.com/anthdm/hollywood/actor"
+	"github.com/coder/websocket"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
 	"github.com/ignoxx/spaceminer/internal/session"
@@ -52,6 +54,7 @@ type Application struct {
 	closing  bool
 	engine   *actor.Engine
 	world    *actor.PID
+	sessions *actor.PID
 	producer actor.Producer
 	shutdown <-chan struct{}
 	ready    chan struct{}
@@ -66,12 +69,6 @@ const maxDestinationCoordinate = float64(math.MaxInt32) / movement.UnitsPerWireU
 type MovementUpdate struct {
 	ShipID string
 	State  movement.State
-}
-
-type LiveSession struct {
-	Initial   session.InitialState
-	Updates   <-chan MovementUpdate
-	sessionID string
 }
 
 func New() *Application {
@@ -97,6 +94,7 @@ func (a *Application) Start() error {
 	}
 	a.engine = engine
 	a.world = engine.Spawn(a.producer, "world", actor.WithID("root"))
+	a.sessions = engine.Spawn(newSessionSupervisor(a.world), "sessions", actor.WithID("root"))
 	a.started = true
 	return nil
 }
@@ -105,76 +103,17 @@ func (a *Application) Ready() <-chan struct{} { return a.ready }
 
 func (a *Application) Stopped() <-chan struct{} { return a.stopped }
 
-func (a *Application) EnterUniverse(ctx context.Context, localIdentity string) (session.InitialState, error) {
-	live, err := a.OpenSession(ctx, localIdentity)
-	if err != nil {
-		return session.InitialState{}, err
-	}
-	a.Leave(live.sessionID)
-	return live.Initial, nil
-}
-
-func (a *Application) OpenSession(ctx context.Context, localIdentity string) (LiveSession, error) {
+func (a *Application) AcceptSession(connection *websocket.Conn, compatibilityVersion uint64, logger *slog.Logger) error {
 	a.mu.Lock()
-	if a.engine == nil || a.world == nil || a.closing {
-		a.mu.Unlock()
-		return LiveSession{}, fmt.Errorf("server application is not running")
-	}
-	// Enqueue the request while holding the lifecycle lock so Close cannot poison
-	// WorldActor between the running-state check and message delivery.
-	response := a.engine.Request(a.world, enterUniverse{localIdentity: localIdentity}, requestTimeout(ctx))
-	a.mu.Unlock()
-	result, err := response.Result()
-	if err != nil {
-		return LiveSession{}, fmt.Errorf("enter universe: %w", err)
-	}
-	entered, ok := result.(enterUniverseResult)
-	if !ok {
-		return LiveSession{}, fmt.Errorf("enter universe returned %T", result)
-	}
-	return LiveSession{Initial: entered.state, Updates: entered.updates, sessionID: entered.state.Identity.SessionID}, entered.err
-}
-
-func (a *Application) MoveTo(ctx context.Context, sessionID string, destination movement.Point) error {
-	if math.IsNaN(destination.X) || math.IsNaN(destination.Y) || math.IsInf(destination.X, 0) || math.IsInf(destination.Y, 0) ||
-		math.Abs(destination.X) > maxDestinationCoordinate || math.Abs(destination.Y) > maxDestinationCoordinate {
-		return fmt.Errorf("invalid destination")
-	}
-	a.mu.Lock()
-	if a.engine == nil || a.world == nil || a.closing {
-		a.mu.Unlock()
+	defer a.mu.Unlock()
+	if a.engine == nil || a.world == nil || a.sessions == nil || a.closing {
 		return fmt.Errorf("server application is not running")
 	}
-	response := a.engine.Request(a.world, moveTo{sessionID: sessionID, destination: destination, at: time.Now()}, requestTimeout(ctx))
-	a.mu.Unlock()
-	result, err := response.Result()
-	if err != nil {
-		return err
-	}
-	if moveErr, ok := result.(error); ok {
-		return moveErr
-	}
+	a.engine.Send(a.sessions, spawnSession{connection: connection, compatibilityVersion: compatibilityVersion, logger: logger})
 	return nil
 }
 
-func (a *Application) Leave(sessionID string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.engine != nil && a.world != nil {
-		a.engine.Send(a.world, leaveUniverse{sessionID: sessionID})
-	}
-}
-
-func requestTimeout(ctx context.Context) time.Duration {
-	if deadline, ok := ctx.Deadline(); ok {
-		if timeout := time.Until(deadline); timeout > 0 {
-			return timeout
-		}
-	}
-	return 5 * time.Second
-}
-
-// Close gracefully drains and stops the root actor and all of its future children.
+// Close gracefully drains and stops world and session actor trees.
 func (a *Application) Close(ctx context.Context) error {
 	a.mu.Lock()
 	if a.engine == nil || a.world == nil {
@@ -185,7 +124,11 @@ func (a *Application) Close(ctx context.Context) error {
 	if a.shutdown == nil {
 		// Poison's context closes only when Hollywood has actually stopped the
 		// actor. Keep caller cancellation separate so the outcome is unambiguous.
-		a.shutdown = a.engine.Poison(a.world).Done()
+		worldShutdown := a.engine.Poison(a.world).Done()
+		sessionShutdown := a.engine.Poison(a.sessions).Done()
+		combined := make(chan struct{})
+		go func() { <-sessionShutdown; <-worldShutdown; close(combined) }()
+		a.shutdown = combined
 	}
 	shutdown := a.shutdown
 	a.mu.Unlock()
@@ -213,6 +156,7 @@ func (a *Application) finishShutdown(shutdown <-chan struct{}) {
 		a.mu.Lock()
 		if a.shutdown == shutdown {
 			a.world = nil
+			a.sessions = nil
 			a.engine = nil
 		}
 		a.mu.Unlock()
@@ -231,16 +175,19 @@ type worldActor struct {
 }
 
 type worldSession struct {
-	shipID  string
-	updates chan MovementUpdate
+	shipID string
+	actor  *actor.PID
 }
 
-type enterUniverse struct{ localIdentity string }
-type enterUniverseResult struct {
-	state   session.InitialState
-	updates <-chan MovementUpdate
-	err     error
+type enterUniverse struct {
+	localIdentity string
+	session       *actor.PID
 }
+type universeEntered struct {
+	state    session.InitialState
+	movement []MovementUpdate
+}
+type universeEntryRejected struct{ reason string }
 type moveTo struct {
 	sessionID   string
 	destination movement.Point
@@ -271,7 +218,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.nextSession++
 		identity, err := session.AuthenticateDevelopment(request.localIdentity, w.nextSession)
 		if err != nil {
-			ctx.Respond(enterUniverseResult{err: err})
+			ctx.Send(request.session, universeEntryRejected{reason: err.Error()})
 			return
 		}
 		shipID := "ship:" + identity.AccountID
@@ -279,21 +226,23 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		if _, exists := w.ships[shipID]; !exists {
 			w.ships[shipID] = movement.State{UpdatedAt: now}
 		}
-		updates := make(chan MovementUpdate, 32)
-		w.sessions[identity.SessionID] = worldSession{shipID: shipID, updates: updates}
+		w.sessions[identity.SessionID] = worldSession{shipID: shipID, actor: request.session}
+		movementState := make([]MovementUpdate, 0, len(w.ships))
 		for id, ship := range w.ships {
-			updates <- MovementUpdate{ShipID: id, State: ship.At(now)}
+			movementState = append(movementState, MovementUpdate{ShipID: id, State: ship.At(now)})
 		}
-		ctx.Respond(enterUniverseResult{state: session.InitialState{
+		ctx.Send(request.session, universeEntered{state: session.InitialState{
 			Identity: identity,
 			Content:  session.PublicContent{Version: "development-1", Ships: []session.ShipDefinition{{ID: "starter", Name: "Starter Ship"}}},
 			World:    session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: shipID},
-		}, updates: updates})
+		}, movement: movementState})
 	case moveTo:
 		request := ctx.Message().(moveTo)
 		connected, exists := w.sessions[request.sessionID]
 		if !exists {
-			ctx.Respond(fmt.Errorf("unknown session"))
+			return
+		}
+		if !validDestination(request.destination) {
 			return
 		}
 		state := w.ships[connected.shipID].At(request.at)
@@ -303,12 +252,10 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		}
 		w.ships[connected.shipID] = state
 		update := MovementUpdate{ShipID: connected.shipID, State: state}
-		w.publishMovement(update)
-		ctx.Respond(struct{}{})
+		w.publishMovement(ctx, update)
 	case leaveUniverse:
 		request := ctx.Message().(leaveUniverse)
-		if connected, exists := w.sessions[request.sessionID]; exists {
-			close(connected.updates)
+		if _, exists := w.sessions[request.sessionID]; exists {
 			delete(w.sessions, request.sessionID)
 		}
 	case simulationTick:
@@ -321,20 +268,22 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				// Arrival uses the same movement state as travel: start and
 				// destination coincide and speed is zero.
 				update := MovementUpdate{ShipID: shipID, State: state}
-				w.publishMovement(update)
+				w.publishMovement(ctx, update)
 			}
 		}
 	}
 }
 
-func (w *worldActor) publishMovement(update MovementUpdate) {
+func (w *worldActor) publishMovement(ctx *actor.Context, update MovementUpdate) {
 	// Until spatial interest management materializes world cells, every session
 	// in this single materialized universe is interested. Keeping the policy at
 	// this boundary prevents movement producers from encoding that assumption.
 	for _, subscriber := range w.sessions {
-		select {
-		case subscriber.updates <- update:
-		default:
-		}
+		ctx.Send(subscriber.actor, update)
 	}
+}
+
+func validDestination(destination movement.Point) bool {
+	return !math.IsNaN(destination.X) && !math.IsNaN(destination.Y) && !math.IsInf(destination.X, 0) && !math.IsInf(destination.Y, 0) &&
+		math.Abs(destination.X) <= maxDestinationCoordinate && math.Abs(destination.Y) <= maxDestinationCoordinate
 }

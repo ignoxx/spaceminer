@@ -1,0 +1,249 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/anthdm/hollywood/actor"
+	"github.com/coder/websocket"
+	"github.com/ignoxx/spaceminer/internal/protocol"
+)
+
+const (
+	sessionEssentialCapacity = 16
+	sessionMovementCapacity  = 256
+)
+
+type spawnSession struct {
+	connection           *websocket.Conn
+	compatibilityVersion uint64
+	logger               *slog.Logger
+}
+
+type sessionSupervisor struct {
+	world       *actor.PID
+	nextSession uint64
+}
+
+func newSessionSupervisor(world *actor.PID) actor.Producer {
+	return func() actor.Receiver {
+		return &sessionSupervisor{world: world}
+	}
+}
+
+func (s *sessionSupervisor) Receive(ctx *actor.Context) {
+	if request, ok := ctx.Message().(spawnSession); ok {
+		s.nextSession++
+		ctx.SpawnChild(newSessionActor(request.connection, s.world, request.compatibilityVersion, request.logger), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
+	}
+}
+
+type sessionPhase uint8
+
+const (
+	sessionAwaitingHello sessionPhase = iota
+	sessionAwaitingAuth
+	sessionAwaitingWorld
+	sessionLive
+)
+
+type inboundFrame struct{ data []byte }
+type sessionIOFailed struct{ err error }
+type outboundFrame struct{ payload []byte }
+type outboundWritten struct{}
+
+type sessionActor struct {
+	connection           *websocket.Conn
+	world                *actor.PID
+	compatibilityVersion uint64
+	logger               *slog.Logger
+	phase                sessionPhase
+	sessionID            string
+	outbound             chan outboundFrame
+	essential            [][]byte
+	movement             map[string][]byte
+	writerBusy           bool
+	cancelIO             context.CancelFunc
+}
+
+func newSessionActor(connection *websocket.Conn, world *actor.PID, compatibilityVersion uint64, logger *slog.Logger) actor.Producer {
+	return func() actor.Receiver {
+		return &sessionActor{
+			connection: connection, world: world, compatibilityVersion: compatibilityVersion, logger: logger,
+			outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte),
+		}
+	}
+}
+
+func (s *sessionActor) Receive(ctx *actor.Context) {
+	switch message := ctx.Message().(type) {
+	case actor.Started:
+		ioCtx, cancel := context.WithCancel(context.Background())
+		s.cancelIO = cancel
+		go s.readPump(ioCtx, ctx.Engine(), ctx.PID())
+		go s.writePump(ioCtx, ctx.Engine(), ctx.PID())
+	case inboundFrame:
+		s.handleInbound(ctx, message.data)
+	case universeEntered:
+		s.sessionID = message.state.Identity.SessionID
+		s.phase = sessionLive
+		initial, err := protocol.MarshalInitialState(message.state)
+		if err != nil || !s.enqueueEssential(initial...) {
+			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
+			return
+		}
+		for _, update := range message.movement {
+			s.enqueueMovement(update)
+		}
+		s.flushOutbound()
+		s.logger.Info("development player entered universe", "account_id", message.state.Identity.AccountID, "session_id", s.sessionID)
+	case universeEntryRejected:
+		s.reject(ctx, "DevAuth rejected: "+message.reason)
+	case MovementUpdate:
+		s.enqueueMovement(message)
+		s.flushOutbound()
+	case outboundWritten:
+		s.writerBusy = false
+		s.flushOutbound()
+	case sessionIOFailed:
+		if message.err != nil {
+			s.logger.Debug("session connection ended", "err", message.err)
+		}
+		ctx.Engine().Stop(ctx.PID())
+	case actor.Stopped:
+		if s.cancelIO != nil {
+			s.cancelIO()
+		}
+		_ = s.connection.Close(websocket.StatusNormalClosure, "session stopped")
+		if s.sessionID != "" {
+			ctx.Send(s.world, leaveUniverse{sessionID: s.sessionID})
+		}
+	}
+}
+
+func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
+	message, err := protocol.UnmarshalClient(data)
+	if err != nil {
+		s.reject(ctx, "unsupported client message")
+		return
+	}
+	switch s.phase {
+	case sessionAwaitingHello:
+		if message.CompatibilityVersion != s.compatibilityVersion {
+			reason := fmt.Sprintf("update required: server requires compatibility version %d", s.compatibilityVersion)
+			payload, marshalErr := protocol.MarshalRejection(s.compatibilityVersion, reason)
+			if marshalErr == nil {
+				writeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+				_ = s.connection.Write(writeCtx, websocket.MessageBinary, payload)
+				cancel()
+			}
+			s.stop(ctx, websocket.StatusPolicyViolation, reason)
+			return
+		}
+		s.phase = sessionAwaitingAuth
+	case sessionAwaitingAuth:
+		if strings.TrimSpace(message.DevelopmentIdentity) == "" {
+			s.reject(ctx, "DevAuth required")
+			return
+		}
+		s.phase = sessionAwaitingWorld
+		// Connection-level deadlines, including recovery when WorldActor does
+		// not answer after a restart, belong to the session resilience work in
+		// issue #18. The client handshake timeout closes this MVP connection.
+		ctx.Send(s.world, enterUniverse{localIdentity: message.DevelopmentIdentity, session: ctx.PID()})
+	case sessionLive:
+		if message.MoveTo == nil {
+			s.reject(ctx, "MoveTo required")
+			return
+		}
+		ctx.Send(s.world, moveTo{sessionID: s.sessionID, destination: *message.MoveTo, at: time.Now()})
+	default:
+		s.reject(ctx, "session is not ready for input")
+	}
+}
+
+func (s *sessionActor) enqueueMovement(update MovementUpdate) {
+	payload, err := protocol.MarshalMovement(update.ShipID, update.State, update.State.Speed > 0)
+	if err != nil {
+		return
+	}
+	if _, exists := s.movement[update.ShipID]; !exists && len(s.movement) >= sessionMovementCapacity {
+		return
+	}
+	// Each ship retains only its newest authoritative movement state.
+	s.movement[update.ShipID] = payload
+}
+
+func (s *sessionActor) enqueueEssential(payloads ...[]byte) bool {
+	if len(s.essential)+len(payloads) > sessionEssentialCapacity {
+		return false
+	}
+	s.essential = append(s.essential, payloads...)
+	s.flushOutbound()
+	return true
+}
+
+func (s *sessionActor) flushOutbound() {
+	if s.writerBusy {
+		return
+	}
+	var payload []byte
+	if len(s.essential) > 0 {
+		payload = s.essential[0]
+		s.essential = s.essential[1:]
+	} else {
+		for shipID, movement := range s.movement {
+			payload = movement
+			delete(s.movement, shipID)
+			break
+		}
+	}
+	if payload == nil {
+		return
+	}
+	s.writerBusy = true
+	s.outbound <- outboundFrame{payload: payload}
+}
+
+func (s *sessionActor) reject(ctx *actor.Context, reason string) {
+	s.stop(ctx, websocket.StatusPolicyViolation, reason)
+}
+
+func (s *sessionActor) stop(ctx *actor.Context, status websocket.StatusCode, reason string) {
+	_ = s.connection.Close(status, reason)
+	ctx.Engine().Stop(ctx.PID())
+}
+
+func (s *sessionActor) readPump(ctx context.Context, engine *actor.Engine, self *actor.PID) {
+	for {
+		messageType, data, err := s.connection.Read(ctx)
+		if err != nil {
+			engine.Send(self, sessionIOFailed{err: err})
+			return
+		}
+		if messageType != websocket.MessageBinary {
+			engine.Send(self, sessionIOFailed{err: fmt.Errorf("expected binary WebSocket message")})
+			return
+		}
+		frame := append([]byte(nil), data...)
+		engine.Send(self, inboundFrame{data: frame})
+	}
+}
+
+func (s *sessionActor) writePump(ctx context.Context, engine *actor.Engine, self *actor.PID) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case frame := <-s.outbound:
+			if err := s.connection.Write(ctx, websocket.MessageBinary, frame.payload); err != nil {
+				engine.Send(self, sessionIOFailed{err: err})
+				return
+			}
+			engine.Send(self, outboundWritten{})
+		}
+	}
+}
