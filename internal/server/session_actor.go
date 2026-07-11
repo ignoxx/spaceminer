@@ -15,6 +15,8 @@ import (
 const (
 	sessionEssentialCapacity = 16
 	sessionMovementCapacity  = 256
+	serverPingInterval       = 10 * time.Second
+	serverPongTimeout        = 30 * time.Second
 )
 
 type spawnSession struct {
@@ -26,18 +28,19 @@ type spawnSession struct {
 type sessionSupervisor struct {
 	world       *actor.PID
 	nextSession uint64
+	metrics     *serverMetrics
 }
 
-func newSessionSupervisor(world *actor.PID) actor.Producer {
+func newSessionSupervisor(world *actor.PID, metrics *serverMetrics) actor.Producer {
 	return func() actor.Receiver {
-		return &sessionSupervisor{world: world}
+		return &sessionSupervisor{world: world, metrics: metrics}
 	}
 }
 
 func (s *sessionSupervisor) Receive(ctx *actor.Context) {
 	if request, ok := ctx.Message().(spawnSession); ok {
 		s.nextSession++
-		ctx.SpawnChild(newSessionActor(request.connection, s.world, request.compatibilityVersion, request.logger), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
+		ctx.SpawnChild(newSessionActor(request.connection, s.world, request.compatibilityVersion, request.logger, s.metrics), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
 	}
 }
 
@@ -67,13 +70,14 @@ type sessionActor struct {
 	movement             map[string][]byte
 	writerBusy           bool
 	cancelIO             context.CancelFunc
+	metrics              *serverMetrics
 }
 
-func newSessionActor(connection *websocket.Conn, world *actor.PID, compatibilityVersion uint64, logger *slog.Logger) actor.Producer {
+func newSessionActor(connection *websocket.Conn, world *actor.PID, compatibilityVersion uint64, logger *slog.Logger, metrics *serverMetrics) actor.Producer {
 	return func() actor.Receiver {
 		return &sessionActor{
 			connection: connection, world: world, compatibilityVersion: compatibilityVersion, logger: logger,
-			outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte),
+			outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), metrics: metrics,
 		}
 	}
 }
@@ -81,10 +85,12 @@ func newSessionActor(connection *websocket.Conn, world *actor.PID, compatibility
 func (s *sessionActor) Receive(ctx *actor.Context) {
 	switch message := ctx.Message().(type) {
 	case actor.Started:
+		s.metrics.activeSessions.Add(1)
 		ioCtx, cancel := context.WithCancel(context.Background())
 		s.cancelIO = cancel
 		go s.readPump(ioCtx, ctx.Engine(), ctx.PID())
 		go s.writePump(ioCtx, ctx.Engine(), ctx.PID())
+		go s.livenessPump(ioCtx, ctx.Engine(), ctx.PID())
 	case inboundFrame:
 		s.handleInbound(ctx, message.data)
 	case universeEntered:
@@ -128,12 +134,15 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		}
 		ctx.Engine().Stop(ctx.PID())
 	case actor.Stopped:
+		s.metrics.activeSessions.Add(-1)
+		s.metrics.observeSessionQueue(-int64(len(s.essential) + len(s.movement) + boolInt(s.writerBusy)))
 		if s.cancelIO != nil {
 			s.cancelIO()
 		}
 		_ = s.connection.Close(websocket.StatusNormalClosure, "session stopped")
 		if s.sessionID != "" {
-			ctx.Send(s.world, leaveUniverse{sessionID: s.sessionID})
+			s.metrics.worldMessageQueued()
+			ctx.Send(s.world, leaveUniverse{sessionID: s.sessionID, queuedAt: time.Now()})
 		}
 	}
 }
@@ -167,13 +176,16 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 		// Connection-level deadlines, including recovery when WorldActor does
 		// not answer after a restart, belong to the session resilience work in
 		// issue #18. The client handshake timeout closes this MVP connection.
-		ctx.Send(s.world, enterUniverse{localIdentity: message.DevelopmentIdentity, session: ctx.PID()})
+		s.metrics.worldMessageQueued()
+		ctx.Send(s.world, enterUniverse{localIdentity: message.DevelopmentIdentity, session: ctx.PID(), queuedAt: time.Now()})
 	case sessionLive:
 		if message.MoveTo == nil {
 			s.reject(ctx, "MoveTo required")
 			return
 		}
-		ctx.Send(s.world, moveTo{sessionID: s.sessionID, destination: *message.MoveTo, at: time.Now()})
+		now := time.Now()
+		s.metrics.worldMessageQueued()
+		ctx.Send(s.world, moveTo{sessionID: s.sessionID, destination: *message.MoveTo, at: now, queuedAt: now})
 	default:
 		s.reject(ctx, "session is not ready for input")
 	}
@@ -185,7 +197,13 @@ func (s *sessionActor) enqueueMovement(update MovementUpdate) {
 		return
 	}
 	if _, exists := s.movement[update.ShipID]; !exists && len(s.movement) >= sessionMovementCapacity {
+		s.metrics.droppedStateUpdates.Add(1)
 		return
+	}
+	if _, exists := s.movement[update.ShipID]; exists {
+		s.metrics.coalescedStateUpdates.Add(1)
+	} else {
+		s.metrics.observeSessionQueue(1)
 	}
 	// Each ship retains only its newest authoritative movement state.
 	s.movement[update.ShipID] = payload
@@ -193,9 +211,11 @@ func (s *sessionActor) enqueueMovement(update MovementUpdate) {
 
 func (s *sessionActor) enqueueEssential(payloads ...[]byte) bool {
 	if len(s.essential)+len(payloads) > sessionEssentialCapacity {
+		s.metrics.droppedEssentialMessages.Add(uint64(len(payloads)))
 		return false
 	}
 	s.essential = append(s.essential, payloads...)
+	s.metrics.observeSessionQueue(int64(len(payloads)))
 	s.flushOutbound()
 	return true
 }
@@ -208,10 +228,12 @@ func (s *sessionActor) flushOutbound() {
 	if len(s.essential) > 0 {
 		payload = s.essential[0]
 		s.essential = s.essential[1:]
+		s.metrics.observeSessionQueue(-1)
 	} else {
 		for shipID, movement := range s.movement {
 			payload = movement
 			delete(s.movement, shipID)
+			s.metrics.observeSessionQueue(-1)
 			break
 		}
 	}
@@ -219,6 +241,7 @@ func (s *sessionActor) flushOutbound() {
 		return
 	}
 	s.writerBusy = true
+	s.metrics.observeSessionQueue(1)
 	s.outbound <- outboundFrame{payload: payload}
 }
 
@@ -257,7 +280,36 @@ func (s *sessionActor) writePump(ctx context.Context, engine *actor.Engine, self
 				engine.Send(self, sessionIOFailed{err: err})
 				return
 			}
+			s.metrics.outboundMessages.Add(1)
+			s.metrics.outboundBytes.Add(uint64(len(frame.payload)))
+			s.metrics.observeSessionQueue(-1)
 			engine.Send(self, outboundWritten{})
 		}
 	}
+}
+
+func (s *sessionActor) livenessPump(ctx context.Context, engine *actor.Engine, self *actor.PID) {
+	ticker := time.NewTicker(serverPingInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			pingCtx, cancel := context.WithTimeout(ctx, serverPongTimeout)
+			err := s.connection.Ping(pingCtx)
+			cancel()
+			if err != nil {
+				engine.Send(self, sessionIOFailed{err: fmt.Errorf("client liveness ping: %w", err)})
+				return
+			}
+		}
+	}
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }

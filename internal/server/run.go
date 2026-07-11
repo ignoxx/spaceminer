@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -15,7 +16,7 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 	if err := app.Start(); err != nil {
 		return err
 	}
-	server := &http.Server{Addr: config.ListenAddress, Handler: sessionHandler{app: app, logger: logger, compatibilityVersion: config.CompatibilityVersion}}
+	server := &http.Server{Addr: config.ListenAddress, Handler: NewHTTPHandler(app, logger, config.CompatibilityVersion)}
 	serveErrors := make(chan error, 1)
 	go func() { serveErrors <- server.ListenAndServe() }()
 
@@ -48,4 +49,18 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 	}
 	logger.Info("server foundation stopped cleanly")
 	return nil
+}
+
+// NewHTTPHandler exposes the canonical game connection and the read-only load
+// metrics used by the headless baseline harness.
+func NewHTTPHandler(app *Application, logger *slog.Logger, compatibilityVersion uint64) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/", sessionHandler{app: app, logger: logger, compatibilityVersion: compatibilityVersion})
+	mux.HandleFunc("/debug/load-metrics", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(app.Metrics()); err != nil {
+			logger.Debug("write load metrics", "err", err)
+		}
+	})
+	return mux
 }
