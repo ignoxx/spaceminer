@@ -1,6 +1,7 @@
 package mining
 
 import (
+	"math"
 	"math/rand/v2"
 	"testing"
 	"time"
@@ -59,6 +60,37 @@ func TestAtomicExtractionHonorsCargoEnergyAndEquipment(t *testing.T) {
 	}
 }
 
+func TestEnergyCostStopsAtCargoOrAsteroidLimit(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		cargoCapacity uint32
+		asteroidHP    uint32
+	}{
+		{name: "cargo fills", cargoCapacity: 1, asteroidHP: 100},
+		{name: "asteroid depletes", cargoCapacity: 100, asteroidHP: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			p, asteroid := fixture()
+			p.CargoCapacity = test.cargoCapacity
+			p.Energy = 50
+			p.BatteryCapacity = 100
+			p.EnergyRegeneration = 2
+			p.MiningEnergyPerSecond = 5
+			asteroid.HP = test.asteroidHP
+			p.SelectTarget(asteroid.ID)
+			p.StartMining()
+
+			Step(&p, &asteroid, loot(), time.Second, time.Unix(1, 0), rand.New(rand.NewPCG(9, 10)))
+
+			// One unit at 10 HP/s takes 0.1s and costs 0.5 energy. The
+			// remaining 0.9s regenerates 1.8 energy.
+			if math.Abs(p.Energy-51.3) > 1e-9 {
+				t.Fatalf("energy = %v, want 51.3", p.Energy)
+			}
+		})
+	}
+}
+
 func TestDepletedAsteroidRejectsMiningThenRespawns(t *testing.T) {
 	p, asteroid := fixture()
 	asteroid.HP = 1
@@ -74,8 +106,8 @@ func TestDepletedAsteroidRejectsMiningThenRespawns(t *testing.T) {
 		t.Fatal("asteroid respawned before its deadline")
 	}
 	result = Step(&p, &asteroid, loot(), 0, time.Unix(15, 0), rng)
-	if !result.Respawned || asteroid.HP != asteroid.MaxHP {
-		t.Fatalf("respawn = %+v hp %d", result, asteroid.HP)
+	if !result.Respawned || asteroid.HP != asteroid.MaxHP || !p.MiningActive {
+		t.Fatalf("respawn = %+v hp %d active %v", result, asteroid.HP, p.MiningActive)
 	}
 }
 

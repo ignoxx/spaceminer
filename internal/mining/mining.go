@@ -86,6 +86,7 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 	result := Result{Extracted: make(map[string]uint32)}
 	if asteroid.Respawn(now) {
 		result.Respawned, result.Changed = true, true
+		p.MiningActive = valid(p, asteroid) && len(loot) > 0
 		return result
 	}
 
@@ -121,11 +122,15 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 	if units > asteroid.HP {
 		units = asteroid.HP
 	}
+	extractionSeconds := activeSeconds
+	if units == capacity || units == asteroid.HP {
+		extractionSeconds = math.Min(activeSeconds, math.Max(0, (float64(units)-p.progress)/rate))
+	}
 	p.progress = potential - float64(units)
 	if units == capacity || units == asteroid.HP {
 		p.progress = 0
 	}
-	p.Energy = math.Max(0, p.Energy-p.MiningEnergyPerSecond*activeSeconds)
+	p.Energy = math.Max(0, p.Energy-p.MiningEnergyPerSecond*extractionSeconds)
 	if p.Cargo == nil {
 		p.Cargo = make(map[string]uint32)
 	}
@@ -143,8 +148,8 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 		asteroid.RespawnAt = now.Add(asteroid.RespawnDelay)
 		result.Depleted = true
 	}
+	regenerate(p, seconds-extractionSeconds)
 	p.MiningActive = valid(p, asteroid)
-	regenerate(p, seconds-activeSeconds)
 	return result
 }
 
