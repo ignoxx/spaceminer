@@ -31,19 +31,26 @@ func (c Config) Validate() error {
 
 // Application owns the local Hollywood engine and its root WorldActor.
 type Application struct {
-	mu      sync.Mutex
-	started bool
-	engine  *actor.Engine
-	world   *actor.PID
-	ready   chan struct{}
-	stopped chan struct{}
+	mu       sync.Mutex
+	started  bool
+	engine   *actor.Engine
+	world    *actor.PID
+	producer actor.Producer
+	shutdown <-chan struct{}
+	ready    chan struct{}
+	stopped  chan struct{}
+	closed   chan struct{}
+	cleanup  sync.Once
 }
 
 func New() *Application {
-	return &Application{
+	app := &Application{
 		ready:   make(chan struct{}),
 		stopped: make(chan struct{}),
+		closed:  make(chan struct{}),
 	}
+	app.producer = newWorldActor(app.ready, app.stopped)
+	return app
 }
 
 func (a *Application) Start() error {
@@ -58,7 +65,7 @@ func (a *Application) Start() error {
 		return fmt.Errorf("start Hollywood actor engine: %w", err)
 	}
 	a.engine = engine
-	a.world = engine.Spawn(newWorldActor(a.ready, a.stopped), "world", actor.WithID("root"))
+	a.world = engine.Spawn(a.producer, "world", actor.WithID("root"))
 	a.started = true
 	return nil
 }
@@ -70,23 +77,46 @@ func (a *Application) Stopped() <-chan struct{} { return a.stopped }
 // Close gracefully drains and stops the root actor and all of its future children.
 func (a *Application) Close(ctx context.Context) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if a.engine == nil || a.world == nil {
+		a.mu.Unlock()
 		return nil
 	}
+	if a.shutdown == nil {
+		// Poison's context closes only when Hollywood has actually stopped the
+		// actor. Keep caller cancellation separate so the outcome is unambiguous.
+		a.shutdown = a.engine.Poison(a.world).Done()
+	}
+	shutdown := a.shutdown
+	a.mu.Unlock()
 
-	shutdown := a.engine.PoisonCtx(ctx, a.world)
 	select {
-	case <-shutdown.Done():
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("stop WorldActor: %w", err)
-		}
-		a.world = nil
-		a.engine = nil
+	case <-shutdown:
+		a.finishShutdown(shutdown)
 		return nil
 	case <-ctx.Done():
+		// Prefer a completed actor shutdown if both signals became ready together.
+		select {
+		case <-shutdown:
+			a.finishShutdown(shutdown)
+			return nil
+		default:
+		}
+		go a.finishShutdown(shutdown)
 		return fmt.Errorf("stop WorldActor: %w", ctx.Err())
 	}
+}
+
+func (a *Application) finishShutdown(shutdown <-chan struct{}) {
+	<-shutdown
+	a.cleanup.Do(func() {
+		a.mu.Lock()
+		if a.shutdown == shutdown {
+			a.world = nil
+			a.engine = nil
+		}
+		a.mu.Unlock()
+		close(a.closed)
+	})
 }
 
 type worldActor struct {

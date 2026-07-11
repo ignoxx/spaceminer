@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/anthdm/hollywood/actor"
 )
 
 func TestApplicationLifecycle(t *testing.T) {
@@ -60,11 +62,96 @@ func TestApplicationCannotStartTwice(t *testing.T) {
 	}
 }
 
+func TestApplicationCloseTimeoutRetainsSingleShutdownUntilActorStops(t *testing.T) {
+	app := New()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	app.producer = func() actor.Receiver {
+		return &blockingActor{
+			ready:   app.ready,
+			stopped: app.stopped,
+			entered: entered,
+			release: release,
+		}
+	}
+	if err := app.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	app.mu.Lock()
+	engine := app.engine
+	world := app.world
+	app.mu.Unlock()
+	engine.Send(world, block{})
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("blocking actor did not start processing")
+	}
+
+	timeoutCtx, cancelTimeout := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancelTimeout()
+	if err := app.Close(timeoutCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("timed Close() error = %v, want %v", err, context.DeadlineExceeded)
+	}
+	app.mu.Lock()
+	shutdown := app.shutdown
+	if app.engine == nil || app.world == nil {
+		app.mu.Unlock()
+		t.Fatal("live actor references were cleared before shutdown completed")
+	}
+	app.mu.Unlock()
+
+	close(release)
+	select {
+	case <-app.closed:
+	case <-time.After(time.Second):
+		t.Fatal("application did not release references after the actor stopped")
+	}
+	retryCtx, cancelRetry := context.WithTimeout(context.Background(), time.Second)
+	defer cancelRetry()
+	if err := app.Close(retryCtx); err != nil {
+		t.Fatalf("retry Close() error = %v", err)
+	}
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	if app.shutdown != shutdown {
+		t.Fatal("Close started more than one shutdown operation")
+	}
+	if app.engine != nil || app.world != nil {
+		t.Fatal("actor references remained after shutdown completed")
+	}
+	if pid := engine.Registry.GetPID("world", "root"); pid != nil {
+		t.Fatalf("WorldActor remained registered after shutdown: %v", pid)
+	}
+}
+
 func TestConfigValidation(t *testing.T) {
 	if err := DefaultConfig().Validate(); err != nil {
 		t.Fatalf("default config is invalid: %v", err)
 	}
 	if err := (Config{}).Validate(); err == nil {
 		t.Fatal("zero shutdown timeout unexpectedly passed validation")
+	}
+}
+
+type block struct{}
+
+type blockingActor struct {
+	ready   chan<- struct{}
+	stopped chan<- struct{}
+	entered chan<- struct{}
+	release <-chan struct{}
+}
+
+func (a *blockingActor) Receive(ctx *actor.Context) {
+	switch ctx.Message().(type) {
+	case actor.Started:
+		close(a.ready)
+	case block:
+		close(a.entered)
+		<-a.release
+	case actor.Stopped:
+		close(a.stopped)
 	}
 }

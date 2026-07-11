@@ -14,9 +14,16 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 		return err
 	}
 
-	<-app.Ready()
-	logger.Info("server foundation ready", "actor_system", "hollywood", "world_actor", "world/root")
-	<-ctx.Done()
+	select {
+	case <-app.Ready():
+		logger.Info("server foundation ready", "actor_system", "hollywood", "world_actor", "world/root")
+	case <-ctx.Done():
+		logger.Info("server foundation stopping before WorldActor became ready")
+	}
+
+	if ctx.Err() == nil {
+		<-ctx.Done()
+	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), config.ShutdownTimeout)
 	defer cancel()
