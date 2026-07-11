@@ -123,6 +123,11 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue interest leave")
 		}
+	case publicContentUpdated:
+		payload, err := protocol.MarshalPublicContent(message.content)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue public content update")
+		}
 	case sessionReplaced:
 		s.stop(ctx, websocket.StatusPolicyViolation, "session replaced by a newer connection")
 	case outboundWritten:

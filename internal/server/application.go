@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
 	"github.com/anthdm/hollywood/actor"
 	"github.com/coder/websocket"
+	gamecontent "github.com/ignoxx/spaceminer/internal/content"
 	"github.com/ignoxx/spaceminer/internal/interest"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
@@ -22,11 +25,15 @@ import (
 var ErrAlreadyStarted = errors.New("server application already started")
 
 type Config struct {
-	ShutdownTimeout      time.Duration
-	ListenAddress        string
-	MetricsListenAddress string
-	CompatibilityVersion uint64
-	Interest             InterestConfig
+	ShutdownTimeout       time.Duration
+	ListenAddress         string
+	MetricsListenAddress  string
+	CompatibilityVersion  uint64
+	ContentDirectory      string
+	ContentAssetDirectory string
+	ContentReload         bool
+	ContentDebounce       time.Duration
+	Interest              InterestConfig
 }
 
 type InterestConfig struct {
@@ -45,6 +52,7 @@ func DefaultConfig() Config {
 		ListenAddress:        "127.0.0.1:8080",
 		MetricsListenAddress: "127.0.0.1:8081",
 		CompatibilityVersion: protocol.CurrentCompatibilityVersion,
+		ContentDirectory:     "content/src", ContentAssetDirectory: "content/assets", ContentReload: true, ContentDebounce: 150 * time.Millisecond,
 		Interest: InterestConfig{
 			CellSize: 500, NearRadius: 1000, FarRadius: 2000, LeaveHysteresis: .10,
 			NearUpdateEveryTicks: 1, FarUpdateEveryTicks: 5, DisconnectGrace: 60 * time.Second,
@@ -65,6 +73,12 @@ func (c Config) Validate() error {
 	if c.CompatibilityVersion == 0 {
 		return fmt.Errorf("compatibility version must be positive")
 	}
+	if c.ContentDirectory == "" || c.ContentAssetDirectory == "" {
+		return fmt.Errorf("content and content asset directories must not be empty")
+	}
+	if c.ContentDebounce <= 0 {
+		return fmt.Errorf("content debounce must be positive")
+	}
 	if c.Interest.CellSize <= 0 || c.Interest.NearRadius <= 0 || c.Interest.FarRadius < c.Interest.NearRadius {
 		return fmt.Errorf("interest cell size and radii must be positive, with far radius at least near radius")
 	}
@@ -79,23 +93,23 @@ func (c Config) Validate() error {
 
 // Application owns the local Hollywood engine and its root WorldActor.
 type Application struct {
-	mu       sync.Mutex
-	started  bool
-	closing  bool
-	engine   *actor.Engine
-	world    *actor.PID
-	sessions *actor.PID
-	producer actor.Producer
-	config   InterestConfig
-	metrics  *serverMetrics
-	shutdown <-chan struct{}
-	ready    chan struct{}
-	stopped  chan struct{}
-	closed   chan struct{}
-	cleanup  sync.Once
+	mu                   sync.Mutex
+	started              bool
+	closing              bool
+	engine               *actor.Engine
+	world                *actor.PID
+	sessions             *actor.PID
+	producer             actor.Producer
+	compatibilityVersion uint64
+	config               InterestConfig
+	metrics              *serverMetrics
+	shutdown             <-chan struct{}
+	ready                chan struct{}
+	stopped              chan struct{}
+	closed               chan struct{}
+	cleanup              sync.Once
 }
 
-const authoritativeShipSpeed = 120.0
 const maxDestinationCoordinate = float64(math.MaxInt32) / movement.UnitsPerWireUnit
 
 type MovementUpdate struct {
@@ -108,15 +122,62 @@ func New() *Application {
 }
 
 func NewWithConfig(config Config) *Application {
-	app := &Application{
-		ready:   make(chan struct{}),
-		stopped: make(chan struct{}),
-		closed:  make(chan struct{}),
-		config:  config.Interest,
-		metrics: &serverMetrics{},
+	snapshot, err := gamecontent.Load(config.ContentDirectory, config.ContentAssetDirectory)
+	if err != nil && config.ContentDirectory == "content/src" && config.ContentAssetDirectory == "content/assets" {
+		snapshot, err = gamecontent.Load(resolveDevelopmentPath(config.ContentDirectory), resolveDevelopmentPath(config.ContentAssetDirectory))
 	}
-	app.producer = newWorldActor(app.ready, app.stopped, app.config, app.metrics)
+	if err != nil {
+		panic(fmt.Sprintf("load default authored content: %v", err))
+	}
+	app, err := NewWithSnapshot(config, snapshot)
+	if err != nil {
+		panic(err)
+	}
 	return app
+}
+
+func NewWithSnapshot(config Config, snapshot *gamecontent.Snapshot) (*Application, error) {
+	activator, err := gamecontent.NewActivator(snapshot, config.CompatibilityVersion)
+	if err != nil {
+		return nil, err
+	}
+	app := &Application{
+		ready:                make(chan struct{}),
+		stopped:              make(chan struct{}),
+		closed:               make(chan struct{}),
+		config:               config.Interest,
+		metrics:              &serverMetrics{},
+		compatibilityVersion: config.CompatibilityVersion,
+	}
+	app.producer = newWorldActor(app.ready, app.stopped, app.config, app.metrics, activator)
+	return app, nil
+}
+
+func resolveDevelopmentPath(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		return path
+	}
+	return filepath.Join(filepath.Dir(file), "..", "..", path)
+}
+
+func (a *Application) ProposeContent(snapshot *gamecontent.Snapshot) error {
+	if snapshot == nil {
+		return fmt.Errorf("candidate content snapshot is required")
+	}
+	if snapshot.CompatibilityVersion() != a.compatibilityVersion {
+		return fmt.Errorf("content compatibility version %d does not match server version %d", snapshot.CompatibilityVersion(), a.compatibilityVersion)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.engine == nil || a.world == nil || a.closing {
+		return fmt.Errorf("server application is not running")
+	}
+	a.engine.Send(a.world, proposeContent{snapshot: snapshot})
+	return nil
 }
 
 func (a *Application) Start() error {
@@ -220,6 +281,7 @@ type worldActor struct {
 	ticker       actor.SendRepeater
 	metrics      *serverMetrics
 	lastTickAt   time.Time
+	content      *gamecontent.Activator
 }
 
 type worldSession struct {
@@ -259,16 +321,19 @@ type leaveUniverse struct {
 	queuedAt  time.Time
 }
 type simulationTick struct{}
+type proposeContent struct{ snapshot *gamecontent.Snapshot }
+type publicContentUpdated struct{ content session.PublicContent }
 type EntityLeft struct{ EntityID string }
 
 const worldTickInterval = 100 * time.Millisecond
 
-func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, metrics *serverMetrics) actor.Producer {
+func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, metrics *serverMetrics, content *gamecontent.Activator) actor.Producer {
 	return func() actor.Receiver {
 		return &worldActor{
 			ready: ready, stopped: stopped, ships: make(map[string]movement.State), sessions: make(map[string]worldSession),
 			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
 			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
+			content: content,
 		}
 	}
 }
@@ -314,7 +379,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.sessions[identity.SessionID] = connected
 		ctx.Send(request.session, universeEntered{state: session.InitialState{
 			Identity: identity,
-			Content:  session.PublicContent{Version: "development-1", Ships: []session.ShipDefinition{{ID: "starter", Name: "Starter Ship"}}},
+			Content:  sessionContent(w.content.Active().Public()),
 			World:    session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: shipID},
 		}, movement: movementState})
 	case moveTo:
@@ -328,7 +393,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			return
 		}
 		state := w.ships[connected.shipID].At(request.at)
-		state.Destination, state.Speed, state.UpdatedAt = request.destination, authoritativeShipSpeed, request.at
+		state.Destination, state.Speed, state.UpdatedAt = request.destination, w.activeShipSpeed(), request.at
 		if state.Position == state.Destination {
 			state.Speed = 0
 		}
@@ -354,6 +419,17 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.lastTickAt = startedAt
 		now := time.Now()
 		w.tick++
+		previousPublicVersion := w.content.Active().PublicVersion()
+		if snapshot, activated := w.content.ActivatePending(); activated {
+			public := snapshot.Public()
+			if public.Version != previousPublicVersion {
+				update := publicContentUpdated{content: sessionContent(public)}
+				for _, connected := range w.sessions {
+					ctx.Send(connected.actor, update)
+				}
+			}
+			w.applyActiveShipBalance(now)
+		}
 		for shipID, state := range w.ships {
 			wasMoving := state.Speed > 0
 			state = state.At(now)
@@ -372,7 +448,51 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			w.sessions[sessionID] = connected
 		}
 		w.metrics.observeWorldTick(time.Since(startedAt))
+	case proposeContent:
+		_ = w.content.Propose(ctx.Message().(proposeContent).snapshot)
 	}
+}
+
+func (w *worldActor) activeShipSpeed() float64 {
+	ship, exists := w.content.Active().Ship("starter")
+	if !exists {
+		return 0
+	}
+	return ship.Speed
+}
+
+func (w *worldActor) applyActiveShipBalance(now time.Time) {
+	speed := w.activeShipSpeed()
+	for id, state := range w.ships {
+		if state.Speed <= 0 || state.Speed == speed {
+			continue
+		}
+		state = state.At(now)
+		state.Speed = speed
+		state.UpdatedAt = now
+		w.ships[id] = state
+		w.versions[id]++
+	}
+}
+
+func sessionContent(value gamecontent.Public) session.PublicContent {
+	result := session.PublicContent{Version: value.Version}
+	for _, v := range value.Ships {
+		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance})
+	}
+	for _, v := range value.Biomes {
+		result.Biomes = append(result.Biomes, session.BiomeDefinition{ID: v.ID, Name: v.Name, Background: v.Background, Radiation: v.Radiation})
+	}
+	for _, v := range value.AsteroidFamilies {
+		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.ID, Name: v.Name, Visual: v.Visual})
+	}
+	for _, v := range value.Resources {
+		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.ID, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})
+	}
+	for _, v := range value.Achievements {
+		result.Achievements = append(result.Achievements, session.AchievementDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon})
+	}
+	return result
 }
 
 func (w *worldActor) initialInterest(connected *worldSession, now time.Time) []MovementUpdate {

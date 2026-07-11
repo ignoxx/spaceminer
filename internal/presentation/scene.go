@@ -1,6 +1,8 @@
 // Package presentation defines renderer-neutral, client-safe scene data.
 package presentation
 
+import "github.com/ignoxx/spaceminer/internal/session"
+
 const (
 	ClientMode   = "CLIENT PLACEHOLDER"
 	ShowcaseMode = "OFFLINE SHOWCASE"
@@ -46,6 +48,55 @@ func NewPlaceholderScene(mode string) Scene {
 			{Label: "ASTEROID FAMILY", Asset: "images/asteroids/foundation.png", At: Point{X: 1970, Y: 930}, Size: 112},
 		},
 	}
+}
+
+// NewContentScene binds authored public visual references to the existing
+// explicit placeholder geometry. A missing file therefore stays conspicuous
+// instead of making the authored object disappear.
+func NewContentScene(mode string, content session.PublicContent) Scene {
+	scene := NewPlaceholderScene(mode)
+	objects := make([]PlaceholderObject, 0, 1+len(content.AsteroidFamilies))
+	if len(content.Ships) > 0 {
+		objects = append(objects, PlaceholderObject{Label: content.Ships[0].Name, Asset: content.Ships[0].Visual, At: Point{X: 1310, Y: 760}, Size: 96})
+	}
+	positions := []Point{{X: 1770, Y: 590}, {X: 1970, Y: 930}}
+	for i, family := range content.AsteroidFamilies {
+		if i == len(positions) {
+			break
+		}
+		objects = append(objects, PlaceholderObject{Label: family.Name, Asset: family.Visual, At: positions[i], Size: []float32{150, 112}[i]})
+	}
+	if len(objects) > 0 {
+		scene.Placeholders = objects
+	}
+	return scene
+}
+
+func ContentAssetReferences(content session.PublicContent) []string {
+	seen := make(map[string]struct{})
+	var paths []string
+	add := func(path string) {
+		if _, exists := seen[path]; path != "" && !exists {
+			seen[path] = struct{}{}
+			paths = append(paths, path)
+		}
+	}
+	for _, value := range content.Ships {
+		add(value.Visual)
+	}
+	for _, value := range content.Biomes {
+		add(value.Background)
+	}
+	for _, value := range content.AsteroidFamilies {
+		add(value.Visual)
+	}
+	for _, value := range content.Resources {
+		add(value.Icon)
+	}
+	for _, value := range content.Achievements {
+		add(value.Icon)
+	}
+	return paths
 }
 
 // RequiredAssets returns unique fixture paths in stable order.

@@ -4,17 +4,60 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+
+	gamecontent "github.com/ignoxx/spaceminer/internal/content"
 )
 
 func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 	if err := config.Validate(); err != nil {
 		return err
 	}
-	app := NewWithConfig(config)
+	sourceRoot, assetRoot := config.ContentDirectory, config.ContentAssetDirectory
+	snapshot, err := gamecontent.Load(sourceRoot, assetRoot)
+	if err != nil {
+		return fmt.Errorf("load startup content: %w", err)
+	}
+	if snapshot.CompatibilityVersion() != config.CompatibilityVersion {
+		return fmt.Errorf("load startup content: compatibility version %d does not match server version %d", snapshot.CompatibilityVersion(), config.CompatibilityVersion)
+	}
+	for _, warning := range snapshot.Warnings() {
+		logger.Warn("content validation warning", "warning", warning)
+	}
+	app, err := NewWithSnapshot(config, snapshot)
+	if err != nil {
+		return fmt.Errorf("configure content activation: %w", err)
+	}
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	defer cancelWatch()
+	var contentEvents <-chan gamecontent.WatchEvent
+	if config.ContentReload {
+		events, watchErr := gamecontent.Watch(watchCtx, sourceRoot, assetRoot, config.ContentDebounce)
+		if watchErr != nil {
+			return fmt.Errorf("start content reload: %w", watchErr)
+		}
+		contentEvents = events
+	}
 	if err := app.Start(); err != nil {
 		return err
+	}
+	if contentEvents != nil {
+		go func() {
+			for event := range contentEvents {
+				if event.Err != nil {
+					logger.Error("content reload rejected; previous snapshot remains active", "err", event.Err)
+					continue
+				}
+				for _, warning := range event.Snapshot.Warnings() {
+					logger.Warn("content validation warning", "warning", warning)
+				}
+				if proposeErr := app.ProposeContent(event.Snapshot); proposeErr != nil {
+					logger.Error("content reload rejected; previous snapshot remains active", "err", proposeErr)
+				}
+			}
+		}()
 	}
 	gameServer := &http.Server{Addr: config.ListenAddress, Handler: NewHTTPHandler(app, logger, config.CompatibilityVersion)}
 	metricsServer := &http.Server{Addr: config.MetricsListenAddress, Handler: NewMetricsHTTPHandler(app, logger)}

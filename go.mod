@@ -3,8 +3,10 @@ module github.com/ignoxx/spaceminer
 go 1.24.0
 
 require (
+	github.com/BurntSushi/toml v1.4.0
 	github.com/anthdm/hollywood v1.0.5
 	github.com/coder/websocket v1.8.14
+	github.com/fsnotify/fsnotify v1.8.0
 	github.com/hajimehoshi/ebiten/v2 v2.9.9
 	github.com/mlange-42/ark v0.8.3
 	golang.org/x/image v0.31.0

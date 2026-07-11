@@ -1,0 +1,6 @@
+id = "foundation"
+asteroid_family_id = "foundation"
+
+[[entry]]
+resource_id = "ferrite"
+weight = 1

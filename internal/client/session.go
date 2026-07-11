@@ -19,8 +19,9 @@ type GameSession struct {
 }
 
 type EntityEvent struct {
-	Movement     *spaceminerpb.MovementUpdate
-	LeftEntityID string
+	Movement      *spaceminerpb.MovementUpdate
+	LeftEntityID  string
+	PublicContent *session.PublicContent
 }
 
 func EnterUniverse(ctx context.Context, address, localIdentity string) (session.InitialState, error) {
@@ -71,10 +72,7 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 		case *spaceminerpb.ServerEnvelope_Authenticated:
 			state.Identity = session.Identity{AccountID: payload.Authenticated.AccountId, SessionID: payload.Authenticated.SessionId, DisplayName: payload.Authenticated.DisplayName}
 		case *spaceminerpb.ServerEnvelope_PublicContent:
-			state.Content.Version = payload.PublicContent.Version
-			for _, ship := range payload.PublicContent.Ships {
-				state.Content.Ships = append(state.Content.Ships, session.ShipDefinition{ID: ship.Id, Name: ship.Name})
-			}
+			state.Content = mapPublicContent(payload.PublicContent)
 		case *spaceminerpb.ServerEnvelope_World:
 			state.World = session.WorldSnapshot{UniverseID: payload.World.UniverseId, PlayerShipID: payload.World.PlayerShipId, X: payload.World.X, Y: payload.World.Y}
 		case *spaceminerpb.ServerEnvelope_InterestSnapshot:
@@ -132,5 +130,29 @@ func (s *GameSession) readEvents() {
 				s.Events <- EntityEvent{Movement: update}
 			}
 		}
+		if public := envelope.GetPublicContent(); public != nil {
+			value := mapPublicContent(public)
+			s.Events <- EntityEvent{PublicContent: &value}
+		}
 	}
+}
+
+func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicContent {
+	result := session.PublicContent{Version: value.Version}
+	for _, v := range value.Ships {
+		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance})
+	}
+	for _, v := range value.Biomes {
+		result.Biomes = append(result.Biomes, session.BiomeDefinition{ID: v.Id, Name: v.Name, Background: v.Background, Radiation: v.Radiation})
+	}
+	for _, v := range value.AsteroidFamilies {
+		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.Id, Name: v.Name, Visual: v.Visual})
+	}
+	for _, v := range value.Resources {
+		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.Id, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})
+	}
+	for _, v := range value.Achievements {
+		result.Achievements = append(result.Achievements, session.AchievementDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Icon: v.Icon})
+	}
+	return result
 }

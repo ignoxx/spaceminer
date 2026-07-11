@@ -60,8 +60,8 @@ func main() {
 	defer connected.Close()
 	state := connected.Initial
 
-	scene := presentation.NewPlaceholderScene(presentation.ClientMode)
-	reportMissingAssets(*assetRoot, scene)
+	scene := presentation.NewContentScene(presentation.ClientMode, state.Content)
+	reportMissingAssets(*assetRoot, state.Content)
 	slog.Info("client entered universe", "address", *serverAddress, "account_id", state.Identity.AccountID, "content_version", state.Content.Version, "universe_id", state.World.UniverseID)
 	if err := ebitenapp.RunConnected(scene, window, connected); err != nil {
 		slog.Error("client stopped with an error", "err", err)
@@ -69,8 +69,8 @@ func main() {
 	}
 }
 
-func reportMissingAssets(root string, scene presentation.Scene) {
-	for _, path := range assets.Validate(root, scene.RequiredAssets()).Missing {
+func reportMissingAssets(root string, content session.PublicContent) {
+	for _, path := range assets.Validate(root, presentation.ContentAssetReferences(content)).Missing {
 		slog.Warn(ebitenapp.MissingAssetMessage(path))
 	}
 }

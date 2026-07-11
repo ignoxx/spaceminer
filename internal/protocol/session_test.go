@@ -8,6 +8,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 func TestProtocolRoundTrip(t *testing.T) {
@@ -25,8 +26,15 @@ func TestProtocolRoundTrip(t *testing.T) {
 
 	want := session.InitialState{
 		Identity: session.Identity{AccountID: "dev:miner", SessionID: "dev:miner:1", DisplayName: "miner"},
-		Content:  session.PublicContent{Version: "content-7", Ships: []session.ShipDefinition{{ID: "starter", Name: "Starter Ship"}}},
-		World:    session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: "ship:dev:miner", X: 12, Y: -8},
+		Content: session.PublicContent{
+			Version:          "content-7",
+			Ships:            []session.ShipDefinition{{ID: "starter", Name: "Starter Ship", Description: "Balanced", Role: "generalist", Visual: "ships/starter.png", Speed: 120, CargoCapacity: 24}},
+			Biomes:           []session.BiomeDefinition{{ID: "safe", Name: "Safe", Background: "biomes/safe.png"}},
+			AsteroidFamilies: []session.AsteroidFamilyDefinition{{ID: "foundation", Name: "Foundation", Visual: "asteroids/foundation.png"}},
+			Resources:        []session.ResourceDefinition{{ID: "ferrite", Name: "Ferrite", Icon: "resources/ferrite.png", CreditValue: 5}},
+			Achievements:     []session.AchievementDefinition{{ID: "first", Name: "First", Description: "First haul", Icon: "achievements/first.png"}},
+		},
+		World: session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: "ship:dev:miner", X: 12, Y: -8},
 	}
 	messages, err := MarshalInitialState(want)
 	if err != nil {
@@ -46,8 +54,16 @@ func TestProtocolRoundTrip(t *testing.T) {
 				t.Fatalf("account = %q", got)
 			}
 		case 1:
-			if got := envelope.GetPublicContent().GetShips()[0].GetId(); got != want.Content.Ships[0].ID {
+			public := envelope.GetPublicContent()
+			if got := public.GetShips()[0].GetId(); got != want.Content.Ships[0].ID {
 				t.Fatalf("ship = %q", got)
+			}
+			if len(public.Biomes) != 1 || len(public.AsteroidFamilies) != 1 || len(public.Resources) != 1 || len(public.Achievements) != 1 {
+				t.Fatalf("incomplete public content = %+v", public)
+			}
+			fields := public.ProtoReflect().Descriptor().Fields()
+			if fields.ByName(protoreflect.Name("loot_tables")) != nil || fields.ByName(protoreflect.Name("loot_entries")) != nil {
+				t.Fatal("public protocol exposes hidden loot fields")
 			}
 		case 2:
 			if got := envelope.GetWorld().GetX(); got != want.World.X {

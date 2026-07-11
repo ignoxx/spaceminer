@@ -47,11 +47,53 @@ message Authenticated {
 message PublicContentSnapshot {
   string version = 1;
   repeated ShipDefinition ships = 2;
+  repeated BiomeDefinition biomes = 3;
+  repeated AsteroidFamilyDefinition asteroid_families = 4;
+  repeated ResourceDefinition resources = 5;
+  repeated AchievementDefinition achievements = 6;
 }
 
 message ShipDefinition {
   string id = 1;
   string name = 2;
+  string description = 3;
+  string role = 4;
+  string visual = 5;
+  double speed = 6;
+  uint32 cargo_capacity = 7;
+  double battery_capacity = 8;
+  double energy_regeneration = 9;
+  double mining_speed = 10;
+  double mining_range = 11;
+  double drill_strength = 12;
+  double radiation_resistance = 13;
+}
+
+message BiomeDefinition {
+  string id = 1;
+  string name = 2;
+  string background = 3;
+  double radiation = 4;
+}
+
+message AsteroidFamilyDefinition {
+  string id = 1;
+  string name = 2;
+  string visual = 3;
+}
+
+message ResourceDefinition {
+  string id = 1;
+  string name = 2;
+  string icon = 3;
+  uint32 credit_value = 4;
+}
+
+message AchievementDefinition {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string icon = 4;
 }
 
 message WorldSnapshot {

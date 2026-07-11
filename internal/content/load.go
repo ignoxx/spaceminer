@@ -1,0 +1,258 @@
+package content
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+type metadata struct {
+	CompatibilityVersion uint64 `toml:"compatibility_version"`
+}
+
+type ValidationError struct{ Problems []string }
+
+func (e *ValidationError) Error() string {
+	return "invalid authored content:\n - " + strings.Join(e.Problems, "\n - ")
+}
+
+var stableID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+func Load(sourceRoot, assetRoot string) (*Snapshot, error) {
+	files, err := tomlFiles(sourceRoot)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("load authored content from %q: no TOML files found", sourceRoot)
+	}
+	hash := sha256.New()
+	publicHash := sha256.New()
+	var public Public
+	lootTables := make(map[string]LootTable)
+	problems := make([]string, 0)
+	for _, path := range files {
+		relative, _ := filepath.Rel(sourceRoot, path)
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", filepath.ToSlash(relative), readErr))
+			continue
+		}
+		_, _ = hash.Write([]byte(filepath.ToSlash(relative)))
+		_, _ = hash.Write(data)
+		if strings.HasPrefix(filepath.ToSlash(relative), "public/") {
+			_, _ = publicHash.Write([]byte(filepath.ToSlash(relative)))
+			_, _ = publicHash.Write(data)
+		}
+		decode := func(target any) {
+			meta, decodeErr := toml.Decode(string(data), target)
+			if decodeErr != nil {
+				problems = append(problems, fmt.Sprintf("%s: %v", filepath.ToSlash(relative), decodeErr))
+				return
+			}
+			if undecoded := meta.Undecoded(); len(undecoded) > 0 {
+				problems = append(problems, fmt.Sprintf("%s: unknown field %q", filepath.ToSlash(relative), undecoded[0].String()))
+			}
+		}
+		slash := filepath.ToSlash(relative)
+		switch {
+		case slash == "public/content.toml":
+			var value metadata
+			decode(&value)
+			public.CompatibilityVersion = value.CompatibilityVersion
+		case strings.HasPrefix(slash, "public/ships/"):
+			var value Ship
+			decode(&value)
+			public.Ships = append(public.Ships, value)
+		case strings.HasPrefix(slash, "public/biomes/"):
+			var value Biome
+			decode(&value)
+			public.Biomes = append(public.Biomes, value)
+		case strings.HasPrefix(slash, "public/asteroid_families/"):
+			var value AsteroidFamily
+			decode(&value)
+			public.AsteroidFamilies = append(public.AsteroidFamilies, value)
+		case strings.HasPrefix(slash, "public/resources/"):
+			var value Resource
+			decode(&value)
+			public.Resources = append(public.Resources, value)
+		case strings.HasPrefix(slash, "public/achievements/"):
+			var value Achievement
+			decode(&value)
+			public.Achievements = append(public.Achievements, value)
+		case strings.HasPrefix(slash, "server/loot_tables/"):
+			var value LootTable
+			decode(&value)
+			if _, duplicate := lootTables[value.ID]; duplicate && value.ID != "" {
+				problems = append(problems, fmt.Sprintf("%s: duplicate loot table id %q", slash, value.ID))
+			}
+			lootTables[value.ID] = value
+		default:
+			problems = append(problems, fmt.Sprintf("%s: TOML file is not in a supported content group", slash))
+		}
+	}
+	version := hex.EncodeToString(hash.Sum(nil))[:16]
+	public.Version = hex.EncodeToString(publicHash.Sum(nil))[:16]
+	problems = append(problems, validate(public, lootTables)...)
+	if len(problems) > 0 {
+		return nil, &ValidationError{Problems: problems}
+	}
+	warnings := missingVisuals(public, assetRoot)
+	return newSnapshotWithVersion(version, public, lootTables, warnings), nil
+}
+
+func tomlFiles(root string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && strings.EqualFold(filepath.Ext(path), ".toml") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read authored content directory %q: %w", root, err)
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+func validate(public Public, lootTables map[string]LootTable) []string {
+	var problems []string
+	if public.CompatibilityVersion == 0 {
+		problems = append(problems, "public/content.toml: compatibility_version must be positive")
+	}
+	ships := make(map[string]struct{})
+	biomes := make(map[string]struct{})
+	families := make(map[string]struct{})
+	resources := make(map[string]struct{})
+	achievements := make(map[string]struct{})
+	checkID := func(kind, id string, seen map[string]struct{}) {
+		if !stableID.MatchString(id) {
+			problems = append(problems, fmt.Sprintf("%s id %q must match %s", kind, id, stableID))
+			return
+		}
+		if _, exists := seen[id]; exists {
+			problems = append(problems, fmt.Sprintf("duplicate %s id %q", kind, id))
+		}
+		seen[id] = struct{}{}
+	}
+	for _, value := range public.Ships {
+		checkID("ship", value.ID, ships)
+		if value.Name == "" || value.Description == "" || value.Role == "" {
+			problems = append(problems, fmt.Sprintf("ship %q: name, description, and role are required", value.ID))
+		}
+		if value.Speed <= 0 || value.CargoCapacity == 0 || value.BatteryCapacity <= 0 || value.EnergyRegeneration <= 0 || value.MiningSpeed <= 0 || value.MiningRange <= 0 || value.DrillStrength <= 0 || value.RadiationResistance < 0 {
+			problems = append(problems, fmt.Sprintf("ship %q: gameplay statistics must be positive (radiation_resistance may be zero)", value.ID))
+		}
+		problems = append(problems, validateVisual("ship", value.ID, value.Visual)...)
+	}
+	for _, value := range public.Biomes {
+		checkID("biome", value.ID, biomes)
+		if value.Name == "" || value.Radiation < 0 {
+			problems = append(problems, fmt.Sprintf("biome %q: name is required and radiation must not be negative", value.ID))
+		}
+		problems = append(problems, validateVisual("biome", value.ID, value.Background)...)
+	}
+	for _, value := range public.AsteroidFamilies {
+		checkID("asteroid family", value.ID, families)
+		if value.Name == "" {
+			problems = append(problems, fmt.Sprintf("asteroid family %q: name is required", value.ID))
+		}
+		problems = append(problems, validateVisual("asteroid family", value.ID, value.Visual)...)
+	}
+	for _, value := range public.Resources {
+		checkID("resource", value.ID, resources)
+		if value.Name == "" || value.CreditValue == 0 {
+			problems = append(problems, fmt.Sprintf("resource %q: name and positive credit_value are required", value.ID))
+		}
+		problems = append(problems, validateVisual("resource", value.ID, value.Icon)...)
+	}
+	for _, value := range public.Achievements {
+		checkID("achievement", value.ID, achievements)
+		if value.Name == "" || value.Description == "" {
+			problems = append(problems, fmt.Sprintf("achievement %q: name and description are required", value.ID))
+		}
+		problems = append(problems, validateVisual("achievement", value.ID, value.Icon)...)
+	}
+	if len(ships) == 0 || len(biomes) == 0 || len(families) == 0 || len(resources) == 0 || len(achievements) == 0 {
+		problems = append(problems, "public content must define at least one ship, biome, asteroid family, resource, and achievement")
+	}
+	for id, table := range lootTables {
+		if !stableID.MatchString(id) {
+			problems = append(problems, fmt.Sprintf("loot table id %q must match %s", id, stableID))
+		}
+		if _, exists := families[table.AsteroidFamilyID]; !exists {
+			problems = append(problems, fmt.Sprintf("loot table %q: unknown asteroid_family_id %q", id, table.AsteroidFamilyID))
+		}
+		if len(table.Entries) == 0 {
+			problems = append(problems, fmt.Sprintf("loot table %q: at least one entry is required", id))
+		}
+		for i, entry := range table.Entries {
+			if _, exists := resources[entry.ResourceID]; !exists {
+				problems = append(problems, fmt.Sprintf("loot table %q entry %d: unknown resource_id %q", id, i, entry.ResourceID))
+			}
+			if entry.Weight <= 0 {
+				problems = append(problems, fmt.Sprintf("loot table %q entry %d: weight must be positive", id, i))
+			}
+		}
+	}
+	if len(lootTables) == 0 {
+		problems = append(problems, "server content must define at least one hidden loot table")
+	}
+	return problems
+}
+
+func validateVisual(kind, id, path string) []string {
+	if path == "" {
+		return []string{fmt.Sprintf("%s %q: visual reference is required", kind, id)}
+	}
+	clean := filepath.Clean(filepath.FromSlash(path))
+	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return []string{fmt.Sprintf("%s %q: visual reference %q must stay beneath the asset root", kind, id, path)}
+	}
+	return nil
+}
+
+func missingVisuals(public Public, assetRoot string) []string {
+	refs := make(map[string]struct{})
+	for _, v := range public.Ships {
+		refs[v.Visual] = struct{}{}
+	}
+	for _, v := range public.Biomes {
+		refs[v.Background] = struct{}{}
+	}
+	for _, v := range public.AsteroidFamilies {
+		refs[v.Visual] = struct{}{}
+	}
+	for _, v := range public.Resources {
+		refs[v.Icon] = struct{}{}
+	}
+	for _, v := range public.Achievements {
+		refs[v.Icon] = struct{}{}
+	}
+	paths := make([]string, 0, len(refs))
+	for path := range refs {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	var warnings []string
+	for _, path := range paths {
+		info, err := os.Stat(filepath.Join(assetRoot, filepath.FromSlash(path)))
+		if errors.Is(err, os.ErrNotExist) || err != nil || info.IsDir() {
+			warnings = append(warnings, fmt.Sprintf("missing visual reference %q; client will use explicit placeholder", path))
+		}
+	}
+	return warnings
+}

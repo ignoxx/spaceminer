@@ -30,3 +30,10 @@ func TestValidateReportsMissingAssetsInInputOrder(t *testing.T) {
 		t.Fatal("report with missing assets unexpectedly passed")
 	}
 }
+
+func TestResolveUsesExplicitPlaceholderForMissingVisual(t *testing.T) {
+	resolution := Resolve(t.TempDir(), "ships/missing.png")
+	if !resolution.Placeholder || resolution.Path != PlaceholderReference || resolution.Report == "" {
+		t.Fatalf("Resolve() = %+v", resolution)
+	}
+}

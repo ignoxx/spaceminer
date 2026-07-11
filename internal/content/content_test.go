@@ -1,0 +1,153 @@
+package content
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLoadValidatesCompleteContentAndKeepsSecretsPrivate(t *testing.T) {
+	root, assets := writeFixture(t, "starter")
+	snapshot, err := Load(root, assets)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	public := snapshot.Public()
+	if public.Version == "" || public.CompatibilityVersion != 3 || len(public.Ships) != 1 {
+		t.Fatalf("unexpected public snapshot: %+v", public)
+	}
+	table, ok := snapshot.LootTable("foundation")
+	if !ok || table.Entries[0].Weight != 7 {
+		t.Fatalf("hidden table = %+v, %v", table, ok)
+	}
+	public.Ships[0].Name = "mutated"
+	if snapshot.Public().Ships[0].Name == "mutated" {
+		t.Fatal("public accessor exposed mutable snapshot state")
+	}
+	encoded, err := json.Marshal(snapshot.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "Loot") || strings.Contains(string(encoded), "Weight") {
+		t.Fatalf("public snapshot exposed hidden loot fields: %s", encoded)
+	}
+	if len(snapshot.Warnings()) == 0 || !strings.Contains(snapshot.Warnings()[0], "explicit placeholder") {
+		t.Fatalf("missing visual warnings = %v", snapshot.Warnings())
+	}
+	serverPath := filepath.Join(root, "server/loot_tables/foundation.toml")
+	secret, err := os.ReadFile(serverPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(serverPath, []byte(strings.Replace(string(secret), "weight = 7", "weight = 9", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load(root, assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Public().Version != snapshot.Public().Version {
+		t.Fatal("server-only probability changed public revision")
+	}
+	if reloaded.Version() == snapshot.Version() {
+		t.Fatal("server-only edit did not change complete snapshot version")
+	}
+}
+
+func TestLoadReturnsActionableValidationErrors(t *testing.T) {
+	root, assets := writeFixture(t, "BAD ID")
+	_, err := Load(root, assets)
+	if err == nil || !strings.Contains(err.Error(), `ship id "BAD ID"`) || !strings.Contains(err.Error(), "must match") {
+		t.Fatalf("Load() error = %v", err)
+	}
+}
+
+func TestActivatorReplacesOnlyAtBoundaryAndRejectsIncompatibleContent(t *testing.T) {
+	initial := fixtureSnapshot("one", 3)
+	activator, err := NewActivator(initial, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := fixtureSnapshot("two", 3)
+	if err := activator.Propose(next); err != nil {
+		t.Fatal(err)
+	}
+	if activator.Active().Version() != "one" {
+		t.Fatal("proposal activated before tick boundary")
+	}
+	if active, changed := activator.ActivatePending(); !changed || active.Version() != "two" {
+		t.Fatalf("activation = %q, %v", active.Version(), changed)
+	}
+	if err := activator.Propose(fixtureSnapshot("three", 4)); err == nil {
+		t.Fatal("incompatible proposal accepted")
+	}
+	if active, changed := activator.ActivatePending(); changed || active.Version() != "two" {
+		t.Fatal("incompatible proposal replaced active content")
+	}
+}
+
+func TestWatchDebouncesAndRejectsInvalidCompleteEdit(t *testing.T) {
+	root, assets := writeFixture(t, "starter")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	events, err := Watch(ctx, root, assets, 30*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipPath := filepath.Join(root, "public/ships/starter.toml")
+	data, _ := os.ReadFile(shipPath)
+	if err := os.WriteFile(shipPath, []byte(strings.Replace(string(data), `name = "Starter"`, `name = "Edited"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case event := <-events:
+		if event.Err != nil || event.Snapshot.Public().Ships[0].Name != "Edited" {
+			t.Fatalf("valid event = %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for debounced snapshot")
+	}
+	if err := os.WriteFile(shipPath, []byte("id = ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case event := <-events:
+		if event.Err == nil || event.Snapshot != nil {
+			t.Fatalf("invalid event = %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for rejected edit")
+	}
+}
+
+func fixtureSnapshot(version string, compatibility uint64) *Snapshot {
+	return newSnapshot(Public{Version: version, CompatibilityVersion: compatibility}, map[string]LootTable{}, nil)
+}
+
+func writeFixture(t *testing.T, shipID string) (string, string) {
+	t.Helper()
+	root, assets := t.TempDir(), t.TempDir()
+	files := map[string]string{
+		"public/content.toml":                      "compatibility_version = 3\n",
+		"public/ships/starter.toml":                "id = \"" + shipID + "\"\nname = \"Starter\"\ndescription = \"Balanced\"\nrole = \"generalist\"\nvisual = \"ships/starter.png\"\nspeed = 1\ncargo_capacity = 1\nbattery_capacity = 1\nenergy_regeneration = 1\nmining_speed = 1\nmining_range = 1\ndrill_strength = 1\nradiation_resistance = 0\n",
+		"public/biomes/safe.toml":                  "id = \"safe\"\nname = \"Safe\"\nbackground = \"biomes/safe.png\"\nradiation = 0\n",
+		"public/asteroid_families/foundation.toml": "id = \"foundation\"\nname = \"Foundation\"\nvisual = \"asteroids/foundation.png\"\n",
+		"public/resources/ferrite.toml":            "id = \"ferrite\"\nname = \"Ferrite\"\nicon = \"resources/ferrite.png\"\ncredit_value = 1\n",
+		"public/achievements/first.toml":           "id = \"first\"\nname = \"First\"\ndescription = \"First\"\nicon = \"achievements/first.png\"\n",
+		"server/loot_tables/foundation.toml":       "id = \"foundation\"\nasteroid_family_id = \"foundation\"\n[[entry]]\nresource_id = \"ferrite\"\nweight = 7\n",
+	}
+	for path, value := range files {
+		full := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root, assets
+}

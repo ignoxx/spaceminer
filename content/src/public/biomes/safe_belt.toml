@@ -1,0 +1,4 @@
+id = "safe_belt"
+name = "Development Safe Belt"
+background = "images/biomes/safe_belt.png"
+radiation = 0

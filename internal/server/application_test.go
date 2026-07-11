@@ -204,7 +204,7 @@ func TestReconnectTransfersAuthorityAndSendsCurrentState(t *testing.T) {
 	if len(matches) != 1 {
 		t.Fatalf("reconnect ship snapshots = %d, want 1", len(matches))
 	}
-	if matches[0].State.Destination.X != 500 || matches[0].State.Speed != authoritativeShipSpeed {
+	if matches[0].State.Destination.X != 500 || matches[0].State.Speed != old.entered.state.Content.Ships[0].Speed {
 		t.Fatalf("reconnect state = %+v", matches[0].State)
 	}
 }
