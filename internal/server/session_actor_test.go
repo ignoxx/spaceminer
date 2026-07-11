@@ -35,3 +35,18 @@ func TestSessionActorBoundsEssentialOutboundWork(t *testing.T) {
 		t.Fatalf("partial essential enqueue left %d messages", len(session.essential))
 	}
 }
+
+func TestSessionActorAccountsForCompletedWriteOnActor(t *testing.T) {
+	metrics := &serverMetrics{}
+	metrics.observeSessionQueue(1)
+	session := &sessionActor{outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), writerBusy: true, metrics: metrics}
+
+	session.outboundWriteCompleted()
+
+	if session.writerBusy {
+		t.Fatal("completed write remained busy")
+	}
+	if got := metrics.snapshot().SessionOutboundCurrentDepth; got != 0 {
+		t.Fatalf("outbound queue depth = %d, want 0", got)
+	}
+}

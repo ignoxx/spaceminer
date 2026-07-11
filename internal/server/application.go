@@ -24,6 +24,7 @@ var ErrAlreadyStarted = errors.New("server application already started")
 type Config struct {
 	ShutdownTimeout      time.Duration
 	ListenAddress        string
+	MetricsListenAddress string
 	CompatibilityVersion uint64
 	Interest             InterestConfig
 }
@@ -42,6 +43,7 @@ func DefaultConfig() Config {
 	return Config{
 		ShutdownTimeout:      5 * time.Second,
 		ListenAddress:        "127.0.0.1:8080",
+		MetricsListenAddress: "127.0.0.1:8081",
 		CompatibilityVersion: protocol.CurrentCompatibilityVersion,
 		Interest: InterestConfig{
 			CellSize: 500, NearRadius: 1000, FarRadius: 2000, LeaveHysteresis: .10,
@@ -56,6 +58,9 @@ func (c Config) Validate() error {
 	}
 	if c.ListenAddress == "" {
 		return fmt.Errorf("listen address must not be empty")
+	}
+	if c.MetricsListenAddress == "" {
+		return fmt.Errorf("metrics listen address must not be empty")
 	}
 	if c.CompatibilityVersion == 0 {
 		return fmt.Errorf("compatibility version must be positive")
@@ -344,7 +349,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 	case simulationTick:
 		startedAt := time.Now()
 		if delay := startedAt.Sub(w.lastTickAt) - worldTickInterval; delay > 0 {
-			updateMaxUint64(&w.metrics.worldMailboxMaxDelayNanos, uint64(delay))
+			updateMaxUint64(&w.metrics.worldTickMaxSchedulingDelayNanos, uint64(delay))
 		}
 		w.lastTickAt = startedAt
 		now := time.Now()

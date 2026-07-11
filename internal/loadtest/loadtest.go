@@ -34,7 +34,7 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		ServerAddress: "ws://127.0.0.1:8080", Clients: 100, Duration: 15 * time.Second,
+		ServerAddress: "ws://127.0.0.1:8080", MetricsAddress: "http://127.0.0.1:8081/debug/load-metrics", Clients: 100, Duration: 15 * time.Second,
 		ConnectTimeout: 10 * time.Second, MoveInterval: time.Second, PingInterval: 2 * time.Second,
 		RequireServerPing: true,
 	}

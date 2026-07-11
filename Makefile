@@ -5,6 +5,7 @@ CLIENT_ARGS ?=
 SHOWCASE_ARGS ?=
 BOT_ARGS ?=
 LOAD_LISTEN ?= 127.0.0.1:18080
+LOAD_METRICS_LISTEN ?= 127.0.0.1:18081
 LOAD_ARGS ?=
 
 download:
@@ -47,7 +48,7 @@ load-test:
 	@go build -o /tmp/spaceminer-load-server ./cmd/server
 	@go build -o /tmp/spaceminer-load-bot ./cmd/bot
 	@trap 'kill $$server_pid 2>/dev/null || true; wait $$server_pid 2>/dev/null || true' INT TERM EXIT; \
-		/tmp/spaceminer-load-server -listen $(LOAD_LISTEN) 1>&2 & server_pid=$$!; \
-		/tmp/spaceminer-load-bot -server ws://$(LOAD_LISTEN) $(LOAD_ARGS)
+		/tmp/spaceminer-load-server -listen $(LOAD_LISTEN) -metrics-listen $(LOAD_METRICS_LISTEN) 1>&2 & server_pid=$$!; \
+		/tmp/spaceminer-load-bot -server ws://$(LOAD_LISTEN) -metrics http://$(LOAD_METRICS_LISTEN)/debug/load-metrics $(LOAD_ARGS)
 
 run-test: test

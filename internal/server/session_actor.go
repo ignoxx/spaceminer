@@ -126,8 +126,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 	case sessionReplaced:
 		s.stop(ctx, websocket.StatusPolicyViolation, "session replaced by a newer connection")
 	case outboundWritten:
-		s.writerBusy = false
-		s.flushOutbound()
+		s.outboundWriteCompleted()
 	case sessionIOFailed:
 		if message.err != nil {
 			s.logger.Debug("session connection ended", "err", message.err)
@@ -245,6 +244,12 @@ func (s *sessionActor) flushOutbound() {
 	s.outbound <- outboundFrame{payload: payload}
 }
 
+func (s *sessionActor) outboundWriteCompleted() {
+	s.writerBusy = false
+	s.metrics.observeSessionQueue(-1)
+	s.flushOutbound()
+}
+
 func (s *sessionActor) reject(ctx *actor.Context, reason string) {
 	s.stop(ctx, websocket.StatusPolicyViolation, reason)
 }
@@ -282,7 +287,6 @@ func (s *sessionActor) writePump(ctx context.Context, engine *actor.Engine, self
 			}
 			s.metrics.outboundMessages.Add(1)
 			s.metrics.outboundBytes.Add(uint64(len(frame.payload)))
-			s.metrics.observeSessionQueue(-1)
 			engine.Send(self, outboundWritten{})
 		}
 	}
@@ -300,7 +304,7 @@ func (s *sessionActor) livenessPump(ctx context.Context, engine *actor.Engine, s
 			err := s.connection.Ping(pingCtx)
 			cancel()
 			if err != nil {
-				engine.Send(self, sessionIOFailed{err: fmt.Errorf("client liveness ping: %w", err)})
+				engine.Send(self, sessionIOFailed{err: fmt.Errorf("server liveness ping: %w", err)})
 				return
 			}
 		}

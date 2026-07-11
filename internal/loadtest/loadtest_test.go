@@ -26,6 +26,8 @@ func TestRunUsesIndependentProtocolSessionsAndReplicatesAllColocatedPlayers(t *t
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	httpServer := httptest.NewServer(server.NewHTTPHandler(app, logger, protocol.CurrentCompatibilityVersion))
 	defer httpServer.Close()
+	metricsServer := httptest.NewServer(server.NewMetricsHTTPHandler(app, logger))
+	defer metricsServer.Close()
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -36,6 +38,7 @@ func TestRunUsesIndependentProtocolSessionsAndReplicatesAllColocatedPlayers(t *t
 
 	config := DefaultConfig()
 	config.ServerAddress = "ws" + strings.TrimPrefix(httpServer.URL, "http")
+	config.MetricsAddress = metricsServer.URL + "/debug/load-metrics"
 	config.Clients = 10
 	config.Duration = 750 * time.Millisecond
 	config.MoveInterval = 100 * time.Millisecond

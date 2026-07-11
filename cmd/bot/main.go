@@ -15,7 +15,7 @@ import (
 func main() {
 	config := loadtest.DefaultConfig()
 	flag.StringVar(&config.ServerAddress, "server", foundation.DefaultServerAddress, "selected game server WebSocket address")
-	flag.StringVar(&config.MetricsAddress, "metrics", "", "server load-metrics URL; derived from -server when empty")
+	flag.StringVar(&config.MetricsAddress, "metrics", config.MetricsAddress, "server load-metrics URL")
 	flag.IntVar(&config.Clients, "clients", config.Clients, "number of independent DevAuth clients")
 	flag.DurationVar(&config.Duration, "duration", config.Duration, "bounded scenario duration")
 	flag.DurationVar(&config.ConnectTimeout, "connect-timeout", config.ConnectTimeout, "timeout for connecting all clients")
