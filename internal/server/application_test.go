@@ -122,6 +122,20 @@ func TestArrivalBroadcastUsesUnifiedIdleMovementState(t *testing.T) {
 	}
 }
 
+func TestMoveToRejectsDestinationOutsideWireRange(t *testing.T) {
+	app := startedTestApplication(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	live, err := app.OpenSession(ctx, "bounds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Leave(live.sessionID)
+	if err := app.MoveTo(ctx, live.sessionID, movement.Point{X: maxDestinationCoordinate + 1}); err == nil {
+		t.Fatal("out-of-range destination was accepted")
+	}
+}
+
 func TestApplicationCannotStartTwice(t *testing.T) {
 	app := New()
 	if err := app.Start(); err != nil {

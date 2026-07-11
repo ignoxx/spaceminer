@@ -61,6 +61,7 @@ type Application struct {
 }
 
 const authoritativeShipSpeed = 120.0
+const maxDestinationCoordinate = float64(math.MaxInt32) / movement.UnitsPerWireUnit
 
 type MovementUpdate struct {
 	ShipID string
@@ -135,15 +136,18 @@ func (a *Application) OpenSession(ctx context.Context, localIdentity string) (Li
 }
 
 func (a *Application) MoveTo(ctx context.Context, sessionID string, destination movement.Point) error {
-	if math.IsNaN(destination.X) || math.IsNaN(destination.Y) || math.IsInf(destination.X, 0) || math.IsInf(destination.Y, 0) {
+	if math.IsNaN(destination.X) || math.IsNaN(destination.Y) || math.IsInf(destination.X, 0) || math.IsInf(destination.Y, 0) ||
+		math.Abs(destination.X) > maxDestinationCoordinate || math.Abs(destination.Y) > maxDestinationCoordinate {
 		return fmt.Errorf("invalid destination")
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if a.engine == nil || a.world == nil || a.closing {
+		a.mu.Unlock()
 		return fmt.Errorf("server application is not running")
 	}
-	result, err := a.engine.Request(a.world, moveTo{sessionID: sessionID, destination: destination, at: time.Now()}, requestTimeout(ctx)).Result()
+	response := a.engine.Request(a.world, moveTo{sessionID: sessionID, destination: destination, at: time.Now()}, requestTimeout(ctx))
+	a.mu.Unlock()
+	result, err := response.Result()
 	if err != nil {
 		return err
 	}
@@ -299,12 +303,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		}
 		w.ships[connected.shipID] = state
 		update := MovementUpdate{ShipID: connected.shipID, State: state}
-		for _, subscriber := range w.sessions {
-			select {
-			case subscriber.updates <- update:
-			default:
-			}
-		}
+		w.publishMovement(update)
 		ctx.Respond(struct{}{})
 	case leaveUniverse:
 		request := ctx.Message().(leaveUniverse)
@@ -322,13 +321,20 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				// Arrival uses the same movement state as travel: start and
 				// destination coincide and speed is zero.
 				update := MovementUpdate{ShipID: shipID, State: state}
-				for _, subscriber := range w.sessions {
-					select {
-					case subscriber.updates <- update:
-					default:
-					}
-				}
+				w.publishMovement(update)
 			}
+		}
+	}
+}
+
+func (w *worldActor) publishMovement(update MovementUpdate) {
+	// Until spatial interest management materializes world cells, every session
+	// in this single materialized universe is interested. Keeping the policy at
+	// this boundary prevents movement producers from encoding that assumption.
+	for _, subscriber := range w.sessions {
+		select {
+		case subscriber.updates <- update:
+		default:
 		}
 	}
 }

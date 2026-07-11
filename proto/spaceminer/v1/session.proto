@@ -57,7 +57,6 @@ message WorldSnapshot {
   string player_ship_id = 2;
   sint64 x = 3;
   sint64 y = 4;
-  repeated MovementUpdate ships = 5;
 }
 
 message InputEnabled {}

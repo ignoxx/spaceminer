@@ -21,6 +21,13 @@ import (
 
 var fallbackFace = text.NewGoXFace(basicfont.Face7x13)
 
+type rectangle struct{ x, y, width, height float32 }
+
+var (
+	identityPanel = rectangle{x: 72, y: 64, width: 700, height: 182}
+	statusPanel   = rectangle{x: 72, y: 1190, width: 760, height: 178}
+)
+
 type game struct {
 	scene   presentation.Scene
 	session *gameclient.GameSession
@@ -92,10 +99,7 @@ input:
 }
 
 func interactiveAt(x, y float32, scene presentation.Scene) bool {
-	if x >= 72 && x <= 832 && y >= 1190 && y <= 1368 {
-		return true
-	}
-	if x >= 72 && x <= 772 && y >= 64 && y <= 246 {
+	if identityPanel.contains(x, y) || statusPanel.contains(x, y) {
 		return true
 	}
 	for _, object := range scene.Placeholders {
@@ -105,6 +109,15 @@ func interactiveAt(x, y float32, scene presentation.Scene) bool {
 		}
 	}
 	return false
+}
+
+func (r rectangle) contains(x, y float32) bool {
+	return x >= r.x && x <= r.x+r.width && y >= r.y && y <= r.y+r.height
+}
+
+func fillPanel(screen *ebiten.Image, panel rectangle, fill, stroke color.RGBA) {
+	vector.FillRect(screen, panel.x, panel.y, panel.width, panel.height, fill, false)
+	vector.StrokeRect(screen, panel.x, panel.y, panel.width, panel.height, 3, stroke, true)
 }
 
 func (g *game) Layout(_, _ int) (int, int) {
@@ -152,13 +165,11 @@ func (g *game) Draw(screen *ebiten.Image) {
 	}
 
 	// Immediate-mode HUD panels are edge-anchored on the reference canvas.
-	vector.FillRect(screen, 72, 64, 700, 182, palette.panel, false)
-	vector.StrokeRect(screen, 72, 64, 700, 182, 3, palette.cyanSoft, true)
+	fillPanel(screen, identityPanel, palette.panel, palette.cyanSoft)
 	drawText(screen, "SPACEMINER", 110, 98, 3.2, palette.text)
 	drawText(screen, g.scene.Mode, 112, 168, 2.0, palette.cyan)
 
-	vector.FillRect(screen, 72, 1190, 760, 178, palette.panel, false)
-	vector.StrokeRect(screen, 72, 1190, 760, 178, 3, palette.cyanSoft, true)
+	fillPanel(screen, statusPanel, palette.panel, palette.cyanSoft)
 	drawText(screen, "HULL", 112, 1225, 1.8, palette.muted)
 	drawBar(screen, 250, 1227, 500, 24, 0.82, palette.cyan, palette.cyanSoft)
 	drawText(screen, "ENERGY", 112, 1288, 1.8, palette.muted)
