@@ -449,6 +449,8 @@ const worldTickInterval = 100 * time.Millisecond
 func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldConfig WorldConfig, metrics *serverMetrics, content *gamecontent.Activator, persistenceActor *actor.PID) actor.Producer {
 	return func() actor.Receiver {
 		cells := worldcells.New(worldcells.Config{Seed: worldConfig.Seed, CellSize: worldConfig.CellSize, InterestRadius: config.FarRadius, PrefetchMargin: worldConfig.PrefetchMargin, UnloadCooldown: worldConfig.UnloadCooldown}, worldTemplates(content.Active().Public()))
+		world, biomes := worldRules(content.Active().Public())
+		cells.SetWorldRules(world, biomes)
 		return &worldActor{
 			ready: ready, stopped: stopped, ships: make(map[string]movement.State), shipDefinitions: make(map[string]string), sessions: make(map[string]worldSession),
 			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
@@ -628,10 +630,15 @@ func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniv
 	movementState := w.initialInterest(&connected, now)
 	asteroids, activeMining := w.initialAsteroidInterest(&connected, now)
 	w.sessions[identity.SessionID] = connected
+	position := w.ships[shipID].At(now).Position
+	biome, _ := w.cells.BiomeAt(position)
+	world := w.cells.World()
 	ctx.Send(request.session, universeEntered{state: session.InitialState{
-		Identity:    identity,
-		Content:     sessionContent(w.content.Active().Public()),
-		World:       session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: shipID},
+		Identity: identity,
+		Content:  sessionContent(w.content.Active().Public()),
+		World: session.WorldSnapshot{UniverseID: world.ID, PlayerShipID: shipID, CurrentBiomeID: biome.ID, InSafeZone: w.cells.IsSafe(position), World: session.WorldDefinition{
+			ID: world.ID, StationID: world.StationID, StationName: world.StationName, StationVisual: world.StationVisual, StationX: world.Station.X, StationY: world.Station.Y, SafeZoneRadius: world.SafeZoneRadius,
+		}},
 		Progression: session.AccountProgression{Credits: account.Credits, LifetimeScore: account.LifetimeScore},
 	}, movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[shipID]), cargo: cargoUpdate(w.miners[shipID]), progression: ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore}, activeMining: activeMining})
 }
@@ -731,12 +738,16 @@ func (w *worldActor) applyActiveShipBalance(now time.Time) {
 }
 
 func sessionContent(value gamecontent.Public) session.PublicContent {
-	result := session.PublicContent{Version: value.Version}
+	result := session.PublicContent{Version: value.Version, World: session.WorldDefinition{ID: value.World.ID, StationID: value.World.StationID, StationName: value.World.StationName, StationVisual: value.World.StationVisual, StationX: value.World.StationX, StationY: value.World.StationY, SafeZoneRadius: value.World.SafeZoneRadius}}
 	for _, v := range value.Ships {
 		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond})
 	}
 	for _, v := range value.Biomes {
-		result.Biomes = append(result.Biomes, session.BiomeDefinition{ID: v.ID, Name: v.Name, Background: v.Background, Radiation: v.Radiation})
+		biome := session.BiomeDefinition{ID: v.ID, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}
+		for _, weight := range v.FamilyWeights {
+			biome.AsteroidFamilies = append(biome.AsteroidFamilies, session.AsteroidFamilyWeight{FamilyID: weight.FamilyID, Weight: weight.Weight})
+		}
+		result.Biomes = append(result.Biomes, biome)
 	}
 	for _, v := range value.AsteroidFamilies {
 		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.ID, Name: v.Name, Visual: v.Visual})

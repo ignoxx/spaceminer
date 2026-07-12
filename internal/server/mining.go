@@ -30,6 +30,19 @@ func worldTemplates(public gamecontent.Public) []worldcells.Template {
 	return templates
 }
 
+func worldRules(public gamecontent.Public) (worldcells.World, []worldcells.Biome) {
+	world := worldcells.World{ID: public.World.ID, StationID: public.World.StationID, StationName: public.World.StationName, StationVisual: public.World.StationVisual, Station: movement.Point{X: public.World.StationX, Y: public.World.StationY}, SafeZoneRadius: public.World.SafeZoneRadius}
+	biomes := make([]worldcells.Biome, 0, len(public.Biomes))
+	for _, value := range public.Biomes {
+		biome := worldcells.Biome{ID: value.ID, Name: value.Name, Background: value.Background, ExplorationSignificance: value.ExplorationSignificance, Radiation: value.Radiation, MinDistance: value.MinDistance, MaxDistance: value.MaxDistance, DirectionDegrees: value.DirectionDegrees, ArcDegrees: value.ArcDegrees}
+		for _, weight := range value.FamilyWeights {
+			biome.FamilyWeights = append(biome.FamilyWeights, worldcells.FamilyWeight{FamilyID: weight.FamilyID, Weight: weight.Weight})
+		}
+		biomes = append(biomes, biome)
+	}
+	return world, biomes
+}
+
 func (w *worldActor) ensureMiner(shipID string) {
 	if w.miners[shipID] != nil {
 		w.applyMinerBalance(shipID, w.miners[shipID])
@@ -50,12 +63,13 @@ func (w *worldActor) applyMiningBalance() {
 		definitions[definition.ID] = definition
 	}
 	w.cells.SetTemplates(worldTemplates(w.content.Active().Public()))
+	world, biomes := worldRules(w.content.Active().Public())
+	w.cells.SetWorldRules(world, biomes)
 	for _, asteroid := range w.asteroids {
 		definition, exists := definitions[asteroid.TemplateID]
 		if !exists {
 			continue
 		}
-		asteroid.FamilyID = definition.FamilyID
 		if definition.Motion == "orbital" {
 			asteroid.Orbit = &mining.Orbit{Center: movement.Point{X: asteroid.CellOrigin.X + definition.X, Y: asteroid.CellOrigin.Y + definition.Y}, SemiMajorAxis: definition.SemiMajorAxis, SemiMinorAxis: definition.SemiMinorAxis, Period: time.Duration(definition.PeriodSeconds * float64(time.Second)), PhaseRadians: definition.PhaseRadians}
 		} else {

@@ -66,6 +66,7 @@ message PublicContentSnapshot {
   repeated ResourceDefinition resources = 5;
   repeated AchievementDefinition achievements = 6;
   repeated AsteroidDefinition asteroids = 7;
+  WorldDefinition world = 8;
 }
 
 message ShipDefinition {
@@ -90,6 +91,23 @@ message BiomeDefinition {
   string name = 2;
   string background = 3;
   double radiation = 4;
+  string exploration_significance = 5;
+  double min_distance = 6;
+  double max_distance = 7;
+  double direction_degrees = 8;
+  double arc_degrees = 9;
+  repeated AsteroidFamilyWeight asteroid_families = 10;
+}
+
+message AsteroidFamilyWeight { string family_id = 1; double weight = 2; }
+
+message WorldDefinition {
+  string id = 1;
+  string station_id = 2;
+  string station_name = 3;
+  string station_visual = 4;
+  QuantizedPoint station = 5;
+  double safe_zone_radius = 6;
 }
 
 message AsteroidFamilyDefinition {
@@ -132,6 +150,9 @@ message WorldSnapshot {
   string player_ship_id = 2;
   sint64 x = 3;
   sint64 y = 4;
+  WorldDefinition world = 5;
+  string current_biome_id = 6;
+  bool in_safe_zone = 7;
 }
 
 message InputEnabled {}
@@ -163,6 +184,8 @@ message AsteroidState {
   int64 respawn_at_millis = 7;
   OrbitParameters orbit = 8;
   int64 server_time_millis = 9;
+  string biome_id = 10;
+  string field_id = 11;
 }
 
 message OrbitParameters {

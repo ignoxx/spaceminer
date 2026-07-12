@@ -1,6 +1,7 @@
 package worldcells
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -105,5 +106,56 @@ func TestInterestEnvelopeIncludesCellsAcrossBoundariesAndPrefetch(t *testing.T) 
 	manager.Reconcile([]movement.Point{{X: 99, Y: 50}}, time.Unix(1, 0))
 	if got := manager.ActiveCellCount(); got != 2 {
 		t.Fatalf("boundary interest materialized %d cells, want 2", got)
+	}
+}
+
+func TestWorldFactsAndDirectionalBiomeBoundaries(t *testing.T) {
+	manager := New(Config{Seed: 1, CellSize: 100}, nil)
+	manager.SetWorldRules(World{StationID: "central", Station: movement.Point{}, SafeZoneRadius: 100}, []Biome{
+		{ID: "safe", MinDistance: 0, MaxDistance: 100, ArcDegrees: 360},
+		{ID: "east", MinDistance: 100, MaxDistance: 1000, DirectionDegrees: 0, ArcDegrees: 180},
+		{ID: "west", MinDistance: 100, MaxDistance: 1000, DirectionDegrees: 180, ArcDegrees: 180},
+	})
+	if !manager.IsSafe(movement.Point{X: 100}) || manager.IsSafe(movement.Point{X: 100.01}) {
+		t.Fatal("safe-zone boundary classification is not inclusive and stable")
+	}
+	checks := map[movement.Point]string{{X: 99}: "safe", {X: 100}: "east", {X: -100}: "west"}
+	for point, want := range checks {
+		got, ok := manager.BiomeAt(point)
+		if !ok || got.ID != want {
+			t.Fatalf("BiomeAt(%+v) = %q, %v; want %q", point, got.ID, ok, want)
+		}
+	}
+}
+
+func TestBiomeWeightedFamilySelectionAndFieldIdentityAreDeterministic(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 100, InterestRadius: 1}
+	templates := make([]Template, 100)
+	for i := range templates {
+		templates[i] = Template{ID: fmt.Sprintf("slot-%03d", i), MaxHP: 1}
+	}
+	build := func() *Manager {
+		manager := New(config, templates)
+		manager.SetWorldRules(World{}, []Biome{{ID: "weighted", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "common", Weight: 9}, {FamilyID: "rare", Weight: 1}}}})
+		manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, time.Unix(1, 0))
+		return manager
+	}
+	first, second := build(), build()
+	if !reflect.DeepEqual(first.Asteroids(), second.Asteroids()) {
+		t.Fatal("same seed and cell did not reproduce biome, field, and entities")
+	}
+	counts, fields := map[string]int{}, map[string]struct{}{}
+	for _, asteroid := range first.Asteroids() {
+		counts[asteroid.FamilyID]++
+		fields[asteroid.FieldID] = struct{}{}
+		if asteroid.BiomeID != "weighted" {
+			t.Fatalf("biome = %q", asteroid.BiomeID)
+		}
+	}
+	if counts["common"] <= counts["rare"] || counts["rare"] == 0 {
+		t.Fatalf("weighted selection counts = %v", counts)
+	}
+	if len(fields) != 1 {
+		t.Fatalf("field identities = %v, want one per cell", fields)
 	}
 }

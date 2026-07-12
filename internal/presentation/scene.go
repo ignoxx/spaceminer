@@ -99,6 +99,7 @@ func ContentAssetReferences(content session.PublicContent) []string {
 	for _, value := range content.Achievements {
 		add(value.Icon)
 	}
+	add(content.World.StationVisual)
 	return paths
 }
 

@@ -1,0 +1,5 @@
+id = "ember"
+asteroid_family_id = "ember"
+[[entry]]
+resource_id = "ferrite"
+weight = 1

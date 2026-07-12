@@ -25,10 +25,31 @@ type Ship struct {
 }
 
 type Biome struct {
-	ID         string  `toml:"id"`
-	Name       string  `toml:"name"`
-	Background string  `toml:"background"`
-	Radiation  float64 `toml:"radiation"`
+	ID                      string                 `toml:"id"`
+	Name                    string                 `toml:"name"`
+	Background              string                 `toml:"background"`
+	ExplorationSignificance string                 `toml:"exploration_significance"`
+	Radiation               float64                `toml:"radiation"`
+	MinDistance             float64                `toml:"min_distance"`
+	MaxDistance             float64                `toml:"max_distance"`
+	DirectionDegrees        float64                `toml:"direction_degrees"`
+	ArcDegrees              float64                `toml:"arc_degrees"`
+	FamilyWeights           []AsteroidFamilyWeight `toml:"asteroid_family"`
+}
+
+type AsteroidFamilyWeight struct {
+	FamilyID string  `toml:"family_id"`
+	Weight   float64 `toml:"weight"`
+}
+
+type World struct {
+	ID             string  `toml:"id"`
+	StationID      string  `toml:"station_id"`
+	StationName    string  `toml:"station_name"`
+	StationVisual  string  `toml:"station_visual"`
+	StationX       float64 `toml:"station_x"`
+	StationY       float64 `toml:"station_y"`
+	SafeZoneRadius float64 `toml:"safe_zone_radius"`
 }
 
 type AsteroidFamily struct {
@@ -86,6 +107,7 @@ type Public struct {
 	Asteroids            []Asteroid
 	Resources            []Resource
 	Achievements         []Achievement
+	World                World
 }
 
 // Snapshot has no exported mutable fields. Accessors return copies so a loaded
@@ -139,6 +161,9 @@ func (s *Snapshot) LootTable(id string) (LootTable, bool) {
 func clonePublic(value Public) Public {
 	value.Ships = slices.Clone(value.Ships)
 	value.Biomes = slices.Clone(value.Biomes)
+	for i := range value.Biomes {
+		value.Biomes[i].FamilyWeights = slices.Clone(value.Biomes[i].FamilyWeights)
+	}
 	value.AsteroidFamilies = slices.Clone(value.AsteroidFamilies)
 	value.Asteroids = slices.Clone(value.Asteroids)
 	value.Resources = slices.Clone(value.Resources)

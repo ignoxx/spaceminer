@@ -78,6 +78,13 @@ func Load(sourceRoot, assetRoot string) (*Snapshot, error) {
 			var value Biome
 			decode(&value)
 			public.Biomes = append(public.Biomes, value)
+		case strings.HasPrefix(slash, "public/world/"):
+			var value World
+			decode(&value)
+			if public.World.ID != "" {
+				problems = append(problems, "public content must define exactly one world")
+			}
+			public.World = value
 		case strings.HasPrefix(slash, "public/asteroid_families/"):
 			var value AsteroidFamily
 			decode(&value)
@@ -166,17 +173,33 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 	}
 	for _, value := range public.Biomes {
 		checkID("biome", value.ID, biomes)
-		if value.Name == "" || value.Radiation < 0 {
-			problems = append(problems, fmt.Sprintf("biome %q: name is required and radiation must not be negative", value.ID))
+		if value.Name == "" || value.ExplorationSignificance == "" || value.Radiation < 0 || value.MinDistance < 0 || value.MaxDistance <= value.MinDistance || value.ArcDegrees <= 0 || value.ArcDegrees > 360 {
+			problems = append(problems, fmt.Sprintf("biome %q: name, exploration_significance, valid distance bounds, non-negative radiation, and arc_degrees in (0,360] are required", value.ID))
 		}
 		problems = append(problems, validateVisual("biome", value.ID, value.Background)...)
 	}
+	checkID("world", public.World.ID, make(map[string]struct{}))
+	checkID("station", public.World.StationID, make(map[string]struct{}))
+	if public.World.StationName == "" || public.World.SafeZoneRadius <= 0 {
+		problems = append(problems, "world: station_name and positive safe_zone_radius are required")
+	}
+	problems = append(problems, validateVisual("station", public.World.StationID, public.World.StationVisual)...)
 	for _, value := range public.AsteroidFamilies {
 		checkID("asteroid family", value.ID, families)
 		if value.Name == "" {
 			problems = append(problems, fmt.Sprintf("asteroid family %q: name is required", value.ID))
 		}
 		problems = append(problems, validateVisual("asteroid family", value.ID, value.Visual)...)
+	}
+	for _, biome := range public.Biomes {
+		if len(biome.FamilyWeights) == 0 {
+			problems = append(problems, fmt.Sprintf("biome %q: at least one asteroid_family weight is required", biome.ID))
+		}
+		for i, weight := range biome.FamilyWeights {
+			if _, exists := families[weight.FamilyID]; !exists || weight.Weight <= 0 {
+				problems = append(problems, fmt.Sprintf("biome %q asteroid_family %d: known family_id and positive weight are required", biome.ID, i))
+			}
+		}
 	}
 	for _, value := range public.Asteroids {
 		checkID("asteroid", value.ID, asteroids)
@@ -287,6 +310,7 @@ func missingVisuals(public Public, assetRoot string) []string {
 	for _, v := range public.Achievements {
 		refs[v.Icon] = struct{}{}
 	}
+	refs[public.World.StationVisual] = struct{}{}
 	paths := make([]string, 0, len(refs))
 	for path := range refs {
 		paths = append(paths, path)

@@ -31,6 +31,24 @@ type Template struct {
 	RespawnDelay time.Duration
 }
 
+type FamilyWeight struct {
+	FamilyID string
+	Weight   float64
+}
+
+type Biome struct {
+	ID, Name, Background, ExplorationSignificance string
+	Radiation, MinDistance, MaxDistance           float64
+	DirectionDegrees, ArcDegrees                  float64
+	FamilyWeights                                 []FamilyWeight
+}
+
+type World struct {
+	ID, StationID, StationName, StationVisual string
+	Station                                   movement.Point
+	SafeZoneRadius                            float64
+}
+
 type Override struct {
 	HP        uint32
 	RespawnAt time.Time
@@ -49,6 +67,8 @@ type Change struct {
 type Manager struct {
 	config    Config
 	templates []Template
+	world     World
+	biomes    []Biome
 	active    map[Coordinate]*cellState
 	asteroids map[string]*mining.Asteroid
 	overrides map[string]Override
@@ -120,15 +140,52 @@ func (m *Manager) SetTemplates(templates []Template) {
 	m.templates = append([]Template(nil), templates...)
 }
 
+func (m *Manager) SetWorldRules(world World, biomes []Biome) {
+	m.world = world
+	m.biomes = append([]Biome(nil), biomes...)
+}
+
+func (m *Manager) World() World { return m.world }
+
+func (m *Manager) BiomeAt(position movement.Point) (Biome, bool) {
+	dx, dy := position.X-m.world.Station.X, position.Y-m.world.Station.Y
+	distance := math.Hypot(dx, dy)
+	direction := math.Mod(math.Atan2(dy, dx)*180/math.Pi+360, 360)
+	for _, biome := range m.biomes {
+		if distance < biome.MinDistance || distance >= biome.MaxDistance {
+			continue
+		}
+		delta := math.Abs(math.Mod(direction-biome.DirectionDegrees+540, 360) - 180)
+		if biome.ArcDegrees == 360 || delta < biome.ArcDegrees/2 || (delta == biome.ArcDegrees/2 && direction <= biome.DirectionDegrees) {
+			return biome, true
+		}
+	}
+	return Biome{}, false
+}
+
+func (m *Manager) IsSafe(position movement.Point) bool {
+	return math.Hypot(position.X-m.world.Station.X, position.Y-m.world.Station.Y) <= m.world.SafeZoneRadius
+}
+
 func (m *Manager) ActiveCellCount() int { return len(m.active) }
 
 func (m *Manager) materialize(coordinate Coordinate, now time.Time) *cellState {
 	state := &cellState{asteroids: make(map[string]*mining.Asteroid)}
 	origin := movement.Point{X: float64(coordinate.X) * m.config.CellSize, Y: float64(coordinate.Y) * m.config.CellSize}
+	center := movement.Point{X: origin.X + m.config.CellSize/2, Y: origin.Y + m.config.CellSize/2}
+	biome, exists := m.BiomeAt(center)
+	if !exists && len(m.biomes) > 0 {
+		return state
+	}
+	fieldID := stableID("field", m.config.Seed, coordinate, biome.ID)
 	for _, template := range m.templates {
 		id := stableEntityID(m.config.Seed, coordinate, template.ID)
+		familyID := selectFamily(m.config.Seed, coordinate, template.ID, biome.FamilyWeights)
+		if familyID == "" {
+			familyID = template.FamilyID
+		}
 		asteroid := &mining.Asteroid{
-			ID: id, TemplateID: template.ID, FamilyID: template.FamilyID,
+			ID: id, TemplateID: template.ID, FamilyID: familyID, BiomeID: biome.ID, FieldID: fieldID,
 			Position: movement.Point{X: origin.X + template.Position.X, Y: origin.Y + template.Position.Y}, CellOrigin: origin,
 			MaxHP: template.MaxHP, HP: template.MaxHP, Resistance: template.Resistance, RespawnDelay: template.RespawnDelay,
 		}
@@ -147,6 +204,25 @@ func (m *Manager) materialize(coordinate Coordinate, now time.Time) *cellState {
 		state.asteroids[id] = asteroid
 	}
 	return state
+}
+
+func selectFamily(seed uint64, coordinate Coordinate, salt string, weights []FamilyWeight) string {
+	var total float64
+	for _, weight := range weights {
+		total += weight.Weight
+	}
+	if total <= 0 {
+		return ""
+	}
+	hash := hashValue(seed, coordinate, salt+":family")
+	choice := (float64(hash>>11) / float64(uint64(1)<<53)) * total
+	for _, weight := range weights {
+		if choice < weight.Weight {
+			return weight.FamilyID
+		}
+		choice -= weight.Weight
+	}
+	return weights[len(weights)-1].FamilyID
 }
 
 func cellsIntersectingCircle(center movement.Point, radius, size float64) map[Coordinate]struct{} {
@@ -170,6 +246,14 @@ func cellsIntersectingCircle(center movement.Point, radius, size float64) map[Co
 }
 
 func stableEntityID(seed uint64, coordinate Coordinate, templateID string) string {
+	return fmt.Sprintf("asteroid:%016x", hashValue(seed, coordinate, templateID))
+}
+
+func stableID(prefix string, seed uint64, coordinate Coordinate, salt string) string {
+	return fmt.Sprintf("%s:%016x", prefix, hashValue(seed, coordinate, salt))
+}
+
+func hashValue(seed uint64, coordinate Coordinate, salt string) uint64 {
 	hash := fnv.New64a()
 	var value [8]byte
 	binary.LittleEndian.PutUint64(value[:], seed)
@@ -178,6 +262,6 @@ func stableEntityID(seed uint64, coordinate Coordinate, templateID string) strin
 	_, _ = hash.Write(value[:])
 	binary.LittleEndian.PutUint64(value[:], uint64(coordinate.Y))
 	_, _ = hash.Write(value[:])
-	_, _ = hash.Write([]byte(templateID))
-	return fmt.Sprintf("asteroid:%016x", hash.Sum64())
+	_, _ = hash.Write([]byte(salt))
+	return hash.Sum64()
 }

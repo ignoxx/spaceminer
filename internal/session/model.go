@@ -16,8 +16,18 @@ type ShipDefinition struct {
 }
 
 type BiomeDefinition struct {
-	ID, Name, Background string
-	Radiation            float64
+	ID, Name, Background, ExplorationSignificance string
+	Radiation, MinDistance, MaxDistance           float64
+	DirectionDegrees, ArcDegrees                  float64
+	AsteroidFamilies                              []AsteroidFamilyWeight
+}
+type AsteroidFamilyWeight struct {
+	FamilyID string
+	Weight   float64
+}
+type WorldDefinition struct {
+	ID, StationID, StationName, StationVisual string
+	StationX, StationY, SafeZoneRadius        float64
 }
 type AsteroidFamilyDefinition struct{ ID, Name, Visual string }
 type AsteroidDefinition struct {
@@ -40,13 +50,17 @@ type PublicContent struct {
 	Asteroids        []AsteroidDefinition
 	Resources        []ResourceDefinition
 	Achievements     []AchievementDefinition
+	World            WorldDefinition
 }
 
 type WorldSnapshot struct {
-	UniverseID   string
-	PlayerShipID string
-	X            int64
-	Y            int64
+	UniverseID     string
+	PlayerShipID   string
+	X              int64
+	Y              int64
+	World          WorldDefinition
+	CurrentBiomeID string
+	InSafeZone     bool
 }
 
 type InitialState struct {

@@ -30,12 +30,13 @@ func TestProtocolRoundTrip(t *testing.T) {
 		Content: session.PublicContent{
 			Version:          "content-7",
 			Ships:            []session.ShipDefinition{{ID: "starter", Name: "Starter Ship", Description: "Balanced", Role: "generalist", Visual: "ships/starter.png", Speed: 120, CargoCapacity: 24}},
-			Biomes:           []session.BiomeDefinition{{ID: "safe", Name: "Safe", Background: "biomes/safe.png"}},
+			Biomes:           []session.BiomeDefinition{{ID: "safe", Name: "Safe", Background: "biomes/safe.png", ExplorationSignificance: "First", MinDistance: 0, MaxDistance: 100, ArcDegrees: 360, AsteroidFamilies: []session.AsteroidFamilyWeight{{FamilyID: "foundation", Weight: 1}}}},
 			AsteroidFamilies: []session.AsteroidFamilyDefinition{{ID: "foundation", Name: "Foundation", Visual: "asteroids/foundation.png"}},
 			Resources:        []session.ResourceDefinition{{ID: "ferrite", Name: "Ferrite", Icon: "resources/ferrite.png", CreditValue: 5}},
 			Achievements:     []session.AchievementDefinition{{ID: "first", Name: "First", Description: "First haul", Icon: "achievements/first.png"}},
+			World:            session.WorldDefinition{ID: "shared-universe", StationID: "central", StationName: "Central", StationVisual: "stations/central.png", SafeZoneRadius: 100},
 		},
-		World: session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: "ship:dev:miner", X: 12, Y: -8},
+		World: session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: "ship:dev:miner", X: 12, Y: -8, CurrentBiomeID: "safe", InSafeZone: true, World: session.WorldDefinition{ID: "shared-universe", StationID: "central", StationName: "Central", StationVisual: "stations/central.png", SafeZoneRadius: 100}},
 	}
 	messages, err := MarshalInitialState(want)
 	if err != nil {
@@ -66,9 +67,15 @@ func TestProtocolRoundTrip(t *testing.T) {
 			if fields.ByName(protoreflect.Name("loot_tables")) != nil || fields.ByName(protoreflect.Name("loot_entries")) != nil {
 				t.Fatal("public protocol exposes hidden loot fields")
 			}
+			if public.World.StationId != "central" || public.Biomes[0].AsteroidFamilies[0].FamilyId != "foundation" {
+				t.Fatalf("public world facts = %+v", public)
+			}
 		case 2:
 			if got := envelope.GetWorld().GetX(); got != want.World.X {
 				t.Fatalf("x = %d", got)
+			}
+			if !envelope.GetWorld().InSafeZone || envelope.GetWorld().CurrentBiomeId != "safe" {
+				t.Fatalf("world facts = %+v", envelope.GetWorld())
 			}
 		case 3:
 			if _, ok := envelope.Payload.(*spaceminerpb.ServerEnvelope_InputEnabled); !ok {

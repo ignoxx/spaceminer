@@ -16,6 +16,7 @@ type LootEntry struct {
 
 type Asteroid struct {
 	ID, TemplateID, FamilyID string
+	BiomeID, FieldID         string
 	Position, CellOrigin     movement.Point
 	Orbit                    *Orbit
 	MaxHP, HP                uint32

@@ -1,0 +1,17 @@
+id = "ember_expanse"
+name = "Ember Expanse"
+background = "images/biomes/ember_expanse.png"
+exploration_significance = "A deeper southern route with dense ember stone"
+radiation = 2
+min_distance = 6000
+max_distance = 1000000000
+direction_degrees = 120
+arc_degrees = 120
+
+[[asteroid_family]]
+family_id = "foundation"
+weight = 1
+
+[[asteroid_family]]
+family_id = "ember"
+weight = 9
