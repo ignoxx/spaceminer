@@ -153,7 +153,7 @@ func writeFixture(t *testing.T, shipID string) (string, string) {
 	root, assets := t.TempDir(), t.TempDir()
 	files := map[string]string{
 		"public/content.toml":                      "compatibility_version = 3\n",
-		"public/ships/starter.toml":                "id = \"" + shipID + "\"\nname = \"Starter\"\ndescription = \"Balanced\"\nrole = \"generalist\"\nvisual = \"ships/starter.png\"\nspeed = 1\ncargo_capacity = 1\nbattery_capacity = 1\nmax_hull = 1\nenergy_regeneration = 1\nmining_speed = 1\nmining_energy_per_second = 1\nmining_range = 1\ndrill_strength = 1\nradiation_resistance = 0\n",
+		"public/ships/starter.toml":                "id = \"" + shipID + "\"\nname = \"Starter\"\ndescription = \"Balanced\"\nrole = \"generalist\"\nvisual = \"ships/starter.png\"\nspeed = 1\ncargo_capacity = 1\nbattery_capacity = 1\nmax_hull = 1\nenergy_regeneration = 1\nmining_speed = 1\nmining_energy_per_second = 1\nmining_range = 1\ndrill_strength = 1\nradiation_resistance = 0\ninsurance_mode = \"unlimited\"\nrecovery_hull_percent = 0.1\nrecovery_energy_percent = 0.1\n",
 		"public/biomes/safe.toml":                  "id = \"safe\"\nname = \"Safe\"\nbackground = \"biomes/safe.png\"\nexploration_significance = \"First expeditions\"\nradiation = 0\nmin_distance = 0\nmax_distance = 1000\ndirection_degrees = 0\narc_degrees = 360\n[[asteroid_family]]\nfamily_id = \"foundation\"\nweight = 1\n",
 		"public/world/universe.toml":               "id = \"shared-universe\"\nstation_id = \"central\"\nstation_name = \"Central\"\nstation_visual = \"stations/central.png\"\nsafe_zone_radius = 100\n",
 		"public/asteroid_families/foundation.toml": "id = \"foundation\"\nname = \"Foundation\"\nvisual = \"asteroids/foundation.png\"\n",

@@ -3,6 +3,7 @@ name = "Crystal Reach"
 background = "images/biomes/crystal_reach.png"
 exploration_significance = "The first valuable eastern expedition corridor"
 radiation = 1
+radiation_damage_per_second = 5
 min_distance = 6000
 max_distance = 1000000000
 direction_degrees = 0

@@ -29,6 +29,7 @@ type Account struct {
 
 type Ship struct {
 	Usable                                                 bool
+	Insured                                                bool
 	Distance                                               float64
 	DurationMillis, Expeditions, CargoUnits, CreditsEarned uint64
 	Discoveries                                            map[string]struct{}

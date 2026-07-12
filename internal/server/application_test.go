@@ -86,6 +86,148 @@ func TestSafeLogoutEligibilityConditions(t *testing.T) {
 	}
 }
 
+func TestRadiationHullHonorsSafeZoneAndResistanceBoundary(t *testing.T) {
+	for _, test := range []struct {
+		name                  string
+		radiation, resistance float64
+		safe                  bool
+		want                  float64
+	}{
+		{name: "safe zone overrides harmful biome", radiation: 3, safe: true, want: 100},
+		{name: "equal resistance is safe", radiation: 3, resistance: 3, want: 100},
+		{name: "higher resistance is safe", radiation: 3, resistance: 4, want: 100},
+		{name: "insufficient resistance damages", radiation: 3, resistance: 2, want: 95},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := radiationHull(100, test.radiation, test.resistance, 5, test.safe, 1); got != test.want {
+				t.Fatalf("hull = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestInsuranceModesRecoverAndConsumeExactly(t *testing.T) {
+	for _, test := range []struct {
+		name, mode                      string
+		insured                         bool
+		wantRecovered, wantStillInsured bool
+	}{
+		{name: "unlimited renews", mode: "unlimited", wantRecovered: true, wantStillInsured: true},
+		{name: "included protection is consumed", mode: "one_time_included", insured: true, wantRecovered: true},
+		{name: "consumed included protection does not recover", mode: "one_time_included"},
+		{name: "never insurable is lost", mode: "never", insured: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			recovered, stillInsured := insuranceOutcome(test.mode, test.insured)
+			if recovered != test.wantRecovered || stillInsured != test.wantStillInsured {
+				t.Fatalf("outcome = (%v,%v), want (%v,%v)", recovered, stillInsured, test.wantRecovered, test.wantStillInsured)
+			}
+		})
+	}
+}
+
+func TestNoUsableShipSelectsExistingOrGrantsStarterFallback(t *testing.T) {
+	app := New()
+	world := worldActor{content: app.activator}
+	account := persistence.Account{SelectedShipID: "lost", Ships: map[string]persistence.Ship{"lost": {}, "scout": {Usable: true}}}
+	world.ensureUsableSelectedShip(&account)
+	if account.SelectedShipID != "scout" {
+		t.Fatalf("selected ship = %q, want existing usable scout", account.SelectedShipID)
+	}
+	account.Ships["scout"] = persistence.Ship{}
+	world.ensureUsableSelectedShip(&account)
+	if account.SelectedShipID != "starter" || !account.Ships["starter"].Usable || !account.Ships["starter"].Insured {
+		t.Fatalf("starter fallback = selected %q ship %+v", account.SelectedShipID, account.Ships["starter"])
+	}
+}
+
+func TestRadiationDestructionRecoversUnlimitedShipOnceAndLosesCargo(t *testing.T) {
+	app := startedTestApplication(t)
+	probe := connectWorldProbe(t, app, "radiation", "radiation")
+	accountID, sessionID := probe.entered.state.Identity.AccountID, probe.entered.state.Identity.SessionID
+	shipID := probe.entered.state.World.PlayerShipID
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 7000}, at: time.Now().Add(-time.Minute)})
+	inspectExpeditionState(t, app, accountID, false)
+	app.engine.Send(app.world, setShipCargo{shipID: shipID, items: map[string]uint32{"ferrite": 3}})
+	app.engine.Send(app.world, setShipCondition{shipID: shipID, hull: 0.1, energy: 50})
+	destroyed := inspectExpeditionState(t, app, accountID, true)
+	if destroyed.Account.Statistics.Deaths != 1 || destroyed.Account.Statistics.Expeditions != 1 {
+		t.Fatalf("destruction statistics = %+v", destroyed.Account.Statistics)
+	}
+	starter := destroyed.Account.Ships["starter"]
+	if !starter.Usable || !starter.Insured || destroyed.ShipID != "starter" {
+		t.Fatalf("unlimited starter recovery = ship %+v selected %q", starter, destroyed.ShipID)
+	}
+	if destroyed.Hull != destroyed.MaxHull*.1 || destroyed.Energy != destroyed.MaxEnergy*.1 {
+		t.Fatalf("recovery condition = hull %v/%v energy %v/%v", destroyed.Hull, destroyed.MaxHull, destroyed.Energy, destroyed.MaxEnergy)
+	}
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case cargo := <-probe.cargo:
+			if cargo.Used == 0 && len(cargo.Items) == 0 {
+				goto cargoLost
+			}
+		case <-deadline:
+			t.Fatal("destroyed cargo was not cleared")
+		}
+	}
+cargoLost:
+	time.Sleep(150 * time.Millisecond)
+	retried := inspectExpeditionState(t, app, accountID, true)
+	if retried.Account.Statistics.Deaths != 1 || retried.Account.Statistics.Expeditions != 1 {
+		t.Fatalf("destruction retried = %+v", retried.Account.Statistics)
+	}
+	_ = connectWorldProbe(t, app, "radiation-reconnect", "radiation")
+	reconnected := inspectExpeditionState(t, app, accountID, true)
+	if reconnected.Account.Statistics.Deaths != 1 || !reconnected.Account.Ships["starter"].Insured {
+		t.Fatalf("reconnected destruction state = %+v", reconnected.Account)
+	}
+}
+
+func TestUninsuredShipIsRemovedAndLastShipLossGrantsStarter(t *testing.T) {
+	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
+	starter, err := os.ReadFile(filepath.Join(source, "public/ships/starter.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scout := strings.Replace(string(starter), `id = "starter"`, `id = "scout"`, 1)
+	scout = strings.Replace(scout, `insurance_mode = "unlimited"`, `insurance_mode = "never"`, 1)
+	if err := os.WriteFile(filepath.Join(source, "public/ships/scout.toml"), []byte(scout), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := gamecontent.Load(source, resolveDevelopmentPath("content/assets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := persistence.NewMemoryRepository()
+	accountID := "dev:uninsured"
+	account := persistence.Account{AccountID: accountID, SelectedShipID: "scout", PersonalMap: exploration.NewMap(), Ships: map[string]persistence.Ship{"scout": {Usable: true}}, Discoveries: map[string]struct{}{}, Achievements: map[string]struct{}{}, Titles: map[string]struct{}{}}
+	if err := repository.SaveAccountFacts(context.Background(), account); err != nil {
+		t.Fatal(err)
+	}
+	app, err := NewWithRepository(DefaultConfig(), snapshot, repository, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	probe := connectWorldProbe(t, app, "uninsured", "uninsured")
+	sessionID, shipID := probe.entered.state.Identity.SessionID, probe.entered.state.World.PlayerShipID
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 7000}, at: time.Now().Add(-time.Minute)})
+	inspectExpeditionState(t, app, accountID, false)
+	app.engine.Send(app.world, setShipCondition{shipID: shipID, hull: .1, energy: 50})
+	destroyed := inspectExpeditionState(t, app, accountID, true)
+	if destroyed.Account.Ships["scout"].Usable || destroyed.Account.Ships["scout"].Insured {
+		t.Fatalf("uninsured scout remained in hangar: %+v", destroyed.Account.Ships["scout"])
+	}
+	if destroyed.Account.SelectedShipID != "starter" || !destroyed.Account.Ships["starter"].Usable {
+		t.Fatalf("fallback state = selected %q ships %+v", destroyed.Account.SelectedShipID, destroyed.Account.Ships)
+	}
+	if destroyed.Account.Credits != 0 || destroyed.Account.LifetimeScore != 0 || destroyed.Account.Statistics.Deaths != 1 {
+		t.Fatalf("loss mutated permanent economy incorrectly: %+v", destroyed.Account)
+	}
+}
+
 func TestWorldActorRestoresSnapshotAfterPanicAndResynchronizes(t *testing.T) {
 	app := startedTestApplication(t)
 	live := connectWorldProbe(t, app, "recovery", "recovery")

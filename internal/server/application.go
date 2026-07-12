@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"path/filepath"
@@ -518,6 +519,10 @@ type setShipCondition struct {
 	shipID       string
 	hull, energy float64
 }
+type setShipCargo struct {
+	shipID string
+	items  map[string]uint32
+}
 type inspectExpedition struct {
 	accountID string
 	reply     chan expeditionSnapshot
@@ -856,6 +861,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				miner.Position = state.Position
 			}
 		}
+		w.stepRadiation(ctx, now)
 		w.syncWorldCells(ctx, now)
 		w.updateAsteroidPositions(now)
 		w.stepMining(ctx, now)
@@ -881,6 +887,15 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		if player := w.miners[request.shipID]; player != nil {
 			player.Hull = max(0, min(request.hull, player.MaxHull))
 			player.Energy = max(0, min(request.energy, player.BatteryCapacity))
+		}
+	case setShipCargo:
+		request := ctx.Message().(setShipCargo)
+		if player := w.miners[request.shipID]; player != nil {
+			player.Cargo = maps.Clone(request.items)
+			player.CargoUsed = 0
+			for _, quantity := range request.items {
+				player.CargoUsed += quantity
+			}
 		}
 	case inspectExpedition:
 		request := ctx.Message().(inspectExpedition)
@@ -1103,6 +1118,8 @@ func (w *worldActor) finishPurchase(ctx *actor.Context, reserved purchaseReserve
 	a.Credits -= definitionCost
 	s := a.Ships[shipID]
 	s.Usable = true
+	definition, _ := w.content.Active().Ship(shipID)
+	s.Insured = definition.InsuranceMode == "unlimited" || definition.InsuranceMode == "one_time_included"
 	if s.Discoveries == nil {
 		s.Discoveries = map[string]struct{}{}
 	}
@@ -1236,15 +1253,119 @@ func (w *worldActor) ensureUsableSelectedShip(account *persistence.Account) {
 	if account.Discoveries == nil {
 		account.Discoveries = make(map[string]struct{})
 	}
+	for id, ship := range account.Ships {
+		if definition, ok := w.content.Active().Ship(id); ok && definition.InsuranceMode == "unlimited" {
+			ship.Insured = true
+			account.Ships[id] = ship
+		}
+	}
 	selected, ok := account.Ships[account.SelectedShipID]
 	if account.SelectedShipID == "" || !ok || !selected.Usable {
+		selectedID := ""
+		for id, ship := range account.Ships {
+			if ship.Usable && (selectedID == "" || id < selectedID) {
+				selectedID = id
+			}
+		}
+		if selectedID != "" {
+			account.SelectedShipID = selectedID
+			return
+		}
 		starter := account.Ships["starter"]
 		starter.Usable = true
+		starter.Insured = true
 		if starter.Discoveries == nil {
 			starter.Discoveries = make(map[string]struct{})
 		}
 		account.Ships["starter"] = starter
 		account.SelectedShipID = "starter"
+	}
+}
+
+func (w *worldActor) stepRadiation(ctx *actor.Context, now time.Time) {
+	for shipID, journey := range w.expeditions {
+		if journey == nil {
+			continue
+		}
+		player := w.miners[shipID]
+		state, exists := w.ships[shipID]
+		if player == nil || !exists {
+			continue
+		}
+		biome, known := w.cells.BiomeAt(state.Position)
+		definition, authored := w.content.Active().Ship(journey.ShipDefinitionID)
+		if !known || !authored {
+			continue
+		}
+		player.Hull = radiationHull(player.Hull, biome.Radiation, definition.RadiationResistance, biome.RadiationDamagePerSecond, w.cells.IsSafe(state.Position), worldTickInterval.Seconds())
+		if player.Hull == 0 {
+			w.destroyShip(ctx, shipID, now, definition)
+		}
+	}
+}
+
+func radiationHull(hull, radiation, resistance, damagePerSecond float64, safeZone bool, seconds float64) float64 {
+	if safeZone || radiation <= resistance || seconds <= 0 {
+		return hull
+	}
+	return max(0, hull-damagePerSecond*seconds)
+}
+
+func (w *worldActor) destroyShip(ctx *actor.Context, shipID string, now time.Time, definition gamecontent.Ship) {
+	journey := w.expeditions[shipID]
+	if journey == nil {
+		return
+	}
+	accountID := strings.TrimPrefix(shipID, "ship:")
+	w.finishExpedition(ctx, shipID, now)
+	account := w.progression[accountID]
+	ship := account.Ships[journey.ShipDefinitionID]
+	insured, remainsInsured := insuranceOutcome(definition.InsuranceMode, ship.Insured)
+	if insured {
+		ship.Usable = true
+		ship.Insured = remainsInsured
+	} else {
+		ship.Usable = false
+		ship.Insured = false
+	}
+	account.Ships[journey.ShipDefinitionID] = ship
+	account.Statistics.Deaths++
+	w.ensureUsableSelectedShip(&account)
+	w.progression[accountID] = account
+	player := w.miners[shipID]
+	player.Cargo, player.CargoUsed = make(map[string]uint32), 0
+	delete(w.cargoOrigins, shipID)
+	w.shipDefinitions[shipID] = account.SelectedShipID
+	w.applyMinerBalance(shipID, player)
+	if insured {
+		player.Hull = player.MaxHull * definition.RecoveryHullPercent
+		player.Energy = player.BatteryCapacity * definition.RecoveryEnergyPercent
+	} else {
+		player.Hull = player.MaxHull
+		player.Energy = player.BatteryCapacity
+	}
+	state := w.ships[shipID]
+	state.Position, state.Destination, state.Speed, state.UpdatedAt = w.cells.World().Station, w.cells.World().Station, 0, now
+	w.ships[shipID] = state
+	delete(w.autopilot, shipID)
+	w.versions[shipID]++
+	ctx.Send(w.persistence, persistAccountFacts{account: account.Clone()})
+	if sessionID, live := w.accounts[accountID]; live {
+		if connected, exists := w.sessions[sessionID]; exists {
+			ctx.Send(connected.actor, playerMiningUpdate(player))
+			ctx.Send(connected.actor, cargoUpdate(player))
+		}
+	}
+}
+
+func insuranceOutcome(mode string, currentlyInsured bool) (recovered, remainsInsured bool) {
+	switch mode {
+	case "unlimited":
+		return true, true
+	case "one_time_included":
+		return currentlyInsured, false
+	default:
+		return false, false
 	}
 }
 

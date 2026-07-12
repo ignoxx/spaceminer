@@ -169,12 +169,21 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		if value.Speed <= 0 || value.CargoCapacity == 0 || value.BatteryCapacity <= 0 || value.MaxHull <= 0 || value.EnergyRegeneration <= 0 || value.MiningSpeed <= 0 || value.MiningEnergyPerSecond <= 0 || value.MiningRange <= 0 || value.DrillStrength <= 0 || value.RadiationResistance < 0 {
 			problems = append(problems, fmt.Sprintf("ship %q: gameplay statistics must be positive (radiation_resistance may be zero)", value.ID))
 		}
+		if value.InsuranceMode != "unlimited" && value.InsuranceMode != "one_time_included" && value.InsuranceMode != "never" {
+			problems = append(problems, fmt.Sprintf("ship %q: insurance_mode must be unlimited, one_time_included, or never", value.ID))
+		}
+		if value.InsurancePricePercent < 0 || value.RecoveryHullPercent <= 0 || value.RecoveryHullPercent > 1 || value.RecoveryEnergyPercent <= 0 || value.RecoveryEnergyPercent > 1 {
+			problems = append(problems, fmt.Sprintf("ship %q: insurance price must be non-negative and recovery percentages must be in (0,1]", value.ID))
+		}
 		problems = append(problems, validateVisual("ship", value.ID, value.Visual)...)
 	}
 	for _, value := range public.Biomes {
 		checkID("biome", value.ID, biomes)
-		if value.Name == "" || value.ExplorationSignificance == "" || value.Radiation < 0 || value.MinDistance < 0 || value.MaxDistance <= value.MinDistance || value.ArcDegrees <= 0 || value.ArcDegrees > 360 {
+		if value.Name == "" || value.ExplorationSignificance == "" || value.Radiation < 0 || value.RadiationDamagePerSecond < 0 || value.MinDistance < 0 || value.MaxDistance <= value.MinDistance || value.ArcDegrees <= 0 || value.ArcDegrees > 360 {
 			problems = append(problems, fmt.Sprintf("biome %q: name, exploration_significance, valid distance bounds, non-negative radiation, and arc_degrees in (0,360] are required", value.ID))
+		}
+		if value.Radiation > 0 && value.RadiationDamagePerSecond <= 0 {
+			problems = append(problems, fmt.Sprintf("biome %q: harmful radiation requires positive radiation_damage_per_second", value.ID))
 		}
 		problems = append(problems, validateVisual("biome", value.ID, value.Background)...)
 	}
