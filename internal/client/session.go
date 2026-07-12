@@ -207,7 +207,7 @@ func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicC
 		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.Id, Name: v.Name, Visual: v.Visual})
 	}
 	for _, v := range value.Asteroids {
-		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.Id, FamilyID: v.FamilyId, X: v.X, Y: v.Y, MaxHP: v.MaxHp, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
+		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.Id, FamilyID: v.FamilyId, Motion: v.Motion, X: v.X, Y: v.Y, SemiMajorAxis: v.SemiMajorAxis, SemiMinorAxis: v.SemiMinorAxis, PeriodSeconds: v.PeriodSeconds, PhaseRadians: v.PhaseRadians, MaxHP: v.MaxHp, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
 	}
 	for _, v := range value.Resources {
 		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.Id, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})

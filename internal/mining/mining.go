@@ -15,13 +15,46 @@ type LootEntry struct {
 }
 
 type Asteroid struct {
-	ID, FamilyID string
-	Position     movement.Point
-	MaxHP, HP    uint32
-	Resistance   float64
-	RespawnDelay time.Duration
-	RespawnAt    time.Time
+	ID, TemplateID, FamilyID string
+	Position, CellOrigin     movement.Point
+	Orbit                    *Orbit
+	MaxHP, HP                uint32
+	Resistance               float64
+	RespawnDelay             time.Duration
+	RespawnAt                time.Time
 }
+
+// Orbit is an explicit, deterministic ellipse evaluated from absolute server
+// time. It is gameplay geometry, not a physics simulation.
+type Orbit struct {
+	Center        movement.Point
+	SemiMajorAxis float64
+	SemiMinorAxis float64
+	Period        time.Duration
+	PhaseRadians  float64
+}
+
+func (o Orbit) PositionAt(now time.Time) movement.Point {
+	periodSeconds := o.Period.Seconds()
+	if periodSeconds <= 0 {
+		return o.Center
+	}
+	elapsed := math.Mod(float64(now.UnixNano())/float64(time.Second), periodSeconds)
+	angle := o.PhaseRadians + 2*math.Pi*elapsed/periodSeconds
+	return movement.Point{
+		X: o.Center.X + o.SemiMajorAxis*math.Cos(angle),
+		Y: o.Center.Y + o.SemiMinorAxis*math.Sin(angle),
+	}
+}
+
+func (a *Asteroid) PositionAt(now time.Time) movement.Point {
+	if a.Orbit == nil {
+		return a.Position
+	}
+	return a.Orbit.PositionAt(now)
+}
+
+func (a *Asteroid) UpdatePosition(now time.Time) { a.Position = a.PositionAt(now) }
 
 type Player struct {
 	Position                                    movement.Point
@@ -83,6 +116,7 @@ func (p *Player) StopMining() bool {
 // Step applies one atomic authoritative mining step. Asteroid HP is removed
 // only for cargo units granted by the same call.
 func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration, now time.Time, random *rand.Rand) Result {
+	asteroid.UpdatePosition(now)
 	result := Result{Extracted: make(map[string]uint32)}
 	if asteroid.Respawn(now) {
 		result.Respawned, result.Changed = true, true

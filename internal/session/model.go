@@ -21,9 +21,10 @@ type BiomeDefinition struct {
 }
 type AsteroidFamilyDefinition struct{ ID, Name, Visual string }
 type AsteroidDefinition struct {
-	ID, FamilyID                     string
-	X, Y, Resistance, RespawnSeconds float64
-	MaxHP                            uint32
+	ID, FamilyID, Motion                                            string
+	X, Y, SemiMajorAxis, SemiMinorAxis, PeriodSeconds, PhaseRadians float64
+	Resistance, RespawnSeconds                                      float64
+	MaxHP                                                           uint32
 }
 type ResourceDefinition struct {
 	ID, Name, Icon string
