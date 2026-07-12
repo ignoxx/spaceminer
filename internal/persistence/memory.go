@@ -1,6 +1,10 @@
 package persistence
 
-import "context"
+import (
+	"context"
+	"sort"
+	"time"
+)
 
 import "github.com/ignoxx/spaceminer/internal/exploration"
 
@@ -9,10 +13,32 @@ type MemoryRepository struct {
 	accounts   map[string]Account
 	operations map[string]SaleResult
 	purchases  map[string]PurchaseResult
+	mutes      map[string]Mute
 }
 
 func NewMemoryRepository() *MemoryRepository {
-	return &MemoryRepository{accounts: make(map[string]Account), operations: make(map[string]SaleResult), purchases: make(map[string]PurchaseResult)}
+	return &MemoryRepository{accounts: make(map[string]Account), operations: make(map[string]SaleResult), purchases: make(map[string]PurchaseResult), mutes: make(map[string]Mute)}
+}
+
+func (r *MemoryRepository) ListActiveMutes(_ context.Context, now time.Time) ([]Mute, error) {
+	result := make([]Mute, 0, len(r.mutes))
+	for id, mute := range r.mutes {
+		if !mute.ExpiresAt.After(now) {
+			delete(r.mutes, id)
+			continue
+		}
+		result = append(result, mute)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].AccountID < result[j].AccountID })
+	return result, nil
+}
+func (r *MemoryRepository) UpsertMute(_ context.Context, mute Mute) error {
+	r.mutes[mute.AccountID] = mute
+	return nil
+}
+func (r *MemoryRepository) DeleteMute(_ context.Context, accountID string) error {
+	delete(r.mutes, accountID)
+	return nil
 }
 
 func (r *MemoryRepository) LoadAccount(_ context.Context, accountID string) (Account, error) {

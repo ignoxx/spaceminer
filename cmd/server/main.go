@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/ignoxx/spaceminer/internal/server"
@@ -23,6 +24,11 @@ func main() {
 	flag.DurationVar(&config.ContentDebounce, "content-debounce", config.ContentDebounce, "quiet period before validating a complete content edit")
 	flag.StringVar(&config.DatabasePath, "database", config.DatabasePath, "SQLite account progression database path")
 	flag.Float64Var(&config.ExplorationTileSize, "exploration-tile-size", config.ExplorationTileSize, "personal-map exploration tile size in game units")
+	flag.IntVar(&config.Chat.MaxMessageLength, "chat-max-length", config.Chat.MaxMessageLength, "maximum global chat message length in Unicode characters")
+	flag.IntVar(&config.Chat.RateLimitCount, "chat-rate-count", config.Chat.RateLimitCount, "messages allowed per account in the chat rate window")
+	flag.DurationVar(&config.Chat.RateLimitWindow, "chat-rate-window", config.Chat.RateLimitWindow, "global chat per-account rate-limit window")
+	var chatAdmins string
+	flag.StringVar(&chatAdmins, "chat-admins", "", "comma-separated authoritative administrator account/Steam IDs")
 	flag.Float64Var(&config.Interest.CellSize, "interest-cell-size", config.Interest.CellSize, "server spatial-index cell size in game units")
 	flag.Float64Var(&config.Interest.NearRadius, "interest-near-radius", config.Interest.NearRadius, "server-owned near relevance radius in game units")
 	flag.Float64Var(&config.Interest.FarRadius, "interest-far-radius", config.Interest.FarRadius, "server-owned maximum relevance radius in game units")
@@ -31,6 +37,9 @@ func main() {
 	flag.Uint64Var(&config.Interest.FarUpdateEveryTicks, "interest-far-update-ticks", config.Interest.FarUpdateEveryTicks, "far-tier update interval in world ticks")
 	flag.DurationVar(&config.Interest.DisconnectGrace, "disconnect-grace", config.Interest.DisconnectGrace, "time an unexpectedly disconnected ship remains in the live world")
 	flag.Parse()
+	if chatAdmins != "" {
+		config.Chat.AdministratorAccountIDs = strings.Split(chatAdmins, ",")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

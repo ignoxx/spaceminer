@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ignoxx/spaceminer/internal/exploration"
 
@@ -46,6 +47,36 @@ func OpenSQLite(ctx context.Context, path string) (*SQLiteRepository, error) {
 }
 
 func (r *SQLiteRepository) Close() error { return r.db.Close() }
+
+func (r *SQLiteRepository) ListActiveMutes(ctx context.Context, now time.Time) ([]Mute, error) {
+	if _, err := r.db.ExecContext(ctx, "DELETE FROM chat_mutes WHERE expires_at_millis <= ?", now.UnixMilli()); err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, "SELECT account_id,display_name,muted_by,expires_at_millis FROM chat_mutes ORDER BY account_id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []Mute
+	for rows.Next() {
+		var m Mute
+		var expires int64
+		if err := rows.Scan(&m.AccountID, &m.DisplayName, &m.MutedBy, &expires); err != nil {
+			return nil, err
+		}
+		m.ExpiresAt = time.UnixMilli(expires)
+		result = append(result, m)
+	}
+	return result, rows.Err()
+}
+func (r *SQLiteRepository) UpsertMute(ctx context.Context, m Mute) error {
+	_, err := r.db.ExecContext(ctx, `INSERT INTO chat_mutes(account_id,display_name,muted_by,expires_at_millis) VALUES(?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET display_name=excluded.display_name,muted_by=excluded.muted_by,expires_at_millis=excluded.expires_at_millis`, m.AccountID, m.DisplayName, m.MutedBy, m.ExpiresAt.UnixMilli())
+	return err
+}
+func (r *SQLiteRepository) DeleteMute(ctx context.Context, id string) error {
+	_, err := r.db.ExecContext(ctx, "DELETE FROM chat_mutes WHERE account_id=?", id)
+	return err
+}
 
 func migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL)`); err != nil {

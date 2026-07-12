@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -32,15 +34,20 @@ var (
 )
 
 type game struct {
-	scene       presentation.Scene
-	session     *gameclient.GameSession
-	input       gameclient.DestinationInput
-	flights     map[string]*gameclient.Flight
-	asteroids   map[string]asteroidView
-	content     sessionContent
-	credits     uint64
-	personalMap exploration.Map
-	travel      gameclient.TravelPresentation
+	scene               presentation.Scene
+	session             *gameclient.GameSession
+	input               gameclient.DestinationInput
+	flights             map[string]*gameclient.Flight
+	asteroids           map[string]asteroidView
+	content             sessionContent
+	credits             uint64
+	personalMap         exploration.Map
+	travel              gameclient.TravelPresentation
+	chat                []*spaceminerpb.ChatMessage
+	chatInput           string
+	chatTyping          bool
+	selectedChatAccount string
+	activeMutes         []*spaceminerpb.ActiveMute
 }
 
 type sessionContent struct {
@@ -86,9 +93,13 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	for _, family := range session.Initial.Content.AsteroidFamilies {
 		families[family.ID] = family.Name
 	}
+	chat := make([]*spaceminerpb.ChatMessage, len(session.Initial.RecentChat))
+	for i, m := range session.Initial.RecentChat {
+		chat[i] = &spaceminerpb.ChatMessage{Id: m.ID, TimestampMillis: m.Timestamp.UnixMilli(), DisplayName: m.DisplayName, AccountId: m.AccountID, Text: m.Text}
+	}
 	return ebiten.RunGame(&game{
 		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
-		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, biomes: session.Initial.Content.Biomes, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(),
+		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, biomes: session.Initial.Content.Biomes, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat,
 	})
 }
 
@@ -129,6 +140,17 @@ func (g *game) Update() error {
 				g.personalMap = personalMapFromWire(event.PersonalMap)
 				continue
 			}
+			if event.ChatMessage != nil {
+				g.chat = append(g.chat, event.ChatMessage)
+				if len(g.chat) > 100 {
+					g.chat = g.chat[len(g.chat)-100:]
+				}
+				continue
+			}
+			if event.ActiveMutes != nil {
+				g.activeMutes = event.ActiveMutes.Mutes
+				continue
+			}
 			update := event.Movement
 			if update == nil {
 				continue
@@ -149,6 +171,33 @@ func (g *game) Update() error {
 		}
 	}
 input:
+	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
+		if g.chatTyping && strings.TrimSpace(g.chatInput) != "" {
+			if err := g.session.PublishChat(context.Background(), g.chatInput); err != nil {
+				return err
+			}
+			g.chatInput = ""
+		}
+		g.chatTyping = !g.chatTyping
+		return nil
+	}
+	if g.chatTyping {
+		g.chatInput += string(ebiten.AppendInputChars(nil))
+		if inpututil.IsKeyJustPressed(ebiten.KeyBackspace) && len(g.chatInput) > 0 {
+			_, n := utf8.DecodeLastRuneInString(g.chatInput)
+			g.chatInput = g.chatInput[:len(g.chatInput)-n]
+		}
+		return nil
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyL) {
+		_ = g.session.ListActiveMutes(context.Background())
+	}
+	if g.selectedChatAccount != "" && inpututil.IsKeyJustPressed(ebiten.KeyM) {
+		_ = g.session.MuteChatAccount(context.Background(), g.selectedChatAccount, 10*time.Minute)
+	}
+	if g.selectedChatAccount != "" && inpututil.IsKeyJustPressed(ebiten.KeyU) {
+		_ = g.session.UnmuteChatAccount(context.Background(), g.selectedChatAccount)
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) && g.travel.ActiveAutopilot != nil {
 		if err := g.session.StopAutopilot(context.Background()); err != nil {
 			return err
@@ -158,6 +207,20 @@ input:
 	camera := g.camera(now)
 	world := camera.ScreenToWorld(presentation.Point{X: float32(x), Y: float32(y)})
 	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	if pressed && x < 520 && y > 560 {
+		index := len(g.chat) - 1 - (720-y)/18
+		if index >= 0 && index < len(g.chat) {
+			g.selectedChatAccount = g.chat[index].AccountId
+			return nil
+		}
+	}
+	if pressed && x < 520 && y >= 430 && y < 540 {
+		index := (y - 448) / 18
+		if index >= 0 && index < len(g.activeMutes) {
+			g.selectedChatAccount = g.activeMutes[index].AccountId
+			return nil
+		}
+	}
 	overInteractive := interactiveAt(float32(x), float32(y), g.scene)
 	if pressed && !overInteractive {
 		if savedID, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
@@ -324,6 +387,30 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 		drawMissingEntity(screen, camera.WorldToScreen(position), 44, label, palette.amber, palette.panel, palette.text)
 	}
+	vector.FillRect(screen, 12, 552, 520, 156, palette.panel, false)
+	if len(g.activeMutes) > 0 {
+		vector.FillRect(screen, 12, 420, 520, 124, palette.panel, false)
+		drawText(screen, "ACTIVE MUTES (click, then U)", 20, 438, 1, palette.cyan)
+		for i, m := range g.activeMutes {
+			if i == 5 {
+				break
+			}
+			drawText(screen, m.DisplayName+"  "+time.UnixMilli(m.ExpiresAtMillis).Format("15:04"), 20, float64(456+i*18), 1, palette.text)
+		}
+	}
+	start := max(0, len(g.chat)-7)
+	for i, m := range g.chat[start:] {
+		prefix := ""
+		if m.AccountId == g.selectedChatAccount {
+			prefix = "> "
+		}
+		drawText(screen, prefix+m.DisplayName+": "+m.Text, 20, float64(570+i*18), 1, palette.text)
+	}
+	composer := "ENTER to chat"
+	if g.chatTyping {
+		composer = "> " + g.chatInput
+	}
+	drawText(screen, composer, 20, 700, 1, palette.cyan)
 	for id, saved := range g.personalMap.Destinations {
 		label := "SAVED " + id
 		accent := palette.muted

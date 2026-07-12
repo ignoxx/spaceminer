@@ -4,6 +4,7 @@ package client
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/ignoxx/spaceminer/internal/exploration"
@@ -35,6 +36,9 @@ type EntityEvent struct {
 	ShipSelectionResult *spaceminerpb.ShipSelectionResult
 	Profile             *spaceminerpb.PublicProfile
 	Leaderboard         *spaceminerpb.Leaderboard
+	ChatMessage         *spaceminerpb.ChatMessage
+	ChatRejected        *spaceminerpb.ChatRejected
+	ActiveMutes         *spaceminerpb.ActiveMutes
 }
 
 func EnterUniverse(ctx context.Context, address, localIdentity string) (session.InitialState, error) {
@@ -108,6 +112,10 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 			state.PersonalMap = mapPersonalMap(payload.PersonalMap)
 			state.ExplorationTileSize = payload.PersonalMap.ExplorationTileSize
 			pendingEvents = append(pendingEvents, EntityEvent{PersonalMap: payload.PersonalMap})
+		case *spaceminerpb.ServerEnvelope_ChatHistory:
+			for _, message := range payload.ChatHistory.Messages {
+				state.RecentChat = append(state.RecentChat, session.ChatMessage{ID: message.Id, Timestamp: time.UnixMilli(message.TimestampMillis), DisplayName: message.DisplayName, AccountID: message.AccountId, Text: message.Text})
+			}
 		case *spaceminerpb.ServerEnvelope_InputEnabled:
 			if state.Identity.AccountID == "" || state.Content.Version == "" || state.World.UniverseID == "" {
 				return fail(fmt.Errorf("server enabled input before complete initial state"))
@@ -212,6 +220,34 @@ func (s *GameSession) GetLeaderboard(ctx context.Context, category, nearby strin
 	}
 	return s.connection.Write(ctx, websocket.MessageBinary, p)
 }
+func (s *GameSession) PublishChat(ctx context.Context, text string) error {
+	p, e := protocol.MarshalPublishChat(text)
+	if e != nil {
+		return e
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, p)
+}
+func (s *GameSession) MuteChatAccount(ctx context.Context, accountID string, duration time.Duration) error {
+	p, e := protocol.MarshalMuteAccount(accountID, duration)
+	if e != nil {
+		return e
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, p)
+}
+func (s *GameSession) ListActiveMutes(ctx context.Context) error {
+	p, e := protocol.MarshalListActiveMutes()
+	if e != nil {
+		return e
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, p)
+}
+func (s *GameSession) UnmuteChatAccount(ctx context.Context, accountID string) error {
+	p, e := protocol.MarshalUnmuteAccount(accountID)
+	if e != nil {
+		return e
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, p)
+}
 
 func (s *GameSession) SaveDestination(ctx context.Context, value exploration.SavedCoordinate) error {
 	return s.saveCoordinate(ctx, 1, value)
@@ -293,6 +329,15 @@ func (s *GameSession) readEvents() {
 		}
 		if v := envelope.GetLeaderboard(); v != nil {
 			s.Events <- EntityEvent{Leaderboard: v}
+		}
+		if v := envelope.GetChatMessage(); v != nil {
+			s.Events <- EntityEvent{ChatMessage: v}
+		}
+		if v := envelope.GetChatRejected(); v != nil {
+			s.Events <- EntityEvent{ChatRejected: v}
+		}
+		if v := envelope.GetActiveMutes(); v != nil {
+			s.Events <- EntityEvent{ActiveMutes: v}
 		}
 	}
 }

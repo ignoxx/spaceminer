@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 8
+const CurrentCompatibilityVersion uint64 = 9
 
 type TravelMode uint8
 
@@ -38,6 +38,23 @@ type ClientMessage struct {
 	SaveCoordinate                             *SaveCoordinate
 	PurchaseShip, SelectShip, ProfileAccountID *string
 	Leaderboard                                *LeaderboardQuery
+	PublishChat                                *string
+	MuteAccount                                *MuteAccount
+	ListActiveMutes                            bool
+	UnmuteAccount                              *string
+}
+type MuteAccount struct {
+	AccountID       string
+	DurationSeconds uint32
+}
+type ChatMessage struct {
+	ID                           uint64
+	Timestamp                    time.Time
+	DisplayName, AccountID, Text string
+}
+type ActiveMute struct {
+	AccountID, DisplayName string
+	ExpiresAt              time.Time
 }
 type LeaderboardQuery struct {
 	Category, NearbyAccountID string
@@ -88,6 +105,18 @@ func MarshalGetProfile(id string) ([]byte, error) {
 }
 func MarshalGetLeaderboard(category, nearby string, radius uint32) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_GetLeaderboard{GetLeaderboard: &spaceminerpb.GetLeaderboard{Category: category, NearbyAccountId: nearby, Radius: radius}}})
+}
+func MarshalPublishChat(text string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_PublishChat{PublishChat: &spaceminerpb.PublishChat{Text: text}}})
+}
+func MarshalMuteAccount(id string, duration time.Duration) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_MuteAccount{MuteAccount: &spaceminerpb.MuteAccount{AccountId: id, DurationSeconds: uint32(duration / time.Second)}}})
+}
+func MarshalListActiveMutes() ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_ListActiveMutes{ListActiveMutes: &spaceminerpb.ListActiveMutes{}}})
+}
+func MarshalUnmuteAccount(id string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_UnmuteAccount{UnmuteAccount: &spaceminerpb.UnmuteAccount{AccountId: id}}})
 }
 
 func MarshalSaveCoordinate(kind uint8, value exploration.SavedCoordinate) ([]byte, error) {
@@ -155,9 +184,43 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 	case *spaceminerpb.ClientEnvelope_GetLeaderboard:
 		v := payload.GetLeaderboard
 		return ClientMessage{Leaderboard: &LeaderboardQuery{Category: v.Category, NearbyAccountID: v.NearbyAccountId, Radius: v.Radius}}, nil
+	case *spaceminerpb.ClientEnvelope_PublishChat:
+		v := payload.PublishChat.Text
+		return ClientMessage{PublishChat: &v}, nil
+	case *spaceminerpb.ClientEnvelope_MuteAccount:
+		return ClientMessage{MuteAccount: &MuteAccount{AccountID: payload.MuteAccount.AccountId, DurationSeconds: payload.MuteAccount.DurationSeconds}}, nil
+	case *spaceminerpb.ClientEnvelope_ListActiveMutes:
+		return ClientMessage{ListActiveMutes: true}, nil
+	case *spaceminerpb.ClientEnvelope_UnmuteAccount:
+		v := payload.UnmuteAccount.AccountId
+		return ClientMessage{UnmuteAccount: &v}, nil
 	default:
 		return ClientMessage{}, fmt.Errorf("client message has no supported payload")
 	}
+}
+
+func chatMessage(v ChatMessage) *spaceminerpb.ChatMessage {
+	return &spaceminerpb.ChatMessage{Id: v.ID, TimestampMillis: v.Timestamp.UnixMilli(), DisplayName: v.DisplayName, AccountId: v.AccountID, Text: v.Text}
+}
+func MarshalChatHistory(values []ChatMessage) ([]byte, error) {
+	messages := make([]*spaceminerpb.ChatMessage, len(values))
+	for i, v := range values {
+		messages[i] = chatMessage(v)
+	}
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ChatHistory{ChatHistory: &spaceminerpb.ChatHistory{Messages: messages}}})
+}
+func MarshalChatMessage(v ChatMessage) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ChatMessage{ChatMessage: chatMessage(v)}})
+}
+func MarshalChatRejected(reason string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ChatRejected{ChatRejected: &spaceminerpb.ChatRejected{Reason: reason}}})
+}
+func MarshalActiveMutes(values []ActiveMute) ([]byte, error) {
+	mutes := make([]*spaceminerpb.ActiveMute, len(values))
+	for i, v := range values {
+		mutes[i] = &spaceminerpb.ActiveMute{AccountId: v.AccountID, DisplayName: v.DisplayName, ExpiresAtMillis: v.ExpiresAt.UnixMilli()}
+	}
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ActiveMutes{ActiveMutes: &spaceminerpb.ActiveMutes{Mutes: mutes}}})
 }
 
 func MarshalPersonalMap(value exploration.Map, tileSize float64) ([]byte, error) {

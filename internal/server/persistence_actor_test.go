@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/persistence"
@@ -242,3 +243,8 @@ func (r *selectiveFailureRepository) SaveCoordinate(context.Context, string, per
 func (r *selectiveFailureRepository) SaveAccountFacts(context.Context, persistence.Account) error {
 	return nil
 }
+func (r *selectiveFailureRepository) ListActiveMutes(context.Context, time.Time) ([]persistence.Mute, error) {
+	return nil, nil
+}
+func (r *selectiveFailureRepository) UpsertMute(context.Context, persistence.Mute) error { return nil }
+func (r *selectiveFailureRepository) DeleteMute(context.Context, string) error           { return nil }

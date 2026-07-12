@@ -45,6 +45,7 @@ type Config struct {
 	Interest              InterestConfig
 	World                 WorldConfig
 	ExplorationTileSize   float64
+	Chat                  ChatConfig
 }
 
 type WorldConfig struct {
@@ -73,6 +74,7 @@ func DefaultConfig() Config {
 		ContentDirectory:     "content/src", ContentAssetDirectory: "content/assets", ContentReload: true, ContentDebounce: 150 * time.Millisecond,
 		DatabasePath:        "spaceminer.db",
 		ExplorationTileSize: 1000,
+		Chat:                defaultChatConfig(),
 		Interest: InterestConfig{
 			CellSize: 500, NearRadius: 1000, FarRadius: 2000, LeaveHysteresis: .10,
 			NearUpdateEveryTicks: 1, FarUpdateEveryTicks: 5, DisconnectGrace: 60 * time.Second,
@@ -106,6 +108,9 @@ func (c Config) Validate() error {
 	if c.ExplorationTileSize <= 0 {
 		return fmt.Errorf("exploration tile size must be positive")
 	}
+	if err := c.Chat.validate(); err != nil {
+		return err
+	}
 	if c.Interest.CellSize <= 0 || c.Interest.NearRadius <= 0 || c.Interest.FarRadius < c.Interest.NearRadius {
 		return fmt.Errorf("interest cell size and radii must be positive, with far radius at least near radius")
 	}
@@ -130,12 +135,14 @@ type Application struct {
 	world                *actor.PID
 	sessions             *actor.PID
 	persistence          *actor.PID
+	chat                 *actor.PID
 	producer             actor.Producer
 	repository           persistence.Repository
 	logger               *slog.Logger
 	activator            *gamecontent.Activator
 	compatibilityVersion uint64
 	config               InterestConfig
+	chatConfig           ChatConfig
 	worldConfig          WorldConfig
 	explorationTileSize  float64
 	metrics              *serverMetrics
@@ -197,6 +204,7 @@ func NewWithRepository(config Config, snapshot *gamecontent.Snapshot, repository
 		stopped:              make(chan struct{}),
 		closed:               make(chan struct{}),
 		config:               config.Interest,
+		chatConfig:           config.Chat,
 		worldConfig:          config.World,
 		explorationTileSize:  config.ExplorationTileSize,
 		metrics:              &serverMetrics{},
@@ -248,11 +256,12 @@ func (a *Application) Start() error {
 	}
 	a.engine = engine
 	a.persistence = engine.Spawn(newPersistenceActor(a.repository, a.logger), "persistence", actor.WithID("root"))
+	a.chat = engine.Spawn(newChatActor(a.chatConfig, a.persistence), "chat", actor.WithID("root"))
 	if a.producer == nil {
 		a.producer = newWorldActor(a.ready, a.stopped, a.config, a.worldConfig, a.explorationTileSize, a.metrics, a.activator, a.persistence)
 	}
 	a.world = engine.Spawn(a.producer, "world", actor.WithID("root"))
-	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.metrics, a.explorationTileSize), "sessions", actor.WithID("root"))
+	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.chat, a.metrics, a.explorationTileSize), "sessions", actor.WithID("root"))
 	a.started = true
 	return nil
 }
@@ -286,11 +295,12 @@ func (a *Application) Close(ctx context.Context) error {
 		// actor. Keep caller cancellation separate so the outcome is unambiguous.
 		worldShutdown := a.engine.Poison(a.world).Done()
 		sessionShutdown := a.engine.Poison(a.sessions).Done()
-		engine, persistenceActor := a.engine, a.persistence
+		engine, persistenceActor, chatActor := a.engine, a.persistence, a.chat
 		combined := make(chan struct{})
 		go func() {
 			<-sessionShutdown
 			<-worldShutdown
+			<-engine.Poison(chatActor).Done()
 			<-engine.Poison(persistenceActor).Done()
 			close(combined)
 		}()
@@ -324,6 +334,7 @@ func (a *Application) finishShutdown(shutdown <-chan struct{}) {
 			a.world = nil
 			a.sessions = nil
 			a.persistence = nil
+			a.chat = nil
 			a.engine = nil
 		}
 		a.mu.Unlock()
