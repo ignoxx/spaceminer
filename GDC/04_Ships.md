@@ -223,13 +223,36 @@ However, players may choose to reduce risk through insurance.
 
 Insurance introduces another strategic decision before an expedition.
 
-Possible ship categories include:
+Insurance is attached to an individual owned ship. It preserves that
+same ship when it is destroyed, including its colour and personal ship
+statistics. It does not preserve cargo and never pays credits.
 
--   Unlimited insurance eligibility.
--   One-time insurance included.
--   Never insurable.
+An eligible ship can be insured at any time through its entry in the
+station dockyard. Insurance has no waiting period or time limit. Its
+credit price is an authored percentage of that ship's purchase price.
 
-Insurance itself is a property of the ship rather than the player.
+When insurance protects a destroyed ship:
+
+-   Its cargo is lost.
+-   The same ship is recovered to the station dockyard.
+-   The recovered ship has low hull and low energy. The exact recovery
+    values are authored balance values.
+-   Ordinary insurance is consumed and must be purchased again before
+    it can protect the ship from another loss.
+
+Ship insurance categories include:
+
+-   **Unlimited insurance:** the ship is automatically insured again at
+    no credit cost after every recovery and cannot be permanently lost.
+-   **One-time insurance included:** the ship is insured when purchased.
+    Its first destruction recovers it, then removes its insured status;
+    if the ship is eligible for ordinary insurance, the player may
+    purchase insurance again at the station dockyard. Most ships include
+    this first protection when purchased.
+-   **Never insurable:** the ship cannot be insured and is permanently
+    lost whenever it is destroyed.
+
+The station dockyard shows whether each owned ship is currently insured.
 
 ------------------------------------------------------------------------
 
@@ -241,9 +264,17 @@ When an uninsured ship is destroyed:
 -   Cargo is lost.
 -   Account progression remains.
 
-If this leaves the player without any usable ship, they respawn with the
-free starter ship. A player can therefore never become unable to continue
-playing because all of their ships were lost.
+After destruction, a death animation plays and a death window shows ship
+statistics and whether the ship was recoverable. For an uninsured ship,
+the respawn action opens ship selection so the player can choose one of
+their ships docked at the station. If no docked ship is available, the
+player can respawn with the free starter ship. A player can therefore
+never become unable to continue playing because all of their ships were
+lost.
+
+For an insured ship, the death window states that insurance recovered the
+ship. The recovered ship is then available for selection from the station
+dockyard with the recovery state described above.
 
 Collections, achievements, exploration and statistics remain permanent.
 
