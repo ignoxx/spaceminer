@@ -82,7 +82,7 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 		case *spaceminerpb.ServerEnvelope_PublicContent:
 			state.Content = mapPublicContent(payload.PublicContent)
 		case *spaceminerpb.ServerEnvelope_World:
-			state.World = session.WorldSnapshot{UniverseID: payload.World.UniverseId, PlayerShipID: payload.World.PlayerShipId, X: payload.World.X, Y: payload.World.Y}
+			state.World = mapWorldSnapshot(payload.World)
 		case *spaceminerpb.ServerEnvelope_InterestSnapshot:
 			pendingUpdates = append(pendingUpdates, payload.InterestSnapshot.Entities...)
 			for _, asteroid := range payload.InterestSnapshot.Asteroids {
@@ -215,12 +215,16 @@ func (s *GameSession) readEvents() {
 }
 
 func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicContent {
-	result := session.PublicContent{Version: value.Version}
+	result := session.PublicContent{Version: value.Version, World: mapWorldDefinition(value.World)}
 	for _, v := range value.Ships {
 		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond})
 	}
 	for _, v := range value.Biomes {
-		result.Biomes = append(result.Biomes, session.BiomeDefinition{ID: v.Id, Name: v.Name, Background: v.Background, Radiation: v.Radiation})
+		biome := session.BiomeDefinition{ID: v.Id, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}
+		for _, weight := range v.AsteroidFamilies {
+			biome.AsteroidFamilies = append(biome.AsteroidFamilies, session.AsteroidFamilyWeight{FamilyID: weight.FamilyId, Weight: weight.Weight})
+		}
+		result.Biomes = append(result.Biomes, biome)
 	}
 	for _, v := range value.AsteroidFamilies {
 		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.Id, Name: v.Name, Visual: v.Visual})
@@ -235,4 +239,16 @@ func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicC
 		result.Achievements = append(result.Achievements, session.AchievementDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Icon: v.Icon})
 	}
 	return result
+}
+
+func mapWorldDefinition(value *spaceminerpb.WorldDefinition) session.WorldDefinition {
+	if value == nil {
+		return session.WorldDefinition{}
+	}
+	station := movement.Dequantize(value.Station.X, value.Station.Y)
+	return session.WorldDefinition{ID: value.Id, StationID: value.StationId, StationName: value.StationName, StationVisual: value.StationVisual, StationX: station.X, StationY: station.Y, SafeZoneRadius: value.SafeZoneRadius}
+}
+
+func mapWorldSnapshot(value *spaceminerpb.WorldSnapshot) session.WorldSnapshot {
+	return session.WorldSnapshot{UniverseID: value.UniverseId, PlayerShipID: value.PlayerShipId, X: value.X, Y: value.Y, World: mapWorldDefinition(value.World), CurrentBiomeID: value.CurrentBiomeId, InSafeZone: value.InSafeZone}
 }

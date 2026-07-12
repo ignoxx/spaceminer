@@ -1,0 +1,17 @@
+id = "crystal_reach"
+name = "Crystal Reach"
+background = "images/biomes/crystal_reach.png"
+exploration_significance = "The first valuable eastern expedition corridor"
+radiation = 1
+min_distance = 6000
+max_distance = 1000000000
+direction_degrees = 0
+arc_degrees = 120
+
+[[asteroid_family]]
+family_id = "foundation"
+weight = 2
+
+[[asteroid_family]]
+family_id = "crystal"
+weight = 8

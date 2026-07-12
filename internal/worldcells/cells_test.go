@@ -1,6 +1,7 @@
 package worldcells
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -105,5 +106,90 @@ func TestInterestEnvelopeIncludesCellsAcrossBoundariesAndPrefetch(t *testing.T) 
 	manager.Reconcile([]movement.Point{{X: 99, Y: 50}}, time.Unix(1, 0))
 	if got := manager.ActiveCellCount(); got != 2 {
 		t.Fatalf("boundary interest materialized %d cells, want 2", got)
+	}
+}
+
+func TestWorldFactsAndDirectionalBiomeBoundaries(t *testing.T) {
+	manager := New(Config{Seed: 1, CellSize: 100}, nil)
+	manager.SetWorldRules(World{StationID: "central", Station: movement.Point{}, SafeZoneRadius: 100}, []Biome{
+		{ID: "safe", MinDistance: 0, MaxDistance: 100, ArcDegrees: 360},
+		{ID: "east", MinDistance: 100, MaxDistance: 1000, DirectionDegrees: 0, ArcDegrees: 180},
+		{ID: "west", MinDistance: 100, MaxDistance: 1000, DirectionDegrees: 180, ArcDegrees: 180},
+	})
+	if !manager.IsSafe(movement.Point{X: 100}) || manager.IsSafe(movement.Point{X: 100.01}) {
+		t.Fatal("safe-zone boundary classification is not inclusive and stable")
+	}
+	checks := map[movement.Point]string{{X: 99}: "safe", {X: 100}: "east", {X: -100}: "west"}
+	for point, want := range checks {
+		got, ok := manager.BiomeAt(point)
+		if !ok || got.ID != want {
+			t.Fatalf("BiomeAt(%+v) = %q, %v; want %q", point, got.ID, ok, want)
+		}
+	}
+}
+
+func TestBiomeWeightedFamilySelectionAndFieldIdentityAreDeterministic(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 100, InterestRadius: 1}
+	templates := make([]Template, 100)
+	for i := range templates {
+		templates[i] = Template{ID: fmt.Sprintf("slot-%03d", i), MaxHP: 1}
+	}
+	build := func() *Manager {
+		manager := New(config, templates)
+		manager.SetWorldRules(World{}, []Biome{{ID: "weighted", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "common", Weight: 9}, {FamilyID: "rare", Weight: 1}}}})
+		manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, time.Unix(1, 0))
+		return manager
+	}
+	first, second := build(), build()
+	if !reflect.DeepEqual(first.Asteroids(), second.Asteroids()) {
+		t.Fatal("same seed and cell did not reproduce biome, field, and entities")
+	}
+	counts, fields := map[string]int{}, map[string]struct{}{}
+	for _, asteroid := range first.Asteroids() {
+		counts[asteroid.FamilyID]++
+		fields[asteroid.FieldID] = struct{}{}
+		if asteroid.BiomeID != "weighted" {
+			t.Fatalf("biome = %q", asteroid.BiomeID)
+		}
+	}
+	if counts["common"] <= counts["rare"] || counts["rare"] == 0 {
+		t.Fatalf("weighted selection counts = %v", counts)
+	}
+	if len(fields) != 1 {
+		t.Fatalf("field identities = %v, want one per cell", fields)
+	}
+}
+
+func TestRematerializeActiveAppliesNewBiomeFactsAndPreservesDepletion(t *testing.T) {
+	manager := New(Config{Seed: 9, CellSize: 100, InterestRadius: 1}, []Template{{ID: "slot", FamilyID: "old", MaxHP: 10}})
+	manager.SetWorldRules(World{}, []Biome{{ID: "old-biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "old", Weight: 1}}}})
+	now := time.Unix(10, 0)
+	loaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now)
+	loaded.Loaded[0].HP = 3
+	oldID, oldField := loaded.Loaded[0].ID, loaded.Loaded[0].FieldID
+	manager.SetWorldRules(World{}, []Biome{{ID: "new-biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "new", Weight: 1}}}})
+	refreshed := manager.RematerializeActive(now.Add(time.Second))
+	if len(refreshed.Loaded) != 1 {
+		t.Fatalf("rematerialized = %d, want 1", len(refreshed.Loaded))
+	}
+	got := refreshed.Loaded[0]
+	if got.ID != oldID || got.HP != 3 {
+		t.Fatalf("identity/depletion = %q/%d, want %q/3", got.ID, got.HP, oldID)
+	}
+	if got.BiomeID != "new-biome" || got.FamilyID != "new" || got.FieldID == oldField {
+		t.Fatalf("refreshed facts = %+v, old field %q", got, oldField)
+	}
+}
+
+func TestRematerializeActiveReportsRemovedTemplates(t *testing.T) {
+	manager := New(Config{Seed: 2, CellSize: 100, InterestRadius: 1}, []Template{{ID: "keep", MaxHP: 1}, {ID: "remove", MaxHP: 1}})
+	manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, time.Unix(1, 0))
+	manager.SetTemplates([]Template{{ID: "keep", MaxHP: 1}})
+	change := manager.RematerializeActive(time.Unix(2, 0))
+	if len(change.Loaded) != 1 || len(change.Unloaded) != 1 || change.Unloaded[0].TemplateID != "remove" {
+		t.Fatalf("rematerialization change = %+v", change)
+	}
+	if _, exists := manager.Asteroids()[change.Unloaded[0].ID]; exists {
+		t.Fatal("removed template remained authoritative")
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/foundation"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/presentation"
+	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
@@ -41,6 +42,8 @@ type game struct {
 
 type sessionContent struct {
 	asteroidFamilies map[string]string
+	biomes           []session.BiomeDefinition
+	world            session.WorldDefinition
 }
 
 type asteroidView struct {
@@ -82,7 +85,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	}
 	return ebiten.RunGame(&game{
 		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
-		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families}, credits: session.Initial.Progression.Credits,
+		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, biomes: session.Initial.Content.Biomes, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits,
 	})
 }
 
@@ -111,6 +114,8 @@ func (g *game) Update() error {
 				for _, family := range event.PublicContent.AsteroidFamilies {
 					g.content.asteroidFamilies[family.ID] = family.Name
 				}
+				g.content.biomes = event.PublicContent.Biomes
+				g.content.world = event.PublicContent.World
 				continue
 			}
 			if event.Progression != nil {
@@ -238,6 +243,10 @@ func (g *game) Draw(screen *ebiten.Image) {
 
 	now := time.Now()
 	camera := g.camera(now)
+	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
+	stationAt := camera.WorldToScreen(station)
+	vector.StrokeCircle(screen, stationAt.X, stationAt.Y, float32(g.content.world.SafeZoneRadius*camera.Scale), 4, palette.cyanSoft, true)
+	drawMissingEntity(screen, stationAt, 80, g.content.world.StationName, palette.cyan, palette.panel, palette.text)
 	for id, flight := range g.flights {
 		state := flight.State.At(now)
 		at := camera.WorldToScreen(state.Position)
@@ -260,6 +269,32 @@ func (g *game) Draw(screen *ebiten.Image) {
 	fillPanel(screen, identityPanel, palette.panel, palette.cyanSoft)
 	drawText(screen, g.session.Initial.Identity.DisplayName, 110, 98, 3.2, palette.text)
 	drawText(screen, fmt.Sprintf("CREDITS  %d", g.credits), 112, 168, 2.0, palette.cyan)
+	position := movement.Point{}
+	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
+		position = flight.State.At(now).Position
+	}
+	biome := biomeAt(position, g.content.world, g.content.biomes)
+	zone := "DEEP SPACE"
+	if math.Hypot(position.X-station.X, position.Y-station.Y) <= g.content.world.SafeZoneRadius {
+		zone = "SAFE ZONE"
+	}
+	drawText(screen, fmt.Sprintf("%s  |  %s  |  BOUNDARY %.0f GU", biome.Name, zone, g.content.world.SafeZoneRadius), 112, 214, 1.5, palette.amber)
+}
+
+func biomeAt(position movement.Point, world session.WorldDefinition, biomes []session.BiomeDefinition) session.BiomeDefinition {
+	dx, dy := position.X-world.StationX, position.Y-world.StationY
+	distance := math.Hypot(dx, dy)
+	direction := math.Mod(math.Atan2(dy, dx)*180/math.Pi+360, 360)
+	for _, biome := range biomes {
+		if distance < biome.MinDistance || distance >= biome.MaxDistance {
+			continue
+		}
+		delta := math.Abs(math.Mod(direction-biome.DirectionDegrees+540, 360) - 180)
+		if biome.ArcDegrees == 360 || delta < biome.ArcDegrees/2 || (delta == biome.ArcDegrees/2 && direction <= biome.DirectionDegrees) {
+			return biome
+		}
+	}
+	return session.BiomeDefinition{Name: "UNCHARTED"}
 }
 
 func (g *game) drawShowcaseHUD(screen *ebiten.Image, palette struct {

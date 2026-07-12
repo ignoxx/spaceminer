@@ -143,7 +143,7 @@ func asteroidMessage(asteroid *mining.Asteroid) *spaceminerpb.AsteroidState {
 	if !asteroid.RespawnAt.IsZero() {
 		respawnAt = asteroid.RespawnAt.UnixMilli()
 	}
-	message := &spaceminerpb.AsteroidState{AsteroidId: asteroid.ID, FamilyId: asteroid.FamilyID, Position: &spaceminerpb.QuantizedPoint{X: x, Y: y}, MaxHp: asteroid.MaxHP, RemainingHp: asteroid.HP, Depleted: asteroid.HP == 0, RespawnAtMillis: respawnAt, ServerTimeMillis: now.UnixMilli()}
+	message := &spaceminerpb.AsteroidState{AsteroidId: asteroid.ID, FamilyId: asteroid.FamilyID, BiomeId: asteroid.BiomeID, FieldId: asteroid.FieldID, Position: &spaceminerpb.QuantizedPoint{X: x, Y: y}, MaxHp: asteroid.MaxHP, RemainingHp: asteroid.HP, Depleted: asteroid.HP == 0, RespawnAtMillis: respawnAt, ServerTimeMillis: now.UnixMilli()}
 	if asteroid.Orbit != nil {
 		cx, cy := movement.Quantize(asteroid.Orbit.Center)
 		message.Orbit = &spaceminerpb.OrbitParameters{
@@ -213,7 +213,7 @@ func MarshalInitialState(state session.InitialState) ([][]byte, error) {
 	messages := []*spaceminerpb.ServerEnvelope{
 		{Payload: &spaceminerpb.ServerEnvelope_Authenticated{Authenticated: &spaceminerpb.Authenticated{AccountId: state.Identity.AccountID, SessionId: state.Identity.SessionID, DisplayName: state.Identity.DisplayName}}},
 		publicContent,
-		{Payload: &spaceminerpb.ServerEnvelope_World{World: &spaceminerpb.WorldSnapshot{UniverseId: state.World.UniverseID, PlayerShipId: state.World.PlayerShipID, X: state.World.X, Y: state.World.Y}}},
+		{Payload: &spaceminerpb.ServerEnvelope_World{World: worldSnapshotMessage(state.World)}},
 		{Payload: &spaceminerpb.ServerEnvelope_InputEnabled{InputEnabled: &spaceminerpb.InputEnabled{}}},
 	}
 	encoded := make([][]byte, len(messages))
@@ -224,6 +224,15 @@ func MarshalInitialState(state session.InitialState) ([][]byte, error) {
 		}
 	}
 	return encoded, nil
+}
+
+func worldDefinitionMessage(value session.WorldDefinition) *spaceminerpb.WorldDefinition {
+	x, y := movement.Quantize(movement.Point{X: value.StationX, Y: value.StationY})
+	return &spaceminerpb.WorldDefinition{Id: value.ID, StationId: value.StationID, StationName: value.StationName, StationVisual: value.StationVisual, Station: &spaceminerpb.QuantizedPoint{X: x, Y: y}, SafeZoneRadius: value.SafeZoneRadius}
+}
+
+func worldSnapshotMessage(value session.WorldSnapshot) *spaceminerpb.WorldSnapshot {
+	return &spaceminerpb.WorldSnapshot{UniverseId: value.UniverseID, PlayerShipId: value.PlayerShipID, X: value.X, Y: value.Y, World: worldDefinitionMessage(value.World), CurrentBiomeId: value.CurrentBiomeID, InSafeZone: value.InSafeZone}
 }
 
 func MarshalPublicContent(value session.PublicContent) ([]byte, error) {
@@ -241,7 +250,11 @@ func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnve
 	}
 	biomes := make([]*spaceminerpb.BiomeDefinition, len(value.Biomes))
 	for i, v := range value.Biomes {
-		biomes[i] = &spaceminerpb.BiomeDefinition{Id: v.ID, Name: v.Name, Background: v.Background, Radiation: v.Radiation}
+		weights := make([]*spaceminerpb.AsteroidFamilyWeight, len(v.AsteroidFamilies))
+		for j, weight := range v.AsteroidFamilies {
+			weights[j] = &spaceminerpb.AsteroidFamilyWeight{FamilyId: weight.FamilyID, Weight: weight.Weight}
+		}
+		biomes[i] = &spaceminerpb.BiomeDefinition{Id: v.ID, Name: v.Name, Background: v.Background, Radiation: v.Radiation, ExplorationSignificance: v.ExplorationSignificance, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees, AsteroidFamilies: weights}
 	}
 	families := make([]*spaceminerpb.AsteroidFamilyDefinition, len(value.AsteroidFamilies))
 	for i, v := range value.AsteroidFamilies {
@@ -259,7 +272,7 @@ func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnve
 	for i, v := range value.Asteroids {
 		asteroids[i] = &spaceminerpb.AsteroidDefinition{Id: v.ID, FamilyId: v.FamilyID, X: v.X, Y: v.Y, MaxHp: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds, Motion: v.Motion, SemiMajorAxis: v.SemiMajorAxis, SemiMinorAxis: v.SemiMinorAxis, PeriodSeconds: v.PeriodSeconds, PhaseRadians: v.PhaseRadians}
 	}
-	return &spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PublicContent{PublicContent: &spaceminerpb.PublicContentSnapshot{Version: value.Version, Ships: ships, Biomes: biomes, AsteroidFamilies: families, Resources: resources, Achievements: achievements, Asteroids: asteroids}}}, nil
+	return &spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PublicContent{PublicContent: &spaceminerpb.PublicContentSnapshot{Version: value.Version, Ships: ships, Biomes: biomes, AsteroidFamilies: families, Resources: resources, Achievements: achievements, Asteroids: asteroids, World: worldDefinitionMessage(value.World)}}}, nil
 }
 
 func UnmarshalServer(data []byte) (*spaceminerpb.ServerEnvelope, error) {

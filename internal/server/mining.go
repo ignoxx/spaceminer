@@ -10,6 +10,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/worldcells"
+	"github.com/mlange-42/ark/ecs"
 )
 
 func worldTemplates(public gamecontent.Public) []worldcells.Template {
@@ -30,6 +31,19 @@ func worldTemplates(public gamecontent.Public) []worldcells.Template {
 	return templates
 }
 
+func worldRules(public gamecontent.Public) (worldcells.World, []worldcells.Biome) {
+	world := worldcells.World{ID: public.World.ID, StationID: public.World.StationID, StationName: public.World.StationName, StationVisual: public.World.StationVisual, Station: movement.Point{X: public.World.StationX, Y: public.World.StationY}, SafeZoneRadius: public.World.SafeZoneRadius}
+	biomes := make([]worldcells.Biome, 0, len(public.Biomes))
+	for _, value := range public.Biomes {
+		biome := worldcells.Biome{ID: value.ID, Name: value.Name, Background: value.Background, ExplorationSignificance: value.ExplorationSignificance, Radiation: value.Radiation, MinDistance: value.MinDistance, MaxDistance: value.MaxDistance, DirectionDegrees: value.DirectionDegrees, ArcDegrees: value.ArcDegrees}
+		for _, weight := range value.FamilyWeights {
+			biome.FamilyWeights = append(biome.FamilyWeights, worldcells.FamilyWeight{FamilyID: weight.FamilyID, Weight: weight.Weight})
+		}
+		biomes = append(biomes, biome)
+	}
+	return world, biomes
+}
+
 func (w *worldActor) ensureMiner(shipID string) {
 	if w.miners[shipID] != nil {
 		w.applyMinerBalance(shipID, w.miners[shipID])
@@ -41,7 +55,7 @@ func (w *worldActor) ensureMiner(shipID string) {
 	player.Energy = player.BatteryCapacity
 }
 
-func (w *worldActor) applyMiningBalance() {
+func (w *worldActor) applyMiningBalance(ctx *actor.Context, now time.Time) {
 	for shipID, player := range w.miners {
 		w.applyMinerBalance(shipID, player)
 	}
@@ -50,12 +64,22 @@ func (w *worldActor) applyMiningBalance() {
 		definitions[definition.ID] = definition
 	}
 	w.cells.SetTemplates(worldTemplates(w.content.Active().Public()))
+	world, biomes := worldRules(w.content.Active().Public())
+	w.cells.SetWorldRules(world, biomes)
+	for _, entity := range w.asteroidEntities {
+		w.world.RemoveEntity(entity)
+	}
+	w.asteroidEntities = make(map[string]ecs.Entity)
+	change := w.cells.RematerializeActive(now)
+	w.removeDeletedAsteroids(ctx, change.Unloaded)
+	for _, asteroid := range change.Loaded {
+		w.asteroidEntities[asteroid.ID] = w.asteroidMap.NewEntity(&asteroidComponent{Asteroid: asteroid})
+	}
 	for _, asteroid := range w.asteroids {
 		definition, exists := definitions[asteroid.TemplateID]
 		if !exists {
 			continue
 		}
-		asteroid.FamilyID = definition.FamilyID
 		if definition.Motion == "orbital" {
 			asteroid.Orbit = &mining.Orbit{Center: movement.Point{X: asteroid.CellOrigin.X + definition.X, Y: asteroid.CellOrigin.Y + definition.Y}, SemiMajorAxis: definition.SemiMajorAxis, SemiMinorAxis: definition.SemiMinorAxis, Period: time.Duration(definition.PeriodSeconds * float64(time.Second)), PhaseRadians: definition.PhaseRadians}
 		} else {
@@ -68,6 +92,34 @@ func (w *worldActor) applyMiningBalance() {
 		}
 		asteroid.Resistance = definition.Resistance
 		asteroid.RespawnDelay = time.Duration(definition.RespawnSeconds * float64(time.Second))
+	}
+}
+
+func (w *worldActor) removeDeletedAsteroids(ctx *actor.Context, asteroids []*mining.Asteroid) {
+	for _, asteroid := range asteroids {
+		for shipID, player := range w.miners {
+			if player.TargetID != asteroid.ID {
+				continue
+			}
+			wasActive := player.MiningActive
+			player.SelectTarget("")
+			for _, connected := range w.sessions {
+				if connected.shipID == shipID {
+					ctx.Send(connected.actor, playerMiningUpdate(player))
+					break
+				}
+			}
+			if wasActive {
+				w.publishMining(ctx, MiningStateUpdate{ShipID: shipID, AsteroidID: asteroid.ID})
+			}
+		}
+		for sessionID, connected := range w.sessions {
+			if connected.asteroids[asteroid.ID] {
+				delete(connected.asteroids, asteroid.ID)
+				ctx.Send(connected.actor, EntityLeft{EntityID: asteroid.ID})
+				w.sessions[sessionID] = connected
+			}
+		}
 	}
 }
 
