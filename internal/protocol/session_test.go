@@ -2,17 +2,65 @@ package protocol
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/progression"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
+func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
+	purchase, err := MarshalPurchaseShip("scout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := MarshalSelectShip("scout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := MarshalGetProfile("private-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaderboard, err := MarshalGetLeaderboard("lifetime_score", "private-key", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		payload []byte
+		check   func(ClientMessage) bool
+	}{
+		{purchase, func(m ClientMessage) bool { return m.PurchaseShip != nil && *m.PurchaseShip == "scout" }},
+		{selection, func(m ClientMessage) bool { return m.SelectShip != nil && *m.SelectShip == "scout" }},
+		{profile, func(m ClientMessage) bool { return m.ProfileAccountID != nil && *m.ProfileAccountID == "private-key" }},
+		{leaderboard, func(m ClientMessage) bool { return m.Leaderboard != nil && m.Leaderboard.Radius == 2 }},
+	} {
+		m, err := UnmarshalClient(tc.payload)
+		if err != nil || !tc.check(m) {
+			t.Fatalf("command decode=%+v err=%v", m, err)
+		}
+	}
+	payload, err := MarshalProfile(progression.Profile{DisplayName: "Pilot", LifetimeScore: 9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(payload), "private-key") {
+		t.Fatal("profile leaked account key")
+	}
+	payload, err = MarshalLeaderboard("lifetime_score", []progression.Rank{{Rank: 1, AccountID: "private-key", DisplayName: "Pilot", Value: 9}}, "private-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(payload), "private-key") {
+		t.Fatal("leaderboard leaked account key")
+	}
+}
 func TestProtocolRoundTrip(t *testing.T) {
 	helloBytes, err := MarshalClientHello(CurrentCompatibilityVersion)
 	if err != nil {

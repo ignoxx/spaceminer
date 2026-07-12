@@ -25,6 +25,13 @@ func (r *MemoryRepository) LoadAccount(_ context.Context, accountID string) (Acc
 	}
 	return account.Clone(), nil
 }
+func (r *MemoryRepository) ListAccounts(_ context.Context) ([]Account, error) {
+	out := make([]Account, 0, len(r.accounts))
+	for _, a := range r.accounts {
+		out = append(out, a.Clone())
+	}
+	return out, nil
+}
 
 func newAccount(id string) Account {
 	return Account{AccountID: id, PersonalMap: exploration.NewMap(), SelectedShipID: "starter", Ships: map[string]Ship{"starter": {Usable: true, Discoveries: make(map[string]struct{})}}, Discoveries: make(map[string]struct{}), Achievements: make(map[string]struct{}), Titles: make(map[string]struct{})}

@@ -20,17 +20,21 @@ type GameSession struct {
 }
 
 type EntityEvent struct {
-	Movement      *spaceminerpb.MovementUpdate
-	LeftEntityID  string
-	PublicContent *session.PublicContent
-	Asteroid      *spaceminerpb.AsteroidState
-	PlayerMining  *spaceminerpb.PlayerMiningState
-	Mining        *spaceminerpb.MiningUpdate
-	Cargo         *spaceminerpb.CargoUpdate
-	Loot          *spaceminerpb.LootUpdate
-	Progression   *spaceminerpb.AccountProgression
-	PersonalMap   *spaceminerpb.PersonalMap
-	SaleResult    *spaceminerpb.SaleResult
+	Movement            *spaceminerpb.MovementUpdate
+	LeftEntityID        string
+	PublicContent       *session.PublicContent
+	Asteroid            *spaceminerpb.AsteroidState
+	PlayerMining        *spaceminerpb.PlayerMiningState
+	Mining              *spaceminerpb.MiningUpdate
+	Cargo               *spaceminerpb.CargoUpdate
+	Loot                *spaceminerpb.LootUpdate
+	Progression         *spaceminerpb.AccountProgression
+	PersonalMap         *spaceminerpb.PersonalMap
+	SaleResult          *spaceminerpb.SaleResult
+	PurchaseResult      *spaceminerpb.PurchaseResult
+	ShipSelectionResult *spaceminerpb.ShipSelectionResult
+	Profile             *spaceminerpb.PublicProfile
+	Leaderboard         *spaceminerpb.Leaderboard
 }
 
 func EnterUniverse(ctx context.Context, address, localIdentity string) (session.InitialState, error) {
@@ -164,6 +168,34 @@ func (s *GameSession) SellCargo(ctx context.Context) error {
 	}
 	return s.connection.Write(ctx, websocket.MessageBinary, payload)
 }
+func (s *GameSession) PurchaseShip(ctx context.Context, id string) error {
+	p, e := protocol.MarshalPurchaseShip(id)
+	if e != nil {
+		return e
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, p)
+}
+func (s *GameSession) SelectShip(ctx context.Context, id string) error {
+	p, e := protocol.MarshalSelectShip(id)
+	if e != nil {
+		return e
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, p)
+}
+func (s *GameSession) GetProfile(ctx context.Context, accountID string) error {
+	p, e := protocol.MarshalGetProfile(accountID)
+	if e != nil {
+		return e
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, p)
+}
+func (s *GameSession) GetLeaderboard(ctx context.Context, category, nearby string, radius uint32) error {
+	p, e := protocol.MarshalGetLeaderboard(category, nearby, radius)
+	if e != nil {
+		return e
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, p)
+}
 
 func (s *GameSession) SaveDestination(ctx context.Context, value exploration.SavedCoordinate) error {
 	return s.saveCoordinate(ctx, 1, value)
@@ -234,6 +266,18 @@ func (s *GameSession) readEvents() {
 		if personalMap := envelope.GetPersonalMap(); personalMap != nil {
 			s.Events <- EntityEvent{PersonalMap: personalMap}
 		}
+		if v := envelope.GetPurchaseResult(); v != nil {
+			s.Events <- EntityEvent{PurchaseResult: v}
+		}
+		if v := envelope.GetShipSelectionResult(); v != nil {
+			s.Events <- EntityEvent{ShipSelectionResult: v}
+		}
+		if v := envelope.GetProfile(); v != nil {
+			s.Events <- EntityEvent{Profile: v}
+		}
+		if v := envelope.GetLeaderboard(); v != nil {
+			s.Events <- EntityEvent{Leaderboard: v}
+		}
 	}
 }
 
@@ -260,7 +304,7 @@ func mapPersonalMap(value *spaceminerpb.PersonalMap) exploration.Map {
 func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicContent {
 	result := session.PublicContent{Version: value.Version, World: mapWorldDefinition(value.World)}
 	for _, v := range value.Ships {
-		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond})
+		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementId})
 	}
 	for _, v := range value.Biomes {
 		biome := session.BiomeDefinition{ID: v.Id, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}
@@ -279,7 +323,7 @@ func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicC
 		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.Id, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})
 	}
 	for _, v := range value.Achievements {
-		result.Achievements = append(result.Achievements, session.AchievementDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Icon: v.Icon})
+		result.Achievements = append(result.Achievements, session.AchievementDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Icon: v.Icon, Condition: v.Condition, Threshold: v.Threshold, Title: v.Title})
 	}
 	return result
 }

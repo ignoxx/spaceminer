@@ -13,6 +13,7 @@ var ErrInsufficientCredits = errors.New("insufficient credits")
 
 type Account struct {
 	AccountID      string
+	DisplayName    string
 	Credits        uint64
 	LifetimeScore  uint64
 	PersonalMap    exploration.Map
@@ -77,6 +78,7 @@ type PurchaseResult struct {
 // Repository keeps game logic independent from the concrete durable store.
 type Repository interface {
 	LoadAccount(context.Context, string) (Account, error)
+	ListAccounts(context.Context) ([]Account, error)
 	ApplySale(context.Context, Sale) (SaleResult, error)
 	ApplyPurchase(context.Context, Purchase) (PurchaseResult, error)
 	SaveExploration(context.Context, ExplorationUpdate) error

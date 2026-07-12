@@ -450,12 +450,15 @@ type inspectExpedition struct {
 	reply     chan expeditionSnapshot
 }
 type purchaseShip struct {
-	accountID, shipID string
-	reply             chan PurchaseResult
+	sessionID, shipID string
+	queuedAt          time.Time
 }
 type selectHangarShip struct {
-	accountID, shipID string
-	reply             chan error
+	sessionID, shipID string
+}
+type socialQuery struct {
+	sessionID, profileAccountID string
+	leaderboard                 *protocol.LeaderboardQuery
 }
 type expeditionSnapshot struct {
 	Docked                           bool
@@ -496,6 +499,16 @@ type PurchaseResult struct {
 	Accepted                    bool
 	Reason, OperationID, ShipID string
 	Cost, Credits               uint64
+}
+type ShipSelectionResult struct {
+	Accepted       bool
+	Reason, ShipID string
+}
+type ProfileResult struct{ Profile progression.Profile }
+type LeaderboardResult struct {
+	Category           string
+	Ranks              []progression.Rank
+	RequesterAccountID string
 }
 
 const worldTickInterval = 100 * time.Millisecond
@@ -557,25 +570,36 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.finishUniverseEntry(ctx, loaded.request, loaded.account)
 	case purchaseShip:
 		r := ctx.Message().(purchaseShip)
-		r.reply <- w.purchaseShip(ctx, r.accountID, r.shipID)
+		w.beginPurchase(ctx, r)
+	case purchaseReserved:
+		w.finishPurchase(ctx, ctx.Message().(purchaseReserved))
 	case selectHangarShip:
 		r := ctx.Message().(selectHangarShip)
-		if !w.accountDocked(r.accountID) {
-			r.reply <- fmt.Errorf("ship is not docked at the station")
+		connected, live := w.sessions[r.sessionID]
+		if !live {
 			break
 		}
-		a, ok := w.progression[r.accountID]
+		a, ok := w.progression[connected.accountID]
 		if !ok {
-			r.reply <- fmt.Errorf("account is not loaded")
+			ctx.Send(connected.actor, ShipSelectionResult{Reason: "account is not loaded", ShipID: r.shipID})
+			break
+		}
+		if !w.accountDocked(connected.accountID) {
+			ctx.Send(connected.actor, ShipSelectionResult{Reason: "ship is not docked at the station", ShipID: r.shipID})
 			break
 		}
 		if err := progression.SelectShip(&a, r.shipID); err != nil {
-			r.reply <- err
+			ctx.Send(connected.actor, ShipSelectionResult{Reason: err.Error(), ShipID: r.shipID})
 			break
 		}
-		w.progression[r.accountID] = a
+		w.progression[connected.accountID] = a
 		ctx.Send(w.persistence, persistAccountFacts{account: a.Clone()})
-		r.reply <- nil
+		ctx.Send(connected.actor, ShipSelectionResult{Accepted: true, ShipID: r.shipID})
+	case socialQuery:
+		q := ctx.Message().(socialQuery)
+		ctx.Send(w.persistence, loadSocialProgression{replyTo: ctx.PID(), request: q})
+	case socialProgressionLoaded:
+		w.publishSocial(ctx, ctx.Message().(socialProgressionLoaded))
 	case moveTo:
 		request := ctx.Message().(moveTo)
 		w.metrics.worldMessageHandled(request.queuedAt)
@@ -747,33 +771,69 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 	}
 }
 
-func (w *worldActor) purchaseShip(ctx *actor.Context, accountID, shipID string) PurchaseResult {
+func (w *worldActor) beginPurchase(ctx *actor.Context, request purchaseShip) {
+	connected, ok := w.sessions[request.sessionID]
+	if !ok {
+		return
+	}
+	accountID, shipID := connected.accountID, request.shipID
+	reject := func(reason string) { ctx.Send(connected.actor, PurchaseResult{Reason: reason, ShipID: shipID}) }
 	if !w.accountDocked(accountID) {
-		return PurchaseResult{Reason: "ship is not docked at the station"}
+		reject("ship is not docked at the station")
+		return
 	}
 	a, ok := w.progression[accountID]
 	if !ok {
-		return PurchaseResult{Reason: "account is not loaded"}
+		reject("account is not loaded")
+		return
 	}
 	definition, ok := w.content.Active().Ship(shipID)
 	if !ok {
-		return PurchaseResult{Reason: "unknown ship"}
+		reject("unknown ship")
+		return
 	}
 	if !progression.Unlocked(a, definition) {
-		return PurchaseResult{Reason: "ship is locked"}
+		reject("ship is locked")
+		return
 	}
 	if owned, ok := a.Ships[shipID]; ok && owned.Usable {
-		return PurchaseResult{Reason: "ship is already owned"}
+		reject("ship is already owned")
+		return
 	}
 	if a.Credits < definition.CreditCost {
-		return PurchaseResult{Reason: "insufficient credits"}
+		reject("insufficient credits")
+		return
 	}
 	b := [16]byte{}
 	if _, err := cryptorand.Read(b[:]); err != nil {
-		return PurchaseResult{Reason: "could not create purchase operation"}
+		reject("could not create purchase operation")
+		return
 	}
 	operationID := fmt.Sprintf("%x", b)
-	a.Credits -= definition.CreditCost
+	p := persistence.Purchase{OperationID: operationID, AccountID: accountID, ShipID: shipID, Cost: definition.CreditCost}
+	ctx.Send(w.persistence, reservePurchase{purchase: p, replyTo: ctx.PID(), request: request})
+}
+
+func (w *worldActor) finishPurchase(ctx *actor.Context, reserved purchaseReserved) {
+	connected, ok := w.sessions[reserved.request.sessionID]
+	if !ok {
+		if reserved.accepted {
+			ctx.Send(w.persistence, cancelPurchaseReservation{})
+		}
+		return
+	}
+	if !reserved.accepted {
+		ctx.Send(connected.actor, PurchaseResult{Reason: "purchase persistence is busy; retry", ShipID: reserved.purchase.ShipID})
+		return
+	}
+	a := w.progression[reserved.purchase.AccountID]
+	if a.Credits < reserved.purchase.Cost {
+		ctx.Send(connected.actor, PurchaseResult{Reason: "insufficient credits", ShipID: reserved.purchase.ShipID})
+		ctx.Send(w.persistence, cancelPurchaseReservation{})
+		return
+	}
+	operationID, shipID, definitionCost := reserved.purchase.OperationID, reserved.purchase.ShipID, reserved.purchase.Cost
+	a.Credits -= definitionCost
 	s := a.Ships[shipID]
 	s.Usable = true
 	if s.Discoveries == nil {
@@ -781,10 +841,11 @@ func (w *worldActor) purchaseShip(ctx *actor.Context, accountID, shipID string) 
 	}
 	a.Ships[shipID] = s
 	progression.Evaluate(&a, w.content.Active().Public().Achievements)
-	w.progression[accountID] = a
-	ctx.Send(w.persistence, persistPurchase{purchase: persistence.Purchase{OperationID: operationID, AccountID: accountID, ShipID: shipID, Cost: definition.CreditCost}})
+	w.progression[reserved.purchase.AccountID] = a
+	ctx.Send(w.persistence, persistPurchase{purchase: reserved.purchase})
 	ctx.Send(w.persistence, persistAccountFacts{account: a.Clone()})
-	return PurchaseResult{Accepted: true, OperationID: operationID, ShipID: shipID, Cost: definition.CreditCost, Credits: a.Credits}
+	ctx.Send(connected.actor, PurchaseResult{Accepted: true, OperationID: operationID, ShipID: shipID, Cost: definitionCost, Credits: a.Credits})
+	ctx.Send(connected.actor, ProgressionUpdate{Credits: a.Credits, LifetimeScore: a.LifetimeScore})
 }
 
 func (w *worldActor) accountDocked(accountID string) bool {
@@ -800,8 +861,54 @@ func (w *worldActor) accountDocked(accountID string) bool {
 	return ok && state.Speed == 0 && state.Position == w.cells.World().Station && w.expeditions[connected.shipID] == nil
 }
 
+func (w *worldActor) publishSocial(ctx *actor.Context, loaded socialProgressionLoaded) {
+	connected, ok := w.sessions[loaded.request.sessionID]
+	if !ok || loaded.err != nil {
+		return
+	}
+	byID := map[string]persistence.Account{}
+	for _, a := range loaded.accounts {
+		byID[a.AccountID] = a
+	}
+	for id, a := range w.progression {
+		byID[id] = a
+	}
+	if loaded.request.profileAccountID != "" {
+		if a, ok := byID[loaded.request.profileAccountID]; ok {
+			ctx.Send(connected.actor, ProfileResult{Profile: progression.PublicProfile(a, a.DisplayName, "")})
+		}
+		return
+	}
+	q := loaded.request.leaderboard
+	if q == nil {
+		return
+	}
+	category := progression.Category(q.Category)
+	switch category {
+	case progression.LifetimeScore, progression.ShipsCollected, progression.DiscoveriesCollected, progression.FurthestExpedition:
+	default:
+		return
+	}
+	entries := make([]progression.LeaderboardEntry, 0, len(byID))
+	for id, a := range byID {
+		entries = append(entries, progression.LeaderboardEntry{AccountID: id, Profile: progression.PublicProfile(a, a.DisplayName, "")})
+	}
+	ranks := progression.Leaderboard(category, entries)
+	nearby := q.NearbyAccountID
+	if nearby == "" {
+		nearby = connected.accountID
+	}
+	radius := min(int(q.Radius), 10)
+	if radius == 0 {
+		radius = 2
+	}
+	ranks = progression.Nearby(ranks, nearby, radius)
+	ctx.Send(connected.actor, LeaderboardResult{Category: q.Category, Ranks: ranks, RequesterAccountID: connected.accountID})
+}
+
 func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniverseEntry, account persistence.Account) {
 	identity := request.identity
+	account.DisplayName = identity.DisplayName
 	w.ensureUsableSelectedShip(&account)
 	w.progression[identity.AccountID] = account
 	ctx.Send(w.persistence, persistAccountFacts{account: account.Clone()})

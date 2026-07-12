@@ -124,7 +124,7 @@ func planMigrations(entries []fs.DirEntry) ([]plannedMigration, error) {
 
 func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (Account, error) {
 	account := newAccount(accountID)
-	err := r.db.QueryRowContext(ctx, "SELECT credits, lifetime_score, selected_ship_id, selected_title, expeditions, expedition_duration_ms, expedition_distance, furthest_point, cargo_units, expedition_credits, deaths FROM accounts WHERE account_id = ?", accountID).Scan(&account.Credits, &account.LifetimeScore, &account.SelectedShipID, &account.SelectedTitle, &account.Statistics.Expeditions, &account.Statistics.DurationMillis, &account.Statistics.Distance, &account.Statistics.FurthestPoint, &account.Statistics.CargoUnits, &account.Statistics.CreditsEarned, &account.Statistics.Deaths)
+	err := r.db.QueryRowContext(ctx, "SELECT display_name, credits, lifetime_score, selected_ship_id, selected_title, expeditions, expedition_duration_ms, expedition_distance, furthest_point, cargo_units, expedition_credits, deaths FROM accounts WHERE account_id = ?", accountID).Scan(&account.DisplayName, &account.Credits, &account.LifetimeScore, &account.SelectedShipID, &account.SelectedTitle, &account.Statistics.Expeditions, &account.Statistics.DurationMillis, &account.Statistics.Distance, &account.Statistics.FurthestPoint, &account.Statistics.CargoUnits, &account.Statistics.CreditsEarned, &account.Statistics.Deaths)
 	if err == sql.ErrNoRows {
 		return account, nil
 	}
@@ -253,6 +253,33 @@ func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (A
 	}
 	return account, rows.Err()
 }
+func (r *SQLiteRepository) ListAccounts(ctx context.Context) ([]Account, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT account_id FROM accounts ORDER BY account_id`)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	out := make([]Account, 0, len(ids))
+	for _, id := range ids {
+		a, err := r.LoadAccount(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
 
 func (r *SQLiteRepository) SaveAccountFacts(ctx context.Context, account Account) error {
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -260,7 +287,7 @@ func (r *SQLiteRepository) SaveAccountFacts(ctx context.Context, account Account
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(account_id,selected_ship_id,selected_title,expeditions,expedition_duration_ms,expedition_distance,furthest_point,cargo_units,expedition_credits,deaths) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET selected_ship_id=excluded.selected_ship_id,selected_title=excluded.selected_title,expeditions=excluded.expeditions,expedition_duration_ms=excluded.expedition_duration_ms,expedition_distance=excluded.expedition_distance,furthest_point=excluded.furthest_point,cargo_units=excluded.cargo_units,expedition_credits=excluded.expedition_credits,deaths=excluded.deaths`, account.AccountID, account.SelectedShipID, account.SelectedTitle, account.Statistics.Expeditions, account.Statistics.DurationMillis, account.Statistics.Distance, account.Statistics.FurthestPoint, account.Statistics.CargoUnits, account.Statistics.CreditsEarned, account.Statistics.Deaths)
+	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(account_id,display_name,selected_ship_id,selected_title,expeditions,expedition_duration_ms,expedition_distance,furthest_point,cargo_units,expedition_credits,deaths) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET display_name=excluded.display_name,selected_ship_id=excluded.selected_ship_id,selected_title=excluded.selected_title,expeditions=excluded.expeditions,expedition_duration_ms=excluded.expedition_duration_ms,expedition_distance=excluded.expedition_distance,furthest_point=excluded.furthest_point,cargo_units=excluded.cargo_units,expedition_credits=excluded.expedition_credits,deaths=excluded.deaths`, account.AccountID, account.DisplayName, account.SelectedShipID, account.SelectedTitle, account.Statistics.Expeditions, account.Statistics.DurationMillis, account.Statistics.Distance, account.Statistics.FurthestPoint, account.Statistics.CargoUnits, account.Statistics.CreditsEarned, account.Statistics.Deaths)
 	if err != nil {
 		return err
 	}
