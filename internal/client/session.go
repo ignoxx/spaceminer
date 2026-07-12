@@ -4,6 +4,7 @@ package client
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -55,16 +56,22 @@ func (a DevAuthenticator) Handshake(_ context.Context) ([]byte, error) {
 }
 
 type TicketSource interface {
-	WebAPIAuthTicket(context.Context) ([]byte, error)
+	WebAPIAuthTicket(context.Context, string) ([]byte, error)
 }
 
-type SteamAuthenticator struct{ Tickets TicketSource }
+type SteamAuthenticator struct {
+	Identity string
+	Tickets  TicketSource
+}
 
 func (a SteamAuthenticator) Handshake(ctx context.Context) ([]byte, error) {
 	if a.Tickets == nil {
 		return nil, fmt.Errorf("Steam ticket source is required")
 	}
-	ticket, err := a.Tickets.WebAPIAuthTicket(ctx)
+	if strings.TrimSpace(a.Identity) == "" {
+		return nil, fmt.Errorf("Steam Web API identity is required")
+	}
+	ticket, err := a.Tickets.WebAPIAuthTicket(ctx, a.Identity)
 	if err != nil {
 		return nil, fmt.Errorf("obtain Steam Web API auth ticket: %w", err)
 	}

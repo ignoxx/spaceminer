@@ -8,14 +8,19 @@ import (
 )
 
 type stubTicketSource struct {
-	ticket []byte
-	err    error
+	ticket   []byte
+	err      error
+	identity string
 }
 
-func (s stubTicketSource) WebAPIAuthTicket(context.Context) ([]byte, error) { return s.ticket, s.err }
+func (s *stubTicketSource) WebAPIAuthTicket(_ context.Context, identity string) ([]byte, error) {
+	s.identity = identity
+	return s.ticket, s.err
+}
 
 func TestSteamAuthenticatorObtainsTicketFromClientIntegrationBoundary(t *testing.T) {
-	payload, err := (SteamAuthenticator{Tickets: stubTicketSource{ticket: []byte{1, 2, 3}}}).Handshake(context.Background())
+	source := &stubTicketSource{ticket: []byte{1, 2, 3}}
+	payload, err := (SteamAuthenticator{Identity: "spaceminer-production", Tickets: source}).Handshake(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,5 +30,8 @@ func TestSteamAuthenticatorObtainsTicketFromClientIntegrationBoundary(t *testing
 	}
 	if string(message.SteamTicket) != string([]byte{1, 2, 3}) {
 		t.Fatalf("ticket = %v", message.SteamTicket)
+	}
+	if source.identity != "spaceminer-production" {
+		t.Fatalf("ticket identity = %q", source.identity)
 	}
 }

@@ -303,15 +303,15 @@ func (a *Application) Close(ctx context.Context) error {
 	}
 	a.closing = true
 	if a.shutdown == nil {
-		// Poison's context closes only when Hollywood has actually stopped the
-		// actor. Keep caller cancellation separate so the outcome is unambiguous.
-		worldShutdown := a.engine.Poison(a.world).Done()
+		// Drain connection actors before WorldActor. Their Stopped handlers send
+		// final leave messages, so poisoning both trees concurrently can leave
+		// those ownership messages racing a graceful world teardown.
 		sessionShutdown := a.engine.Poison(a.sessions).Done()
-		engine, persistenceActor, chatActor := a.engine, a.persistence, a.chat
+		engine, worldActor, persistenceActor, chatActor := a.engine, a.world, a.persistence, a.chat
 		combined := make(chan struct{})
 		go func() {
 			<-sessionShutdown
-			<-worldShutdown
+			<-engine.Poison(worldActor).Done()
 			<-engine.Poison(chatActor).Done()
 			<-engine.Poison(persistenceActor).Done()
 			close(combined)

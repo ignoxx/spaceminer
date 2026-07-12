@@ -2,19 +2,23 @@
 
 Production authentication follows Valve's current backend-ticket flow:
 
-- the client implementation of `client.TicketSource` calls
-  `ISteamUser::GetAuthTicketForWebApi`, waits for
+- configure one non-secret Web API identity string on both builds; the client
+  implementation of `client.TicketSource` passes it to
+  `ISteamUser::GetAuthTicketForWebApi`, then waits for
   `GetTicketForWebApiResponse_t`, and returns the callback's ticket bytes;
-- the server starts with `-auth steam -steam-app-id <APP_ID>` and reads the
+- the server starts with `-auth steam -steam-app-id <APP_ID>` and
+  `-steam-web-api-identity <IDENTITY>` using the same identity, and reads the
   publisher credential only from `STEAM_WEB_API_PUBLISHER_KEY`;
 - the server validates the hex-encoded ticket through
-  `ISteamUserAuth/AuthenticateUserTicket` and uses the returned 64-bit SteamID;
+  `ISteamUserAuth/AuthenticateUserTicket`, including the matching `identity`
+  parameter, and uses the returned 64-bit SteamID;
 - persona names are fetched by the server through
   `ISteamUser/GetPlayerSummaries/v2`. A cached value or neutral name is used
   when that presentation-only lookup is unavailable.
 
 Official references: [User Authentication and
 Ownership](https://partner.steamgames.com/doc/features/auth?language=english),
+[ISteamUserAuth Web API](https://partner.steamgames.com/doc/webapi/isteamuserauth?language=english),
 [ISteamUser Web API](https://partner.steamgames.com/doc/webapi/isteamuser?l=english),
 and [Web API key authentication](https://partner.steamgames.com/doc/webapi_overview/auth?language=english).
 
