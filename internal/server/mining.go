@@ -1,0 +1,242 @@
+package server
+
+import (
+	"maps"
+	"math"
+	"time"
+
+	"github.com/anthdm/hollywood/actor"
+	gamecontent "github.com/ignoxx/spaceminer/internal/content"
+	"github.com/ignoxx/spaceminer/internal/mining"
+	"github.com/ignoxx/spaceminer/internal/movement"
+)
+
+func (w *worldActor) loadAsteroids(public gamecontent.Public) {
+	for _, definition := range public.Asteroids {
+		w.asteroids[definition.ID] = &mining.Asteroid{
+			ID: definition.ID, FamilyID: definition.FamilyID,
+			Position: movement.Point{X: definition.X, Y: definition.Y},
+			MaxHP:    definition.MaxHP, HP: definition.MaxHP, Resistance: definition.Resistance,
+			RespawnDelay: time.Duration(definition.RespawnSeconds * float64(time.Second)),
+		}
+	}
+}
+
+func (w *worldActor) ensureMiner(shipID string) {
+	if w.miners[shipID] != nil {
+		w.applyMinerBalance(shipID, w.miners[shipID])
+		return
+	}
+	player := &mining.Player{Cargo: make(map[string]uint32)}
+	w.miners[shipID] = player
+	w.applyMinerBalance(shipID, player)
+	player.Energy = player.BatteryCapacity
+}
+
+func (w *worldActor) applyMiningBalance() {
+	for shipID, player := range w.miners {
+		w.applyMinerBalance(shipID, player)
+	}
+	definitions := make(map[string]gamecontent.Asteroid)
+	for _, definition := range w.content.Active().Public().Asteroids {
+		definitions[definition.ID] = definition
+	}
+	for id, asteroid := range w.asteroids {
+		definition, exists := definitions[id]
+		if !exists {
+			continue
+		}
+		asteroid.FamilyID = definition.FamilyID
+		asteroid.Position = movement.Point{X: definition.X, Y: definition.Y}
+		asteroid.MaxHP = definition.MaxHP
+		if asteroid.HP > asteroid.MaxHP {
+			asteroid.HP = asteroid.MaxHP
+		}
+		asteroid.Resistance = definition.Resistance
+		asteroid.RespawnDelay = time.Duration(definition.RespawnSeconds * float64(time.Second))
+	}
+}
+
+func (w *worldActor) applyMinerBalance(shipID string, player *mining.Player) {
+	definition, exists := w.content.Active().Ship(w.shipDefinitions[shipID])
+	if !exists {
+		return
+	}
+	player.CargoCapacity = definition.CargoCapacity
+	player.BatteryCapacity = definition.BatteryCapacity
+	player.EnergyRegeneration = definition.EnergyRegeneration
+	player.MiningSpeed = definition.MiningSpeed
+	player.MiningEnergyPerSecond = definition.MiningEnergyPerSecond
+	player.MiningRange = definition.MiningRange
+	player.DrillStrength = definition.DrillStrength
+	if player.Energy > player.BatteryCapacity {
+		player.Energy = player.BatteryCapacity
+	}
+}
+
+func (w *worldActor) selectTarget(ctx *actor.Context, sessionID, asteroidID string) {
+	connected, exists := w.sessions[sessionID]
+	if !exists {
+		return
+	}
+	if asteroidID != "" {
+		if _, exists := w.asteroids[asteroidID]; !exists {
+			return
+		}
+	}
+	player := w.miners[connected.shipID]
+	oldTarget, wasActive := player.TargetID, player.MiningActive
+	if !player.SelectTarget(asteroidID) {
+		return
+	}
+	ctx.Send(connected.actor, playerMiningUpdate(player))
+	if wasActive {
+		w.publishMining(ctx, MiningStateUpdate{ShipID: connected.shipID, AsteroidID: oldTarget})
+	}
+}
+
+func (w *worldActor) setMiningIntent(ctx *actor.Context, sessionID string, requested bool) {
+	connected, exists := w.sessions[sessionID]
+	if !exists {
+		return
+	}
+	player := w.miners[connected.shipID]
+	wasActive := player.MiningActive
+	var changed bool
+	if requested {
+		changed = player.StartMining()
+		if changed {
+			if asteroid := w.asteroids[player.TargetID]; asteroid != nil {
+				player.Position = w.ships[connected.shipID].At(time.Now()).Position
+				loot := w.lootFor(asteroid.FamilyID)
+				mining.Step(player, asteroid, loot, 0, time.Now(), w.random)
+			}
+		}
+	} else {
+		changed = player.StopMining()
+	}
+	if !changed {
+		return
+	}
+	ctx.Send(connected.actor, playerMiningUpdate(player))
+	if wasActive != player.MiningActive {
+		w.publishMining(ctx, MiningStateUpdate{ShipID: connected.shipID, AsteroidID: player.TargetID, Active: player.MiningActive})
+	}
+}
+
+func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
+	targeted := make(map[string]bool)
+	for _, connected := range w.sessions {
+		player := w.miners[connected.shipID]
+		asteroid := w.asteroids[player.TargetID]
+		if asteroid == nil {
+			continue
+		}
+		targeted[asteroid.ID] = true
+		wasActive, oldEnergy := player.MiningActive, player.Energy
+		result := mining.Step(player, asteroid, w.lootFor(asteroid.FamilyID), worldTickInterval, now, w.random)
+		if result.Changed {
+			w.publishAsteroid(ctx, asteroid)
+		}
+		if wasActive != player.MiningActive {
+			w.publishMining(ctx, MiningStateUpdate{ShipID: connected.shipID, AsteroidID: player.TargetID, Active: player.MiningActive})
+		}
+		if result.Changed || oldEnergy != player.Energy {
+			ctx.Send(connected.actor, playerMiningUpdate(player))
+		}
+		if len(result.Extracted) > 0 {
+			ctx.Send(connected.actor, cargoUpdate(player))
+			ctx.Send(connected.actor, LootUpdate{Extracted: maps.Clone(result.Extracted)})
+		}
+	}
+	for id, asteroid := range w.asteroids {
+		if targeted[id] {
+			continue
+		}
+		if asteroid.Respawn(now) {
+			w.publishAsteroid(ctx, asteroid)
+		}
+	}
+}
+
+func (w *worldActor) lootFor(familyID string) []mining.LootEntry {
+	table, exists := w.content.Active().LootTableForFamily(familyID)
+	if !exists {
+		return nil
+	}
+	entries := make([]mining.LootEntry, len(table.Entries))
+	for i, entry := range table.Entries {
+		entries[i] = mining.LootEntry{ResourceID: entry.ResourceID, Weight: entry.Weight}
+	}
+	return entries
+}
+
+func (w *worldActor) initialAsteroidInterest(connected *worldSession, now time.Time) ([]mining.Asteroid, []MiningStateUpdate) {
+	observer := w.ships[connected.shipID].At(now).Position
+	var asteroids []mining.Asteroid
+	var active []MiningStateUpdate
+	for id, asteroid := range w.asteroids {
+		if pointDistance(observer, asteroid.Position) > w.config.FarRadius {
+			continue
+		}
+		connected.asteroids[id] = true
+		asteroids = append(asteroids, *asteroid)
+		for shipID, player := range w.miners {
+			if player.MiningActive && player.TargetID == id {
+				active = append(active, MiningStateUpdate{ShipID: shipID, AsteroidID: id, Active: true})
+			}
+		}
+	}
+	return asteroids, active
+}
+
+func (w *worldActor) recalculateAsteroidInterest(ctx *actor.Context, connected *worldSession, now time.Time) {
+	observer := w.ships[connected.shipID].At(now).Position
+	for id, asteroid := range w.asteroids {
+		interested := connected.asteroids[id]
+		limit := w.config.FarRadius
+		if interested {
+			limit *= 1 + w.config.LeaveHysteresis
+		}
+		relevant := pointDistance(observer, asteroid.Position) <= limit
+		switch {
+		case relevant && !interested:
+			connected.asteroids[id] = true
+			ctx.Send(connected.actor, AsteroidUpdate{Asteroid: *asteroid})
+			for shipID, player := range w.miners {
+				if player.MiningActive && player.TargetID == id {
+					ctx.Send(connected.actor, MiningStateUpdate{ShipID: shipID, AsteroidID: id, Active: true})
+				}
+			}
+		case !relevant && interested:
+			delete(connected.asteroids, id)
+			ctx.Send(connected.actor, EntityLeft{EntityID: id})
+		}
+	}
+}
+
+func (w *worldActor) publishAsteroid(ctx *actor.Context, asteroid *mining.Asteroid) {
+	for _, connected := range w.sessions {
+		if connected.asteroids[asteroid.ID] {
+			ctx.Send(connected.actor, AsteroidUpdate{Asteroid: *asteroid})
+		}
+	}
+}
+
+func (w *worldActor) publishMining(ctx *actor.Context, update MiningStateUpdate) {
+	for _, connected := range w.sessions {
+		if connected.asteroids[update.AsteroidID] {
+			ctx.Send(connected.actor, update)
+		}
+	}
+}
+
+func playerMiningUpdate(player *mining.Player) PlayerMiningUpdate {
+	return PlayerMiningUpdate{TargetID: player.TargetID, MiningIntent: player.MiningIntent, MiningActive: player.MiningActive, Energy: player.Energy}
+}
+
+func cargoUpdate(player *mining.Player) CargoUpdate {
+	return CargoUpdate{Used: player.CargoUsed, Capacity: player.CargoCapacity, Items: maps.Clone(player.Cargo)}
+}
+
+func pointDistance(a, b movement.Point) float64 { return math.Hypot(a.X-b.X, a.Y-b.Y) }

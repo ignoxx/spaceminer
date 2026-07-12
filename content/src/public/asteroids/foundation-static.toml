@@ -1,0 +1,7 @@
+id = "foundation-static"
+family_id = "foundation"
+x = 100
+y = 0
+max_hp = 20
+resistance = 10
+respawn_seconds = 5

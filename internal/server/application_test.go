@@ -152,6 +152,133 @@ func TestMoveToRejectsDestinationOutsideWireRange(t *testing.T) {
 	}
 }
 
+func TestStaticAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
+	app := startedTestApplication(t)
+	miner := connectWorldProbe(t, app, "mining-private", "mining-private")
+	observer := connectWorldProbe(t, app, "mining-observer", "mining-observer")
+	if len(miner.entered.asteroids) != 1 {
+		t.Fatalf("initial asteroids = %d, want 1", len(miner.entered.asteroids))
+	}
+	asteroidID := miner.entered.asteroids[0].ID
+	sessionID := miner.entered.state.Identity.SessionID
+	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
+	app.engine.Send(app.world, startMining{sessionID: sessionID})
+
+	wantPlayerMining(t, miner.mining, func(update PlayerMiningUpdate) bool {
+		return update.TargetID == asteroidID && update.MiningIntent && update.MiningActive
+	}, "start mining")
+	wantSharedMining(t, observer.sharedMining, true)
+	select {
+	case cargo := <-miner.cargo:
+		if cargo.Used == 0 || cargo.Items["ferrite"] == 0 {
+			t.Fatalf("private cargo = %+v", cargo)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("miner did not receive private cargo")
+	}
+	select {
+	case loot := <-miner.loot:
+		if loot.Extracted["ferrite"] == 0 {
+			t.Fatalf("private loot = %+v", loot)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("miner did not receive private loot")
+	}
+	select {
+	case leak := <-observer.loot:
+		t.Fatalf("observer received private loot: %+v", leak)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 500}, at: time.Now().Add(-time.Minute)})
+	wantPlayerMining(t, miner.mining, func(update PlayerMiningUpdate) bool {
+		return update.MiningIntent && !update.MiningActive
+	}, "range pause")
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{}, at: time.Now().Add(-time.Minute)})
+	wantPlayerMining(t, miner.mining, func(update PlayerMiningUpdate) bool {
+		return update.MiningIntent && update.MiningActive
+	}, "range resume")
+
+	app.engine.Send(app.world, stopMining{sessionID: sessionID})
+	wantPlayerMining(t, miner.mining, func(update PlayerMiningUpdate) bool {
+		return !update.MiningIntent && !update.MiningActive
+	}, "stop mining")
+	app.engine.Send(app.world, stopMining{sessionID: sessionID})
+}
+
+func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
+	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
+	asteroidPath := filepath.Join(source, "public/asteroids/foundation-static.toml")
+	data, err := os.ReadFile(asteroidPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := strings.Replace(string(data), "max_hp = 20", "max_hp = 1", 1)
+	value = strings.Replace(value, "respawn_seconds = 5", "respawn_seconds = 0.2", 1)
+	if err := os.WriteFile(asteroidPath, []byte(value), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := gamecontent.Load(source, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := DefaultConfig()
+	app, err := NewWithSnapshot(config, snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	probe := connectWorldProbe(t, app, "respawn", "respawn")
+	asteroidID := probe.entered.asteroids[0].ID
+	sessionID := probe.entered.state.Identity.SessionID
+	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
+	app.engine.Send(app.world, startMining{sessionID: sessionID})
+	wantAsteroid(t, probe.asteroidUpdates, func(update AsteroidUpdate) bool { return update.Asteroid.HP == 0 }, "depletion")
+	wantAsteroid(t, probe.asteroidUpdates, func(update AsteroidUpdate) bool { return update.Asteroid.HP == update.Asteroid.MaxHP }, "respawn")
+}
+
+func wantPlayerMining(t *testing.T, updates <-chan PlayerMiningUpdate, matches func(PlayerMiningUpdate) bool, label string) {
+	t.Helper()
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case update := <-updates:
+			if matches(update) {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s", label)
+		}
+	}
+}
+
+func wantSharedMining(t *testing.T, updates <-chan MiningStateUpdate, active bool) {
+	t.Helper()
+	select {
+	case update := <-updates:
+		if update.Active != active {
+			t.Fatalf("shared mining = %+v", update)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for shared mining")
+	}
+}
+
+func wantAsteroid(t *testing.T, updates <-chan AsteroidUpdate, matches func(AsteroidUpdate) bool, label string) {
+	t.Helper()
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case update := <-updates:
+			if matches(update) {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s", label)
+		}
+	}
+}
+
 func TestExactDistanceAndLeaveHysteresis(t *testing.T) {
 	config := DefaultConfig().Interest
 	config.FarRadius = 100
@@ -292,18 +419,47 @@ func startedTestApplicationWithConfig(t *testing.T, config Config) *Application 
 	return app
 }
 
+func startTestApplication(t *testing.T, app *Application) {
+	t.Helper()
+	if err := app.Start(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-app.Ready():
+	case <-time.After(time.Second):
+		t.Fatal("world did not start")
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := app.Close(ctx); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+}
+
 type probeConnection struct {
-	entered  universeEntered
-	updates  <-chan MovementUpdate
-	leaves   <-chan EntityLeft
-	replaced <-chan struct{}
+	entered         universeEntered
+	updates         <-chan MovementUpdate
+	leaves          <-chan EntityLeft
+	replaced        <-chan struct{}
+	mining          <-chan PlayerMiningUpdate
+	sharedMining    <-chan MiningStateUpdate
+	cargo           <-chan CargoUpdate
+	loot            <-chan LootUpdate
+	asteroidUpdates <-chan AsteroidUpdate
 }
 
 type worldProbe struct {
-	entered  chan<- universeEntered
-	updates  chan<- MovementUpdate
-	leaves   chan<- EntityLeft
-	replaced chan<- struct{}
+	entered         chan<- universeEntered
+	updates         chan<- MovementUpdate
+	leaves          chan<- EntityLeft
+	replaced        chan<- struct{}
+	mining          chan<- PlayerMiningUpdate
+	sharedMining    chan<- MiningStateUpdate
+	cargo           chan<- CargoUpdate
+	loot            chan<- LootUpdate
+	asteroidUpdates chan<- AsteroidUpdate
 }
 
 func (p *worldProbe) Receive(ctx *actor.Context) {
@@ -316,6 +472,16 @@ func (p *worldProbe) Receive(ctx *actor.Context) {
 		p.leaves <- message
 	case sessionReplaced:
 		p.replaced <- struct{}{}
+	case PlayerMiningUpdate:
+		p.mining <- message
+	case MiningStateUpdate:
+		p.sharedMining <- message
+	case CargoUpdate:
+		p.cargo <- message
+	case LootUpdate:
+		p.loot <- message
+	case AsteroidUpdate:
+		p.asteroidUpdates <- message
 	}
 }
 
@@ -325,14 +491,19 @@ func connectWorldProbe(t *testing.T, app *Application, id, identity string) prob
 	updates := make(chan MovementUpdate, 8)
 	leaves := make(chan EntityLeft, 8)
 	replaced := make(chan struct{}, 1)
+	mining := make(chan PlayerMiningUpdate, 32)
+	sharedMining := make(chan MiningStateUpdate, 32)
+	cargo := make(chan CargoUpdate, 32)
+	loot := make(chan LootUpdate, 32)
+	asteroidUpdates := make(chan AsteroidUpdate, 32)
 	pid := app.engine.Spawn(func() actor.Receiver {
-		return &worldProbe{entered: entered, updates: updates, leaves: leaves, replaced: replaced}
+		return &worldProbe{entered: entered, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates}
 	}, "probe", actor.WithID(id))
 	t.Cleanup(func() { app.engine.Stop(pid) })
 	app.engine.Send(app.world, enterUniverse{localIdentity: identity, session: pid})
 	select {
 	case state := <-entered:
-		return probeConnection{entered: state, updates: updates, leaves: leaves, replaced: replaced}
+		return probeConnection{entered: state, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates}
 	case <-time.After(time.Second):
 		t.Fatal("probe did not enter universe")
 		return probeConnection{}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"math/rand/v2"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 	gamecontent "github.com/ignoxx/spaceminer/internal/content"
 	"github.com/ignoxx/spaceminer/internal/interest"
+	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
 	"github.com/ignoxx/spaceminer/internal/session"
@@ -283,6 +285,9 @@ type worldActor struct {
 	metrics         *serverMetrics
 	lastTickAt      time.Time
 	content         *gamecontent.Activator
+	miners          map[string]*mining.Player
+	asteroids       map[string]*mining.Asteroid
+	random          *rand.Rand
 }
 
 type worldSession struct {
@@ -291,6 +296,7 @@ type worldSession struct {
 	actor         *actor.PID
 	interest      map[string]relevanceTier
 	lastPublished map[string]uint64
+	asteroids     map[string]bool
 }
 
 type relevanceTier uint8
@@ -306,8 +312,12 @@ type enterUniverse struct {
 	queuedAt      time.Time
 }
 type universeEntered struct {
-	state    session.InitialState
-	movement []MovementUpdate
+	state        session.InitialState
+	movement     []MovementUpdate
+	asteroids    []mining.Asteroid
+	mining       PlayerMiningUpdate
+	cargo        CargoUpdate
+	activeMining []MiningStateUpdate
 }
 type universeEntryRejected struct{ reason string }
 type sessionReplaced struct{}
@@ -317,6 +327,18 @@ type moveTo struct {
 	at          time.Time
 	queuedAt    time.Time
 }
+type selectTarget struct {
+	sessionID, asteroidID string
+	queuedAt              time.Time
+}
+type startMining struct {
+	sessionID string
+	queuedAt  time.Time
+}
+type stopMining struct {
+	sessionID string
+	queuedAt  time.Time
+}
 type leaveUniverse struct {
 	sessionID string
 	queuedAt  time.Time
@@ -325,6 +347,22 @@ type simulationTick struct{}
 type proposeContent struct{ snapshot *gamecontent.Snapshot }
 type publicContentUpdated struct{ content session.PublicContent }
 type EntityLeft struct{ EntityID string }
+type AsteroidUpdate struct{ Asteroid mining.Asteroid }
+type PlayerMiningUpdate struct {
+	TargetID     string
+	MiningIntent bool
+	MiningActive bool
+	Energy       float64
+}
+type MiningStateUpdate struct {
+	ShipID, AsteroidID string
+	Active             bool
+}
+type CargoUpdate struct {
+	Used, Capacity uint32
+	Items          map[string]uint32
+}
+type LootUpdate struct{ Extracted map[string]uint32 }
 
 const worldTickInterval = 100 * time.Millisecond
 
@@ -335,6 +373,7 @@ func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, metric
 			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
 			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
 			content: content,
+			miners:  make(map[string]*mining.Player), asteroids: make(map[string]*mining.Asteroid), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)),
 		}
 	}
 }
@@ -346,6 +385,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.world = ecs.NewWorld()
 		w.lastTickAt = time.Now()
 		w.ticker = ctx.SendRepeat(ctx.PID(), simulationTick{}, worldTickInterval)
+		w.loadAsteroids(w.content.Active().Public())
 		close(w.ready)
 	case actor.Stopped:
 		w.ticker.Stop()
@@ -375,15 +415,17 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				delete(w.sessions, previousID)
 			}
 		}
-		connected := worldSession{accountID: identity.AccountID, shipID: shipID, actor: request.session, interest: make(map[string]relevanceTier), lastPublished: make(map[string]uint64)}
+		w.ensureMiner(shipID)
+		connected := worldSession{accountID: identity.AccountID, shipID: shipID, actor: request.session, interest: make(map[string]relevanceTier), lastPublished: make(map[string]uint64), asteroids: make(map[string]bool)}
 		w.accounts[identity.AccountID] = identity.SessionID
 		movementState := w.initialInterest(&connected, now)
+		asteroids, activeMining := w.initialAsteroidInterest(&connected, now)
 		w.sessions[identity.SessionID] = connected
 		ctx.Send(request.session, universeEntered{state: session.InitialState{
 			Identity: identity,
 			Content:  sessionContent(w.content.Active().Public()),
 			World:    session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: shipID},
-		}, movement: movementState})
+		}, movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[shipID]), cargo: cargoUpdate(w.miners[shipID]), activeMining: activeMining})
 	case moveTo:
 		request := ctx.Message().(moveTo)
 		w.metrics.worldMessageHandled(request.queuedAt)
@@ -401,12 +443,28 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		}
 		w.ships[connected.shipID] = state
 		w.versions[connected.shipID]++
+	case selectTarget:
+		request := ctx.Message().(selectTarget)
+		w.metrics.worldMessageHandled(request.queuedAt)
+		w.selectTarget(ctx, request.sessionID, request.asteroidID)
+	case startMining:
+		request := ctx.Message().(startMining)
+		w.metrics.worldMessageHandled(request.queuedAt)
+		w.setMiningIntent(ctx, request.sessionID, true)
+	case stopMining:
+		request := ctx.Message().(stopMining)
+		w.metrics.worldMessageHandled(request.queuedAt)
+		w.setMiningIntent(ctx, request.sessionID, false)
 	case leaveUniverse:
 		request := ctx.Message().(leaveUniverse)
 		w.metrics.worldMessageHandled(request.queuedAt)
 		connected, exists := w.sessions[request.sessionID]
 		if !exists {
 			return
+		}
+		if player := w.miners[connected.shipID]; player != nil && player.MiningActive {
+			player.MiningActive = false
+			w.publishMining(ctx, MiningStateUpdate{ShipID: connected.shipID, AsteroidID: player.TargetID})
 		}
 		delete(w.sessions, request.sessionID)
 		if w.accounts[connected.accountID] == request.sessionID {
@@ -431,6 +489,14 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				}
 			}
 			w.applyActiveShipBalance(now)
+			w.applyMiningBalance()
+			for _, connected := range w.sessions {
+				ctx.Send(connected.actor, playerMiningUpdate(w.miners[connected.shipID]))
+				ctx.Send(connected.actor, cargoUpdate(w.miners[connected.shipID]))
+			}
+			for _, asteroid := range w.asteroids {
+				w.publishAsteroid(ctx, asteroid)
+			}
 		}
 		for shipID, state := range w.ships {
 			wasMoving := state.Speed > 0
@@ -442,10 +508,15 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				w.versions[shipID]++
 			}
 			w.grid.Upsert(shipID, state.Position)
+			if miner := w.miners[shipID]; miner != nil {
+				miner.Position = state.Position
+			}
 		}
+		w.stepMining(ctx, now)
 		w.expireDisconnected(ctx, now)
 		for sessionID, connected := range w.sessions {
 			w.recalculateInterest(ctx, &connected, now)
+			w.recalculateAsteroidInterest(ctx, &connected, now)
 			w.publishDueMovement(ctx, &connected, now)
 			w.sessions[sessionID] = connected
 		}
@@ -484,13 +555,16 @@ func (w *worldActor) applyActiveShipBalance(now time.Time) {
 func sessionContent(value gamecontent.Public) session.PublicContent {
 	result := session.PublicContent{Version: value.Version}
 	for _, v := range value.Ships {
-		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance})
+		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond})
 	}
 	for _, v := range value.Biomes {
 		result.Biomes = append(result.Biomes, session.BiomeDefinition{ID: v.ID, Name: v.Name, Background: v.Background, Radiation: v.Radiation})
 	}
 	for _, v := range value.AsteroidFamilies {
 		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.ID, Name: v.Name, Visual: v.Visual})
+	}
+	for _, v := range value.Asteroids {
+		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.ID, FamilyID: v.FamilyID, X: v.X, Y: v.Y, MaxHP: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
 	}
 	for _, v := range value.Resources {
 		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.ID, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})
@@ -593,6 +667,7 @@ func (w *worldActor) expireDisconnected(ctx *actor.Context, now time.Time) {
 		delete(w.disconnected, shipID)
 		delete(w.ships, shipID)
 		delete(w.shipDefinitions, shipID)
+		delete(w.miners, shipID)
 		delete(w.versions, shipID)
 		w.grid.Remove(shipID)
 		for sessionID, connected := range w.sessions {

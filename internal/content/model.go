@@ -8,19 +8,20 @@ import (
 )
 
 type Ship struct {
-	ID                  string  `toml:"id"`
-	Name                string  `toml:"name"`
-	Description         string  `toml:"description"`
-	Role                string  `toml:"role"`
-	Visual              string  `toml:"visual"`
-	Speed               float64 `toml:"speed"`
-	CargoCapacity       uint32  `toml:"cargo_capacity"`
-	BatteryCapacity     float64 `toml:"battery_capacity"`
-	EnergyRegeneration  float64 `toml:"energy_regeneration"`
-	MiningSpeed         float64 `toml:"mining_speed"`
-	MiningRange         float64 `toml:"mining_range"`
-	DrillStrength       float64 `toml:"drill_strength"`
-	RadiationResistance float64 `toml:"radiation_resistance"`
+	ID                    string  `toml:"id"`
+	Name                  string  `toml:"name"`
+	Description           string  `toml:"description"`
+	Role                  string  `toml:"role"`
+	Visual                string  `toml:"visual"`
+	Speed                 float64 `toml:"speed"`
+	CargoCapacity         uint32  `toml:"cargo_capacity"`
+	BatteryCapacity       float64 `toml:"battery_capacity"`
+	EnergyRegeneration    float64 `toml:"energy_regeneration"`
+	MiningSpeed           float64 `toml:"mining_speed"`
+	MiningEnergyPerSecond float64 `toml:"mining_energy_per_second"`
+	MiningRange           float64 `toml:"mining_range"`
+	DrillStrength         float64 `toml:"drill_strength"`
+	RadiationResistance   float64 `toml:"radiation_resistance"`
 }
 
 type Biome struct {
@@ -34,6 +35,16 @@ type AsteroidFamily struct {
 	ID     string `toml:"id"`
 	Name   string `toml:"name"`
 	Visual string `toml:"visual"`
+}
+
+type Asteroid struct {
+	ID             string  `toml:"id"`
+	FamilyID       string  `toml:"family_id"`
+	X              float64 `toml:"x"`
+	Y              float64 `toml:"y"`
+	MaxHP          uint32  `toml:"max_hp"`
+	Resistance     float64 `toml:"resistance"`
+	RespawnSeconds float64 `toml:"respawn_seconds"`
 }
 
 type Resource struct {
@@ -67,6 +78,7 @@ type Public struct {
 	Ships                []Ship
 	Biomes               []Biome
 	AsteroidFamilies     []AsteroidFamily
+	Asteroids            []Asteroid
 	Resources            []Resource
 	Achievements         []Achievement
 }
@@ -103,6 +115,16 @@ func (s *Snapshot) Ship(id string) (Ship, bool) {
 	return Ship{}, false
 }
 
+func (s *Snapshot) LootTableForFamily(familyID string) (LootTable, bool) {
+	for _, table := range s.lootTables {
+		if table.AsteroidFamilyID == familyID {
+			table.Entries = slices.Clone(table.Entries)
+			return table, true
+		}
+	}
+	return LootTable{}, false
+}
+
 func (s *Snapshot) LootTable(id string) (LootTable, bool) {
 	table, ok := s.lootTables[id]
 	table.Entries = slices.Clone(table.Entries)
@@ -113,6 +135,7 @@ func clonePublic(value Public) Public {
 	value.Ships = slices.Clone(value.Ships)
 	value.Biomes = slices.Clone(value.Biomes)
 	value.AsteroidFamilies = slices.Clone(value.AsteroidFamilies)
+	value.Asteroids = slices.Clone(value.Asteroids)
 	value.Resources = slices.Clone(value.Resources)
 	value.Achievements = slices.Clone(value.Achievements)
 	return value

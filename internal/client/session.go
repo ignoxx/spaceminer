@@ -22,6 +22,11 @@ type EntityEvent struct {
 	Movement      *spaceminerpb.MovementUpdate
 	LeftEntityID  string
 	PublicContent *session.PublicContent
+	Asteroid      *spaceminerpb.AsteroidState
+	PlayerMining  *spaceminerpb.PlayerMiningState
+	Mining        *spaceminerpb.MiningUpdate
+	Cargo         *spaceminerpb.CargoUpdate
+	Loot          *spaceminerpb.LootUpdate
 }
 
 func EnterUniverse(ctx context.Context, address, localIdentity string) (session.InitialState, error) {
@@ -54,6 +59,7 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 	}
 	var state session.InitialState
 	var pendingUpdates []*spaceminerpb.MovementUpdate
+	var pendingEvents []EntityEvent
 	for {
 		messageType, data, err := connection.Read(ctx)
 		if err != nil {
@@ -77,17 +83,30 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 			state.World = session.WorldSnapshot{UniverseID: payload.World.UniverseId, PlayerShipID: payload.World.PlayerShipId, X: payload.World.X, Y: payload.World.Y}
 		case *spaceminerpb.ServerEnvelope_InterestSnapshot:
 			pendingUpdates = append(pendingUpdates, payload.InterestSnapshot.Entities...)
+			for _, asteroid := range payload.InterestSnapshot.Asteroids {
+				pendingEvents = append(pendingEvents, EntityEvent{Asteroid: asteroid})
+			}
+			for _, update := range payload.InterestSnapshot.Mining {
+				pendingEvents = append(pendingEvents, EntityEvent{Mining: update})
+			}
+		case *spaceminerpb.ServerEnvelope_PlayerMining:
+			pendingEvents = append(pendingEvents, EntityEvent{PlayerMining: payload.PlayerMining})
+		case *spaceminerpb.ServerEnvelope_Cargo:
+			pendingEvents = append(pendingEvents, EntityEvent{Cargo: payload.Cargo})
 		case *spaceminerpb.ServerEnvelope_InputEnabled:
 			if state.Identity.AccountID == "" || state.Content.Version == "" || state.World.UniverseID == "" {
 				return fail(fmt.Errorf("server enabled input before complete initial state"))
 			}
 			capacity := 32
-			if len(pendingUpdates) > capacity {
-				capacity = len(pendingUpdates)
+			if len(pendingUpdates)+len(pendingEvents) > capacity {
+				capacity = len(pendingUpdates) + len(pendingEvents)
 			}
 			connected := &GameSession{Initial: state, connection: connection, Events: make(chan EntityEvent, capacity)}
 			for _, update := range pendingUpdates {
 				connected.Events <- EntityEvent{Movement: update}
+			}
+			for _, event := range pendingEvents {
+				connected.Events <- event
 			}
 			go connected.readEvents()
 			return connected, nil
@@ -97,6 +116,30 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 
 func (s *GameSession) SendMoveTo(ctx context.Context, destination movement.Point) error {
 	payload, err := protocol.MarshalMoveTo(destination)
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
+func (s *GameSession) SelectTarget(ctx context.Context, asteroidID string) error {
+	payload, err := protocol.MarshalSelectTarget(asteroidID)
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
+func (s *GameSession) StartMining(ctx context.Context) error {
+	payload, err := protocol.MarshalStartMining()
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
+func (s *GameSession) StopMining(ctx context.Context) error {
+	payload, err := protocol.MarshalStopMining()
 	if err != nil {
 		return err
 	}
@@ -134,19 +177,37 @@ func (s *GameSession) readEvents() {
 			value := mapPublicContent(public)
 			s.Events <- EntityEvent{PublicContent: &value}
 		}
+		if asteroid := envelope.GetAsteroid(); asteroid != nil {
+			s.Events <- EntityEvent{Asteroid: asteroid}
+		}
+		if playerMining := envelope.GetPlayerMining(); playerMining != nil {
+			s.Events <- EntityEvent{PlayerMining: playerMining}
+		}
+		if miningUpdate := envelope.GetMining(); miningUpdate != nil {
+			s.Events <- EntityEvent{Mining: miningUpdate}
+		}
+		if cargo := envelope.GetCargo(); cargo != nil {
+			s.Events <- EntityEvent{Cargo: cargo}
+		}
+		if loot := envelope.GetLoot(); loot != nil {
+			s.Events <- EntityEvent{Loot: loot}
+		}
 	}
 }
 
 func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicContent {
 	result := session.PublicContent{Version: value.Version}
 	for _, v := range value.Ships {
-		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance})
+		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond})
 	}
 	for _, v := range value.Biomes {
 		result.Biomes = append(result.Biomes, session.BiomeDefinition{ID: v.Id, Name: v.Name, Background: v.Background, Radiation: v.Radiation})
 	}
 	for _, v := range value.AsteroidFamilies {
 		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.Id, Name: v.Name, Visual: v.Visual})
+	}
+	for _, v := range value.Asteroids {
+		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.Id, FamilyID: v.FamilyId, X: v.X, Y: v.Y, MaxHP: v.MaxHp, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
 	}
 	for _, v := range value.Resources {
 		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.Id, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})

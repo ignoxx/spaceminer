@@ -1,0 +1,186 @@
+// Package mining contains the server-authoritative static asteroid mining state machine.
+package mining
+
+import (
+	"math"
+	"math/rand/v2"
+	"time"
+
+	"github.com/ignoxx/spaceminer/internal/movement"
+)
+
+type LootEntry struct {
+	ResourceID string
+	Weight     float64
+}
+
+type Asteroid struct {
+	ID, FamilyID string
+	Position     movement.Point
+	MaxHP, HP    uint32
+	Resistance   float64
+	RespawnDelay time.Duration
+	RespawnAt    time.Time
+}
+
+type Player struct {
+	Position                                    movement.Point
+	TargetID                                    string
+	MiningIntent, MiningActive                  bool
+	Cargo                                       map[string]uint32
+	CargoUsed, CargoCapacity                    uint32
+	Energy, BatteryCapacity, EnergyRegeneration float64
+	MiningSpeed, MiningEnergyPerSecond          float64
+	MiningRange, DrillStrength                  float64
+	progress                                    float64
+}
+
+type Result struct {
+	Extracted map[string]uint32
+	Depleted  bool
+	Respawned bool
+	Changed   bool
+}
+
+func (a *Asteroid) Respawn(now time.Time) bool {
+	if a.HP != 0 || a.RespawnAt.IsZero() || now.Before(a.RespawnAt) {
+		return false
+	}
+	a.HP = a.MaxHP
+	a.RespawnAt = time.Time{}
+	return true
+}
+
+func (p *Player) SelectTarget(targetID string) bool {
+	if p.TargetID == targetID {
+		return false
+	}
+	p.TargetID = targetID
+	p.MiningIntent = false
+	p.MiningActive = false
+	p.progress = 0
+	return true
+}
+
+func (p *Player) StartMining() bool {
+	if p.TargetID == "" || p.MiningIntent {
+		return false
+	}
+	p.MiningIntent = true
+	return true
+}
+
+func (p *Player) StopMining() bool {
+	if !p.MiningIntent && !p.MiningActive {
+		return false
+	}
+	p.MiningIntent = false
+	p.MiningActive = false
+	p.progress = 0
+	return true
+}
+
+// Step applies one atomic authoritative mining step. Asteroid HP is removed
+// only for cargo units granted by the same call.
+func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration, now time.Time, random *rand.Rand) Result {
+	result := Result{Extracted: make(map[string]uint32)}
+	if asteroid.Respawn(now) {
+		result.Respawned, result.Changed = true, true
+		p.MiningActive = valid(p, asteroid) && len(loot) > 0
+		return result
+	}
+
+	wasActive := p.MiningActive
+	p.MiningActive = valid(p, asteroid) && len(loot) > 0
+	if wasActive != p.MiningActive {
+		result.Changed = true
+	}
+	seconds := elapsed.Seconds()
+	if seconds <= 0 {
+		return result
+	}
+	if !p.MiningActive {
+		regenerate(p, seconds)
+		return result
+	}
+
+	efficiency := 1.0
+	if asteroid.Resistance > p.DrillStrength {
+		efficiency = p.DrillStrength / asteroid.Resistance
+	}
+	rate := p.MiningSpeed * efficiency
+	activeSeconds := seconds
+	if p.MiningEnergyPerSecond > 0 {
+		activeSeconds = math.Min(activeSeconds, p.Energy/p.MiningEnergyPerSecond)
+	}
+	potential := p.progress + rate*activeSeconds
+	units := uint32(math.Floor(potential + 1e-9))
+	capacity := p.CargoCapacity - p.CargoUsed
+	if units > capacity {
+		units = capacity
+	}
+	if units > asteroid.HP {
+		units = asteroid.HP
+	}
+	extractionSeconds := activeSeconds
+	if units == capacity || units == asteroid.HP {
+		extractionSeconds = math.Min(activeSeconds, math.Max(0, (float64(units)-p.progress)/rate))
+	}
+	p.progress = potential - float64(units)
+	if units == capacity || units == asteroid.HP {
+		p.progress = 0
+	}
+	p.Energy = math.Max(0, p.Energy-p.MiningEnergyPerSecond*extractionSeconds)
+	if p.Cargo == nil {
+		p.Cargo = make(map[string]uint32)
+	}
+	for range units {
+		resourceID := roll(loot, random)
+		p.Cargo[resourceID]++
+		result.Extracted[resourceID]++
+	}
+	p.CargoUsed += units
+	asteroid.HP -= units
+	if units > 0 {
+		result.Changed = true
+	}
+	if asteroid.HP == 0 {
+		asteroid.RespawnAt = now.Add(asteroid.RespawnDelay)
+		result.Depleted = true
+	}
+	regenerate(p, seconds-extractionSeconds)
+	p.MiningActive = valid(p, asteroid)
+	return result
+}
+
+func valid(p *Player, asteroid *Asteroid) bool {
+	if !p.MiningIntent || p.TargetID != asteroid.ID || asteroid.HP == 0 || p.CargoUsed >= p.CargoCapacity || p.Energy <= 0 {
+		return false
+	}
+	if p.MiningSpeed <= 0 || p.MiningRange <= 0 || p.DrillStrength <= 0 || p.MiningEnergyPerSecond <= 0 {
+		return false
+	}
+	return math.Hypot(p.Position.X-asteroid.Position.X, p.Position.Y-asteroid.Position.Y) <= p.MiningRange
+}
+
+func regenerate(p *Player, seconds float64) {
+	if seconds <= 0 {
+		return
+	}
+	p.Energy = math.Min(p.BatteryCapacity, p.Energy+p.EnergyRegeneration*seconds)
+}
+
+func roll(entries []LootEntry, random *rand.Rand) string {
+	total := 0.0
+	for _, entry := range entries {
+		total += entry.Weight
+	}
+	value := random.Float64() * total
+	for _, entry := range entries {
+		value -= entry.Weight
+		if value < 0 {
+			return entry.ResourceID
+		}
+	}
+	return entries[len(entries)-1].ResourceID
+}

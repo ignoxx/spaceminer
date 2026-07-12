@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -81,6 +82,10 @@ func Load(sourceRoot, assetRoot string) (*Snapshot, error) {
 			var value AsteroidFamily
 			decode(&value)
 			public.AsteroidFamilies = append(public.AsteroidFamilies, value)
+		case strings.HasPrefix(slash, "public/asteroids/"):
+			var value Asteroid
+			decode(&value)
+			public.Asteroids = append(public.Asteroids, value)
 		case strings.HasPrefix(slash, "public/resources/"):
 			var value Resource
 			decode(&value)
@@ -136,6 +141,7 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 	ships := make(map[string]struct{})
 	biomes := make(map[string]struct{})
 	families := make(map[string]struct{})
+	asteroids := make(map[string]struct{})
 	resources := make(map[string]struct{})
 	achievements := make(map[string]struct{})
 	checkID := func(kind, id string, seen map[string]struct{}) {
@@ -153,7 +159,7 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		if value.Name == "" || value.Description == "" || value.Role == "" {
 			problems = append(problems, fmt.Sprintf("ship %q: name, description, and role are required", value.ID))
 		}
-		if value.Speed <= 0 || value.CargoCapacity == 0 || value.BatteryCapacity <= 0 || value.EnergyRegeneration <= 0 || value.MiningSpeed <= 0 || value.MiningRange <= 0 || value.DrillStrength <= 0 || value.RadiationResistance < 0 {
+		if value.Speed <= 0 || value.CargoCapacity == 0 || value.BatteryCapacity <= 0 || value.EnergyRegeneration <= 0 || value.MiningSpeed <= 0 || value.MiningEnergyPerSecond <= 0 || value.MiningRange <= 0 || value.DrillStrength <= 0 || value.RadiationResistance < 0 {
 			problems = append(problems, fmt.Sprintf("ship %q: gameplay statistics must be positive (radiation_resistance may be zero)", value.ID))
 		}
 		problems = append(problems, validateVisual("ship", value.ID, value.Visual)...)
@@ -172,6 +178,18 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		}
 		problems = append(problems, validateVisual("asteroid family", value.ID, value.Visual)...)
 	}
+	for _, value := range public.Asteroids {
+		checkID("asteroid", value.ID, asteroids)
+		if _, exists := families[value.FamilyID]; !exists {
+			problems = append(problems, fmt.Sprintf("asteroid %q: unknown family_id %q", value.ID, value.FamilyID))
+		}
+		if value.MaxHP == 0 || value.Resistance <= 0 || value.RespawnSeconds <= 0 {
+			problems = append(problems, fmt.Sprintf("asteroid %q: max_hp, resistance, and respawn_seconds must be positive", value.ID))
+		}
+		if math.IsNaN(value.X) || math.IsNaN(value.Y) || math.IsInf(value.X, 0) || math.IsInf(value.Y, 0) {
+			problems = append(problems, fmt.Sprintf("asteroid %q: coordinates must be finite", value.ID))
+		}
+	}
 	for _, value := range public.Resources {
 		checkID("resource", value.ID, resources)
 		if value.Name == "" || value.CreditValue == 0 {
@@ -186,15 +204,21 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		}
 		problems = append(problems, validateVisual("achievement", value.ID, value.Icon)...)
 	}
-	if len(ships) == 0 || len(biomes) == 0 || len(families) == 0 || len(resources) == 0 || len(achievements) == 0 {
-		problems = append(problems, "public content must define at least one ship, biome, asteroid family, resource, and achievement")
+	if len(ships) == 0 || len(biomes) == 0 || len(families) == 0 || len(asteroids) == 0 || len(resources) == 0 || len(achievements) == 0 {
+		problems = append(problems, "public content must define at least one ship, biome, asteroid family, asteroid, resource, and achievement")
 	}
+	lootFamilies := make(map[string]string)
 	for id, table := range lootTables {
 		if !stableID.MatchString(id) {
 			problems = append(problems, fmt.Sprintf("loot table id %q must match %s", id, stableID))
 		}
 		if _, exists := families[table.AsteroidFamilyID]; !exists {
 			problems = append(problems, fmt.Sprintf("loot table %q: unknown asteroid_family_id %q", id, table.AsteroidFamilyID))
+		}
+		if previous, exists := lootFamilies[table.AsteroidFamilyID]; exists {
+			problems = append(problems, fmt.Sprintf("loot tables %q and %q both target asteroid family %q", previous, id, table.AsteroidFamilyID))
+		} else {
+			lootFamilies[table.AsteroidFamilyID] = id
 		}
 		if len(table.Entries) == 0 {
 			problems = append(problems, fmt.Sprintf("loot table %q: at least one entry is required", id))
@@ -210,6 +234,11 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 	}
 	if len(lootTables) == 0 {
 		problems = append(problems, "server content must define at least one hidden loot table")
+	}
+	for _, asteroid := range public.Asteroids {
+		if _, exists := lootFamilies[asteroid.FamilyID]; !exists {
+			problems = append(problems, fmt.Sprintf("asteroid %q: family %q has no hidden loot table", asteroid.ID, asteroid.FamilyID))
+		}
 	}
 	return problems
 }
