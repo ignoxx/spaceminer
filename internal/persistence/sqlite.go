@@ -131,7 +131,7 @@ func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (A
 	if err != nil {
 		return Account{}, fmt.Errorf("load account %q: %w", accountID, err)
 	}
-	rows, err := r.db.QueryContext(ctx, "SELECT ship_id, usable, distance, duration_ms, expeditions, cargo_units FROM account_ships WHERE account_id = ?", accountID)
+	rows, err := r.db.QueryContext(ctx, "SELECT ship_id, usable, distance, duration_ms, expeditions, cargo_units, credits_earned FROM account_ships WHERE account_id = ?", accountID)
 	if err != nil {
 		return Account{}, err
 	}
@@ -139,11 +139,32 @@ func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (A
 	for rows.Next() {
 		var id string
 		var ship Ship
-		if err := rows.Scan(&id, &ship.Usable, &ship.Distance, &ship.DurationMillis, &ship.Expeditions, &ship.CargoUnits); err != nil {
+		ship.Discoveries = make(map[string]struct{})
+		if err := rows.Scan(&id, &ship.Usable, &ship.Distance, &ship.DurationMillis, &ship.Expeditions, &ship.CargoUnits, &ship.CreditsEarned); err != nil {
 			rows.Close()
 			return Account{}, err
 		}
 		account.Ships[id] = ship
+	}
+	if err := rows.Close(); err != nil {
+		return Account{}, err
+	}
+	rows, err = r.db.QueryContext(ctx, "SELECT ship_id, resource_id FROM account_ship_discoveries WHERE account_id = ?", accountID)
+	if err != nil {
+		return Account{}, err
+	}
+	for rows.Next() {
+		var shipID, resourceID string
+		if err := rows.Scan(&shipID, &resourceID); err != nil {
+			rows.Close()
+			return Account{}, err
+		}
+		ship := account.Ships[shipID]
+		if ship.Discoveries == nil {
+			ship.Discoveries = make(map[string]struct{})
+		}
+		ship.Discoveries[resourceID] = struct{}{}
+		account.Ships[shipID] = ship
 	}
 	if err := rows.Close(); err != nil {
 		return Account{}, err
@@ -227,9 +248,14 @@ func (r *SQLiteRepository) SaveAccountFacts(ctx context.Context, account Account
 		return err
 	}
 	for id, s := range account.Ships {
-		_, err = tx.ExecContext(ctx, `INSERT INTO account_ships(account_id,ship_id,usable,distance,duration_ms,expeditions,cargo_units) VALUES(?,?,?,?,?,?,?) ON CONFLICT(account_id,ship_id) DO UPDATE SET usable=excluded.usable,distance=excluded.distance,duration_ms=excluded.duration_ms,expeditions=excluded.expeditions,cargo_units=excluded.cargo_units`, account.AccountID, id, s.Usable, s.Distance, s.DurationMillis, s.Expeditions, s.CargoUnits)
+		_, err = tx.ExecContext(ctx, `INSERT INTO account_ships(account_id,ship_id,usable,distance,duration_ms,expeditions,cargo_units,credits_earned) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account_id,ship_id) DO UPDATE SET usable=excluded.usable,distance=excluded.distance,duration_ms=excluded.duration_ms,expeditions=excluded.expeditions,cargo_units=excluded.cargo_units,credits_earned=excluded.credits_earned`, account.AccountID, id, s.Usable, s.Distance, s.DurationMillis, s.Expeditions, s.CargoUnits, s.CreditsEarned)
 		if err != nil {
 			return err
+		}
+		for resourceID := range s.Discoveries {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO account_ship_discoveries(account_id,ship_id,resource_id) VALUES(?,?,?) ON CONFLICT DO NOTHING`, account.AccountID, id, resourceID); err != nil {
+				return err
+			}
 		}
 	}
 	for id := range account.Discoveries {

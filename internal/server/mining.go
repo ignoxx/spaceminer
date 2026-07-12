@@ -258,6 +258,23 @@ func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
 			ctx.Send(connected.actor, playerMiningUpdate(player))
 		}
 		if len(result.Extracted) > 0 {
+			definitionID := w.shipDefinitions[connected.shipID]
+			byShip := w.cargoOrigins[connected.shipID]
+			if byShip == nil {
+				byShip = make(map[string]map[string]uint32)
+				w.cargoOrigins[connected.shipID] = byShip
+			}
+			resources := byShip[definitionID]
+			if resources == nil {
+				resources = make(map[string]uint32)
+				byShip[definitionID] = resources
+			}
+			for resourceID, quantity := range result.Extracted {
+				resources[resourceID] += quantity
+				if journey := w.expeditions[connected.shipID]; journey != nil {
+					journey.Extracted[resourceID] += quantity
+				}
+			}
 			ctx.Send(connected.actor, cargoUpdate(player))
 			ctx.Send(connected.actor, LootUpdate{Extracted: maps.Clone(result.Extracted)})
 		}

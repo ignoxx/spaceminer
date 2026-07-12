@@ -26,7 +26,7 @@ func (r *MemoryRepository) LoadAccount(_ context.Context, accountID string) (Acc
 }
 
 func newAccount(id string) Account {
-	return Account{AccountID: id, PersonalMap: exploration.NewMap(), SelectedShipID: "starter", Ships: map[string]Ship{"starter": {Usable: true}}, Discoveries: make(map[string]struct{})}
+	return Account{AccountID: id, PersonalMap: exploration.NewMap(), SelectedShipID: "starter", Ships: map[string]Ship{"starter": {Usable: true, Discoveries: make(map[string]struct{})}}, Discoveries: make(map[string]struct{})}
 }
 
 func (r *MemoryRepository) SaveAccountFacts(_ context.Context, account Account) error {

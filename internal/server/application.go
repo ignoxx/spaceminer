@@ -351,6 +351,7 @@ type worldActor struct {
 	explorationTileSize float64
 	miners              map[string]*mining.Player
 	expeditions         map[string]*expedition
+	cargoOrigins        map[string]map[string]map[string]uint32
 	asteroids           map[string]*mining.Asteroid
 	cells               *worldcells.Manager
 	asteroidEntities    map[string]ecs.Entity
@@ -372,6 +373,7 @@ type expedition struct {
 	LastPosition            movement.Point
 	Distance, FurthestPoint float64
 	ShipDefinitionID        string
+	Extracted               map[string]uint32
 }
 
 type asteroidComponent struct{ Asteroid *mining.Asteroid }
@@ -494,7 +496,7 @@ func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldC
 			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
 			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
 			content: content, cells: cells, persistence: persistenceActor, progression: make(map[string]persistence.Account), explorationTileSize: explorationTileSize,
-			miners: make(map[string]*mining.Player), expeditions: make(map[string]*expedition), asteroids: cells.Asteroids(), asteroidEntities: make(map[string]ecs.Entity), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)),
+			miners: make(map[string]*mining.Player), expeditions: make(map[string]*expedition), cargoOrigins: make(map[string]map[string]map[string]uint32), asteroids: cells.Asteroids(), asteroidEntities: make(map[string]ecs.Entity), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)),
 		}
 	}
 }
@@ -564,7 +566,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			}
 			w.shipDefinitions[connected.shipID] = account.SelectedShipID
 			w.applyMinerBalance(connected.shipID, w.miners[connected.shipID])
-			w.expeditions[connected.shipID] = &expedition{StartedAt: request.at, LastPosition: state.Position, ShipDefinitionID: account.SelectedShipID}
+			w.expeditions[connected.shipID] = &expedition{StartedAt: request.at, LastPosition: state.Position, ShipDefinitionID: account.SelectedShipID, Extracted: make(map[string]uint32)}
 		}
 		state.Destination, state.Speed, state.UpdatedAt = request.destination, w.activeShipSpeed(connected.shipID), request.at
 		if state.Position == state.Destination {
@@ -766,6 +768,9 @@ func (w *worldActor) ensureUsableSelectedShip(account *persistence.Account) {
 	if account.SelectedShipID == "" || !ok || !selected.Usable {
 		starter := account.Ships["starter"]
 		starter.Usable = true
+		if starter.Discoveries == nil {
+			starter.Discoveries = make(map[string]struct{})
+		}
 		account.Ships["starter"] = starter
 		account.SelectedShipID = "starter"
 	}
@@ -788,15 +793,23 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 	account.Statistics.DurationMillis += duration
 	account.Statistics.Distance += journey.Distance
 	account.Statistics.FurthestPoint = max(account.Statistics.FurthestPoint, journey.FurthestPoint)
-	account.Statistics.CargoUnits += uint64(player.CargoUsed)
-	for resourceID := range player.Cargo {
+	var extracted uint64
+	for resourceID, quantity := range journey.Extracted {
+		extracted += uint64(quantity)
 		account.Discoveries[resourceID] = struct{}{}
 	}
+	account.Statistics.CargoUnits += extracted
 	ship := account.Ships[journey.ShipDefinitionID]
+	if ship.Discoveries == nil {
+		ship.Discoveries = make(map[string]struct{})
+	}
+	for resourceID := range journey.Extracted {
+		ship.Discoveries[resourceID] = struct{}{}
+	}
 	ship.Expeditions++
 	ship.DurationMillis += duration
 	ship.Distance += journey.Distance
-	ship.CargoUnits += uint64(player.CargoUsed)
+	ship.CargoUnits += extracted
 	account.Ships[journey.ShipDefinitionID] = ship
 	w.progression[accountID] = account
 	player.StopMining()
@@ -899,6 +912,14 @@ func (w *worldActor) sellCargo(ctx *actor.Context, sessionID string, now time.Ti
 	account.Credits += earned
 	account.LifetimeScore += earned
 	account.Statistics.CreditsEarned += earned
+	for definitionID, resources := range w.cargoOrigins[connected.shipID] {
+		ship := account.Ships[definitionID]
+		for resourceID, quantity := range resources {
+			ship.CreditsEarned += uint64(quantity) * uint64(prices[resourceID])
+		}
+		account.Ships[definitionID] = ship
+	}
+	delete(w.cargoOrigins, connected.shipID)
 	w.progression[connected.accountID] = account
 	player.Cargo = make(map[string]uint32)
 	player.CargoUsed = 0
@@ -1056,6 +1077,8 @@ func (w *worldActor) expireDisconnected(ctx *actor.Context, now time.Time) {
 		delete(w.ships, shipID)
 		delete(w.shipDefinitions, shipID)
 		delete(w.miners, shipID)
+		delete(w.expeditions, shipID)
+		delete(w.cargoOrigins, shipID)
 		delete(w.versions, shipID)
 		if accountID, ok := strings.CutPrefix(shipID, "ship:"); ok {
 			delete(w.progression, accountID)

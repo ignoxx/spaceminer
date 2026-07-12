@@ -22,9 +22,10 @@ type Account struct {
 }
 
 type Ship struct {
-	Usable                                  bool
-	Distance                                float64
-	DurationMillis, Expeditions, CargoUnits uint64
+	Usable                                                 bool
+	Distance                                               float64
+	DurationMillis, Expeditions, CargoUnits, CreditsEarned uint64
+	Discoveries                                            map[string]struct{}
 }
 type Statistics struct {
 	Expeditions, DurationMillis, CargoUnits, CreditsEarned uint64
@@ -33,7 +34,12 @@ type Statistics struct {
 
 func (a Account) Clone() Account {
 	a.PersonalMap = a.PersonalMap.Clone()
-	a.Ships = maps.Clone(a.Ships)
+	ships := make(map[string]Ship, len(a.Ships))
+	for id, ship := range a.Ships {
+		ship.Discoveries = maps.Clone(ship.Discoveries)
+		ships[id] = ship
+	}
+	a.Ships = ships
 	a.Discoveries = maps.Clone(a.Discoveries)
 	return a
 }
