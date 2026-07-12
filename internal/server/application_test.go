@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,8 +13,10 @@ import (
 	"time"
 
 	gamecontent "github.com/ignoxx/spaceminer/internal/content"
+	"github.com/ignoxx/spaceminer/internal/interest"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/persistence"
 
 	"github.com/anthdm/hollywood/actor"
 )
@@ -150,6 +154,139 @@ func TestArrivalBroadcastUsesUnifiedIdleMovementState(t *testing.T) {
 func TestMoveToRejectsDestinationOutsideWireRange(t *testing.T) {
 	if validDestination(movement.Point{X: maxDestinationCoordinate + 1}) {
 		t.Fatal("out-of-range destination passed validation")
+	}
+}
+
+func TestDockedSaleClearsCargoAndImmediatelyGrantsProgression(t *testing.T) {
+	app := startedTestApplication(t)
+	probe := connectWorldProbe(t, app, "sale-success", "sale-success")
+	mineCargoForSale(t, app, probe)
+	app.engine.Send(app.world, sellCargo{sessionID: probe.entered.state.Identity.SessionID})
+
+	select {
+	case result := <-probe.sales:
+		if !result.Accepted || result.OperationID == "" || result.CreditsEarned == 0 || result.Credits != result.CreditsEarned || result.LifetimeScore != result.CreditsEarned {
+			t.Fatalf("sale result = %+v", result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("sale result was not immediate")
+	}
+	cargoDeadline := time.After(time.Second)
+	for {
+		select {
+		case cargo := <-probe.cargo:
+			if cargo.Used == 0 && len(cargo.Items) == 0 {
+				goto cargoCleared
+			}
+		case <-cargoDeadline:
+			t.Fatal("cargo clear was not published")
+		}
+	}
+cargoCleared:
+	select {
+	case progression := <-probe.progression:
+		if progression.Credits == 0 || progression.Credits != progression.LifetimeScore {
+			t.Fatalf("progression after sale = %+v", progression)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("progression update was not published")
+	}
+}
+
+func TestSaleRejectsShipOutsideStation(t *testing.T) {
+	app := startedTestApplication(t)
+	probe := connectWorldProbe(t, app, "sale-invalid", "sale-invalid")
+	mineCargoForSale(t, app, probe)
+	now := time.Now()
+	app.engine.Send(app.world, moveTo{sessionID: probe.entered.state.Identity.SessionID, destination: movement.Point{X: 500}, at: now})
+	app.engine.Send(app.world, sellCargo{sessionID: probe.entered.state.Identity.SessionID})
+	select {
+	case result := <-probe.sales:
+		if result.Accepted || !strings.Contains(result.Reason, "not docked") {
+			t.Fatalf("invalid sale result = %+v", result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("invalid sale was not answered")
+	}
+}
+
+func TestPersistenceActorRetriesTransientSaleFailure(t *testing.T) {
+	repository := &transientSaleRepository{MemoryRepository: persistence.NewMemoryRepository(), durable: make(chan struct{})}
+	config := DefaultConfig()
+	snapshot, err := gamecontent.Load(resolveDevelopmentPath(config.ContentDirectory), resolveDevelopmentPath(config.ContentAssetDirectory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := NewWithRepository(config, snapshot, repository, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	probe := connectWorldProbe(t, app, "sale-retry", "sale-retry")
+	mineCargoForSale(t, app, probe)
+	app.engine.Send(app.world, sellCargo{sessionID: probe.entered.state.Identity.SessionID})
+	select {
+	case result := <-probe.sales:
+		if !result.Accepted {
+			t.Fatalf("in-memory sale was not accepted: %+v", result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("in-memory sale waited for persistence")
+	}
+	select {
+	case <-repository.durable:
+		if repository.attempts != 2 {
+			t.Fatalf("persistence attempts = %d, want 2", repository.attempts)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("transient persistence failure was not retried")
+	}
+}
+
+type transientSaleRepository struct {
+	*persistence.MemoryRepository
+	attempts int
+	durable  chan struct{}
+}
+
+func (r *transientSaleRepository) ApplySale(ctx context.Context, sale persistence.Sale) (persistence.SaleResult, error) {
+	r.attempts++
+	if r.attempts == 1 {
+		return persistence.SaleResult{}, errors.New("transient write failure")
+	}
+	result, err := r.MemoryRepository.ApplySale(ctx, sale)
+	if err == nil {
+		close(r.durable)
+	}
+	return result, err
+}
+
+func mineCargoForSale(t *testing.T, app *Application, probe probeConnection) {
+	t.Helper()
+	asteroidID := asteroidIDForTemplate(t, probe.entered.asteroids, "foundation-static")
+	sessionID := probe.entered.state.Identity.SessionID
+	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
+	app.engine.Send(app.world, startMining{sessionID: sessionID})
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case cargo := <-probe.cargo:
+			if cargo.Used > 0 {
+				app.engine.Send(app.world, stopMining{sessionID: sessionID})
+				for {
+					select {
+					case mining := <-probe.mining:
+						if !mining.MiningActive {
+							return
+						}
+					case <-deadline:
+						t.Fatal("mining did not stop before sale")
+					}
+				}
+			}
+		case <-deadline:
+			t.Fatal("mining did not produce cargo for sale")
+		}
 	}
 }
 
@@ -447,6 +584,26 @@ func TestManyColocatedPlayersHaveNoVisibilityCap(t *testing.T) {
 	}
 }
 
+func TestExpiredDisconnectedShipEvictsProgressionCache(t *testing.T) {
+	const accountID = "dev:expired"
+	const shipID = "ship:" + accountID
+	world := worldActor{
+		disconnected:    map[string]time.Time{shipID: time.Now().Add(-time.Second)},
+		ships:           map[string]movement.State{shipID: {}},
+		shipDefinitions: map[string]string{shipID: "starter"},
+		miners:          map[string]*mining.Player{shipID: {}},
+		versions:        map[string]uint64{shipID: 1},
+		progression:     map[string]persistence.Account{accountID: {AccountID: accountID, Credits: 10}},
+		grid:            interest.NewGrid(100),
+		sessions:        make(map[string]worldSession),
+	}
+	world.grid.Upsert(shipID, movement.Point{})
+	world.expireDisconnected(nil, time.Now())
+	if _, exists := world.progression[accountID]; exists {
+		t.Fatal("expired account progression remained cached")
+	}
+}
+
 type discardWorldMessages struct{}
 
 func (*discardWorldMessages) Receive(*actor.Context) {}
@@ -501,6 +658,8 @@ type probeConnection struct {
 	cargo           <-chan CargoUpdate
 	loot            <-chan LootUpdate
 	asteroidUpdates <-chan AsteroidUpdate
+	progression     <-chan ProgressionUpdate
+	sales           <-chan SaleResult
 }
 
 type worldProbe struct {
@@ -513,6 +672,8 @@ type worldProbe struct {
 	cargo           chan<- CargoUpdate
 	loot            chan<- LootUpdate
 	asteroidUpdates chan<- AsteroidUpdate
+	progression     chan<- ProgressionUpdate
+	sales           chan<- SaleResult
 }
 
 func (p *worldProbe) Receive(ctx *actor.Context) {
@@ -535,6 +696,10 @@ func (p *worldProbe) Receive(ctx *actor.Context) {
 		p.loot <- message
 	case AsteroidUpdate:
 		p.asteroidUpdates <- message
+	case ProgressionUpdate:
+		p.progression <- message
+	case SaleResult:
+		p.sales <- message
 	}
 }
 
@@ -549,14 +714,16 @@ func connectWorldProbe(t *testing.T, app *Application, id, identity string) prob
 	cargo := make(chan CargoUpdate, 32)
 	loot := make(chan LootUpdate, 32)
 	asteroidUpdates := make(chan AsteroidUpdate, 32)
+	progression := make(chan ProgressionUpdate, 8)
+	sales := make(chan SaleResult, 8)
 	pid := app.engine.Spawn(func() actor.Receiver {
-		return &worldProbe{entered: entered, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates}
+		return &worldProbe{entered: entered, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales}
 	}, "probe", actor.WithID(id))
 	t.Cleanup(func() { app.engine.Stop(pid) })
 	app.engine.Send(app.world, enterUniverse{localIdentity: identity, session: pid})
 	select {
 	case state := <-entered:
-		return probeConnection{entered: state, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates}
+		return probeConnection{entered: state, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales}
 	case <-time.After(time.Second):
 		t.Fatal("probe did not enter universe")
 		return probeConnection{}

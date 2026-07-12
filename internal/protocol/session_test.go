@@ -195,3 +195,26 @@ func TestInterestSnapshotDoesNotCapColocatedEntities(t *testing.T) {
 		t.Fatalf("snapshot entities = %d, want %d", got, count)
 	}
 }
+
+func TestSaleProtocolRoundTrip(t *testing.T) {
+	request, err := MarshalSellCargo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := UnmarshalClient(request)
+	if err != nil || !message.SellCargo {
+		t.Fatalf("sale request = %+v, err = %v", message, err)
+	}
+	response, err := MarshalSaleResult(true, "", "operation-1", 7, 17, 27)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := UnmarshalServer(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := envelope.GetSaleResult()
+	if result == nil || !result.Accepted || result.OperationId != "operation-1" || result.CreditsEarned != 7 || result.Credits != 17 || result.LifetimeScore != 27 {
+		t.Fatalf("sale response = %+v", result)
+	}
+}

@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 5
+const CurrentCompatibilityVersion uint64 = 6
 
 type ClientMessage struct {
 	CompatibilityVersion uint64
@@ -23,6 +23,7 @@ type ClientMessage struct {
 	SelectTarget         *string
 	StartMining          bool
 	StopMining           bool
+	SellCargo            bool
 }
 
 func MarshalMoveTo(destination movement.Point) ([]byte, error) {
@@ -40,6 +41,10 @@ func MarshalStartMining() ([]byte, error) {
 
 func MarshalStopMining() ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_StopMining{StopMining: &spaceminerpb.StopMining{}}})
+}
+
+func MarshalSellCargo() ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SellCargo{SellCargo: &spaceminerpb.SellCargo{}}})
 }
 
 func MarshalClientHello(version uint64) ([]byte, error) {
@@ -77,6 +82,8 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		return ClientMessage{StartMining: true}, nil
 	case *spaceminerpb.ClientEnvelope_StopMining:
 		return ClientMessage{StopMining: true}, nil
+	case *spaceminerpb.ClientEnvelope_SellCargo:
+		return ClientMessage{SellCargo: true}, nil
 	default:
 		return ClientMessage{}, fmt.Errorf("client message has no supported payload")
 	}
@@ -165,6 +172,14 @@ func MarshalCargo(used, capacity uint32, items map[string]uint32) ([]byte, error
 
 func MarshalLoot(extracted map[string]uint32) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Loot{Loot: &spaceminerpb.LootUpdate{Extracted: cargoItems(extracted)}}})
+}
+
+func MarshalProgression(credits, lifetimeScore uint64) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Progression{Progression: &spaceminerpb.AccountProgression{Credits: credits, LifetimeScore: lifetimeScore}}})
+}
+
+func MarshalSaleResult(accepted bool, reason, operationID string, earned, credits, lifetimeScore uint64) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_SaleResult{SaleResult: &spaceminerpb.SaleResult{Accepted: accepted, Reason: reason, OperationId: operationID, CreditsEarned: earned, Credits: credits, LifetimeScore: lifetimeScore}}})
 }
 
 func cargoItems(values map[string]uint32) []*spaceminerpb.CargoItem {

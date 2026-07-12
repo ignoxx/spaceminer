@@ -12,6 +12,7 @@ message ClientEnvelope {
     SelectTarget select_target = 4;
     StartMining start_mining = 5;
     StopMining stop_mining = 6;
+    SellCargo sell_cargo = 7;
   }
 }
 
@@ -41,6 +42,8 @@ message ServerEnvelope {
     MiningUpdate mining = 11;
     CargoUpdate cargo = 12;
     LootUpdate loot = 13;
+    AccountProgression progression = 14;
+    SaleResult sale_result = 15;
   }
 }
 
@@ -190,3 +193,16 @@ message CargoUpdate {
   repeated CargoItem items = 3;
 }
 message LootUpdate { repeated CargoItem extracted = 1; }
+message SellCargo {}
+message AccountProgression {
+  uint64 credits = 1;
+  uint64 lifetime_score = 2;
+}
+message SaleResult {
+  bool accepted = 1;
+  string reason = 2;
+  string operation_id = 3;
+  uint64 credits_earned = 4;
+  uint64 credits = 5;
+  uint64 lifetime_score = 6;
+}

@@ -50,7 +50,12 @@ type WorldSnapshot struct {
 }
 
 type InitialState struct {
-	Identity Identity
-	Content  PublicContent
-	World    WorldSnapshot
+	Identity    Identity
+	Content     PublicContent
+	World       WorldSnapshot
+	Progression AccountProgression
+}
+
+type AccountProgression struct {
+	Credits, LifetimeScore uint64
 }

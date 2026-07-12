@@ -57,6 +57,22 @@ func TestRunRejectsInvalidStartupContentWithActionableError(t *testing.T) {
 	}
 }
 
+func TestRunPreventsPlayerIngressWhenMigrationStartupFails(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "corrupt.db")
+	if err := os.WriteFile(databasePath, []byte("not a sqlite database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := DefaultConfig()
+	config.ContentDirectory = resolveDevelopmentPath(config.ContentDirectory)
+	config.ContentAssetDirectory = resolveDevelopmentPath(config.ContentAssetDirectory)
+	config.ContentReload = false
+	config.DatabasePath = databasePath
+	err := Run(context.Background(), config, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err == nil || !strings.Contains(err.Error(), "before player ingress") {
+		t.Fatalf("Run() migration error = %v", err)
+	}
+}
+
 func TestLoadMetricsAreSeparatedFromGameHandler(t *testing.T) {
 	app := startedTestApplication(t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
