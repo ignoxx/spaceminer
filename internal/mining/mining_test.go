@@ -43,6 +43,23 @@ func TestRangePauseAndResumePreservesIntent(t *testing.T) {
 	}
 }
 
+func TestOrbitalPositionAtAbsoluteTimeControlsMiningRange(t *testing.T) {
+	p, asteroid := fixture()
+	p.MiningRange = 20
+	asteroid.Orbit = &Orbit{Center: movement.Point{}, SemiMajorAxis: 100, SemiMinorAxis: 10, Period: 10 * time.Second}
+	p.SelectTarget(asteroid.ID)
+	p.StartMining()
+	rng := rand.New(rand.NewPCG(11, 12))
+	Step(&p, &asteroid, loot(), 0, time.Unix(0, 0), rng)
+	if p.MiningActive {
+		t.Fatal("mining active while orbital asteroid was outside range")
+	}
+	Step(&p, &asteroid, loot(), 0, time.Unix(0, int64(2500*time.Millisecond)), rng)
+	if !p.MiningActive {
+		t.Fatal("mining did not resume when absolute-time orbit entered range")
+	}
+}
+
 func TestAtomicExtractionHonorsCargoEnergyAndEquipment(t *testing.T) {
 	p, asteroid := fixture()
 	p.CargoCapacity = 3

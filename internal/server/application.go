@@ -21,6 +21,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
 	"github.com/ignoxx/spaceminer/internal/session"
+	"github.com/ignoxx/spaceminer/internal/worldcells"
 	"github.com/mlange-42/ark/ecs"
 )
 
@@ -36,6 +37,14 @@ type Config struct {
 	ContentReload         bool
 	ContentDebounce       time.Duration
 	Interest              InterestConfig
+	World                 WorldConfig
+}
+
+type WorldConfig struct {
+	Seed           uint64
+	CellSize       float64
+	PrefetchMargin float64
+	UnloadCooldown time.Duration
 }
 
 type InterestConfig struct {
@@ -59,6 +68,7 @@ func DefaultConfig() Config {
 			CellSize: 500, NearRadius: 1000, FarRadius: 2000, LeaveHysteresis: .10,
 			NearUpdateEveryTicks: 1, FarUpdateEveryTicks: 5, DisconnectGrace: 60 * time.Second,
 		},
+		World: WorldConfig{Seed: 0x53504143454d494e, CellSize: 5000, PrefetchMargin: 500, UnloadCooldown: 30 * time.Second},
 	}
 }
 
@@ -90,6 +100,9 @@ func (c Config) Validate() error {
 	if c.Interest.DisconnectGrace <= 0 {
 		return fmt.Errorf("disconnect grace must be positive")
 	}
+	if c.World.CellSize <= 0 || c.World.PrefetchMargin < 0 || c.World.UnloadCooldown <= 0 {
+		return fmt.Errorf("world cell size and unload cooldown must be positive and prefetch margin must not be negative")
+	}
 	return nil
 }
 
@@ -104,6 +117,7 @@ type Application struct {
 	producer             actor.Producer
 	compatibilityVersion uint64
 	config               InterestConfig
+	worldConfig          WorldConfig
 	metrics              *serverMetrics
 	shutdown             <-chan struct{}
 	ready                chan struct{}
@@ -139,6 +153,9 @@ func NewWithConfig(config Config) *Application {
 }
 
 func NewWithSnapshot(config Config, snapshot *gamecontent.Snapshot) (*Application, error) {
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
 	activator, err := gamecontent.NewActivator(snapshot, config.CompatibilityVersion)
 	if err != nil {
 		return nil, err
@@ -148,10 +165,11 @@ func NewWithSnapshot(config Config, snapshot *gamecontent.Snapshot) (*Applicatio
 		stopped:              make(chan struct{}),
 		closed:               make(chan struct{}),
 		config:               config.Interest,
+		worldConfig:          config.World,
 		metrics:              &serverMetrics{},
 		compatibilityVersion: config.CompatibilityVersion,
 	}
-	app.producer = newWorldActor(app.ready, app.stopped, app.config, app.metrics, activator)
+	app.producer = newWorldActor(app.ready, app.stopped, app.config, app.worldConfig, app.metrics, activator)
 	return app, nil
 }
 
@@ -268,26 +286,29 @@ func (a *Application) finishShutdown(shutdown <-chan struct{}) {
 }
 
 type worldActor struct {
-	world           *ecs.World
-	nextSession     uint64
-	ready           chan<- struct{}
-	stopped         chan<- struct{}
-	ships           map[string]movement.State
-	shipDefinitions map[string]string
-	sessions        map[string]worldSession
-	accounts        map[string]string
-	disconnected    map[string]time.Time
-	versions        map[string]uint64
-	grid            *interest.Grid
-	config          InterestConfig
-	tick            uint64
-	ticker          actor.SendRepeater
-	metrics         *serverMetrics
-	lastTickAt      time.Time
-	content         *gamecontent.Activator
-	miners          map[string]*mining.Player
-	asteroids       map[string]*mining.Asteroid
-	random          *rand.Rand
+	world            *ecs.World
+	nextSession      uint64
+	ready            chan<- struct{}
+	stopped          chan<- struct{}
+	ships            map[string]movement.State
+	shipDefinitions  map[string]string
+	sessions         map[string]worldSession
+	accounts         map[string]string
+	disconnected     map[string]time.Time
+	versions         map[string]uint64
+	grid             *interest.Grid
+	config           InterestConfig
+	tick             uint64
+	ticker           actor.SendRepeater
+	metrics          *serverMetrics
+	lastTickAt       time.Time
+	content          *gamecontent.Activator
+	miners           map[string]*mining.Player
+	asteroids        map[string]*mining.Asteroid
+	cells            *worldcells.Manager
+	asteroidEntities map[string]ecs.Entity
+	asteroidMap      *ecs.Map1[asteroidComponent]
+	random           *rand.Rand
 }
 
 type worldSession struct {
@@ -298,6 +319,8 @@ type worldSession struct {
 	lastPublished map[string]uint64
 	asteroids     map[string]bool
 }
+
+type asteroidComponent struct{ Asteroid *mining.Asteroid }
 
 type relevanceTier uint8
 
@@ -366,14 +389,15 @@ type LootUpdate struct{ Extracted map[string]uint32 }
 
 const worldTickInterval = 100 * time.Millisecond
 
-func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, metrics *serverMetrics, content *gamecontent.Activator) actor.Producer {
+func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldConfig WorldConfig, metrics *serverMetrics, content *gamecontent.Activator) actor.Producer {
 	return func() actor.Receiver {
+		cells := worldcells.New(worldcells.Config{Seed: worldConfig.Seed, CellSize: worldConfig.CellSize, InterestRadius: config.FarRadius, PrefetchMargin: worldConfig.PrefetchMargin, UnloadCooldown: worldConfig.UnloadCooldown}, worldTemplates(content.Active().Public()))
 		return &worldActor{
 			ready: ready, stopped: stopped, ships: make(map[string]movement.State), shipDefinitions: make(map[string]string), sessions: make(map[string]worldSession),
 			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
 			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
-			content: content,
-			miners:  make(map[string]*mining.Player), asteroids: make(map[string]*mining.Asteroid), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)),
+			content: content, cells: cells,
+			miners: make(map[string]*mining.Player), asteroids: cells.Asteroids(), asteroidEntities: make(map[string]ecs.Entity), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)),
 		}
 	}
 }
@@ -383,9 +407,9 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 	case actor.Started:
 		// The Ark world is created and remains reachable only inside WorldActor.
 		w.world = ecs.NewWorld()
+		w.asteroidMap = ecs.NewMap1[asteroidComponent](w.world)
 		w.lastTickAt = time.Now()
 		w.ticker = ctx.SendRepeat(ctx.PID(), simulationTick{}, worldTickInterval)
-		w.loadAsteroids(w.content.Active().Public())
 		close(w.ready)
 	case actor.Stopped:
 		w.ticker.Stop()
@@ -418,6 +442,10 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.ensureMiner(shipID)
 		connected := worldSession{accountID: identity.AccountID, shipID: shipID, actor: request.session, interest: make(map[string]relevanceTier), lastPublished: make(map[string]uint64), asteroids: make(map[string]bool)}
 		w.accounts[identity.AccountID] = identity.SessionID
+		w.sessions[identity.SessionID] = connected
+		w.syncWorldCells(ctx, now)
+		w.updateAsteroidPositions(now)
+		connected = w.sessions[identity.SessionID]
 		movementState := w.initialInterest(&connected, now)
 		asteroids, activeMining := w.initialAsteroidInterest(&connected, now)
 		w.sessions[identity.SessionID] = connected
@@ -512,6 +540,8 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				miner.Position = state.Position
 			}
 		}
+		w.syncWorldCells(ctx, now)
+		w.updateAsteroidPositions(now)
 		w.stepMining(ctx, now)
 		w.expireDisconnected(ctx, now)
 		for sessionID, connected := range w.sessions {
@@ -564,7 +594,7 @@ func sessionContent(value gamecontent.Public) session.PublicContent {
 		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.ID, Name: v.Name, Visual: v.Visual})
 	}
 	for _, v := range value.Asteroids {
-		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.ID, FamilyID: v.FamilyID, X: v.X, Y: v.Y, MaxHP: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
+		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.ID, FamilyID: v.FamilyID, Motion: v.Motion, X: v.X, Y: v.Y, SemiMajorAxis: v.SemiMajorAxis, SemiMinorAxis: v.SemiMinorAxis, PeriodSeconds: v.PeriodSeconds, PhaseRadians: v.PhaseRadians, MaxHP: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
 	}
 	for _, v := range value.Resources {
 		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.ID, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})

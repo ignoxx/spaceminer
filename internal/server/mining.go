@@ -9,17 +9,25 @@ import (
 	gamecontent "github.com/ignoxx/spaceminer/internal/content"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/worldcells"
 )
 
-func (w *worldActor) loadAsteroids(public gamecontent.Public) {
+func worldTemplates(public gamecontent.Public) []worldcells.Template {
+	templates := make([]worldcells.Template, 0, len(public.Asteroids))
 	for _, definition := range public.Asteroids {
-		w.asteroids[definition.ID] = &mining.Asteroid{
-			ID: definition.ID, FamilyID: definition.FamilyID,
-			Position: movement.Point{X: definition.X, Y: definition.Y},
-			MaxHP:    definition.MaxHP, HP: definition.MaxHP, Resistance: definition.Resistance,
-			RespawnDelay: time.Duration(definition.RespawnSeconds * float64(time.Second)),
+		template := worldcells.Template{
+			ID: definition.ID, FamilyID: definition.FamilyID, Position: movement.Point{X: definition.X, Y: definition.Y},
+			MaxHP: definition.MaxHP, Resistance: definition.Resistance, RespawnDelay: time.Duration(definition.RespawnSeconds * float64(time.Second)),
 		}
+		if definition.Motion == "orbital" {
+			template.Orbit = &mining.Orbit{
+				Center: movement.Point{X: definition.X, Y: definition.Y}, SemiMajorAxis: definition.SemiMajorAxis,
+				SemiMinorAxis: definition.SemiMinorAxis, Period: time.Duration(definition.PeriodSeconds * float64(time.Second)), PhaseRadians: definition.PhaseRadians,
+			}
+		}
+		templates = append(templates, template)
 	}
+	return templates
 }
 
 func (w *worldActor) ensureMiner(shipID string) {
@@ -41,19 +49,61 @@ func (w *worldActor) applyMiningBalance() {
 	for _, definition := range w.content.Active().Public().Asteroids {
 		definitions[definition.ID] = definition
 	}
-	for id, asteroid := range w.asteroids {
-		definition, exists := definitions[id]
+	w.cells.SetTemplates(worldTemplates(w.content.Active().Public()))
+	for _, asteroid := range w.asteroids {
+		definition, exists := definitions[asteroid.TemplateID]
 		if !exists {
 			continue
 		}
 		asteroid.FamilyID = definition.FamilyID
-		asteroid.Position = movement.Point{X: definition.X, Y: definition.Y}
+		if definition.Motion == "orbital" {
+			asteroid.Orbit = &mining.Orbit{Center: movement.Point{X: asteroid.CellOrigin.X + definition.X, Y: asteroid.CellOrigin.Y + definition.Y}, SemiMajorAxis: definition.SemiMajorAxis, SemiMinorAxis: definition.SemiMinorAxis, Period: time.Duration(definition.PeriodSeconds * float64(time.Second)), PhaseRadians: definition.PhaseRadians}
+		} else {
+			asteroid.Orbit = nil
+			asteroid.Position = movement.Point{X: asteroid.CellOrigin.X + definition.X, Y: asteroid.CellOrigin.Y + definition.Y}
+		}
 		asteroid.MaxHP = definition.MaxHP
 		if asteroid.HP > asteroid.MaxHP {
 			asteroid.HP = asteroid.MaxHP
 		}
 		asteroid.Resistance = definition.Resistance
 		asteroid.RespawnDelay = time.Duration(definition.RespawnSeconds * float64(time.Second))
+	}
+}
+
+func (w *worldActor) syncWorldCells(ctx *actor.Context, now time.Time) {
+	positions := make([]movement.Point, 0, len(w.sessions))
+	for _, connected := range w.sessions {
+		positions = append(positions, w.ships[connected.shipID].At(now).Position)
+	}
+	change := w.cells.Reconcile(positions, now)
+	for _, asteroid := range change.Unloaded {
+		if entity, exists := w.asteroidEntities[asteroid.ID]; exists {
+			w.world.RemoveEntity(entity)
+			delete(w.asteroidEntities, asteroid.ID)
+		}
+		for sessionID, connected := range w.sessions {
+			if connected.asteroids[asteroid.ID] {
+				delete(connected.asteroids, asteroid.ID)
+				ctx.Send(connected.actor, EntityLeft{EntityID: asteroid.ID})
+				w.sessions[sessionID] = connected
+			}
+		}
+		for shipID, player := range w.miners {
+			if player.TargetID == asteroid.ID && player.MiningActive {
+				player.MiningActive = false
+				w.publishMining(ctx, MiningStateUpdate{ShipID: shipID, AsteroidID: asteroid.ID})
+			}
+		}
+	}
+	for _, asteroid := range change.Loaded {
+		w.asteroidEntities[asteroid.ID] = w.asteroidMap.NewEntity(&asteroidComponent{Asteroid: asteroid})
+	}
+}
+
+func (w *worldActor) updateAsteroidPositions(now time.Time) {
+	for _, asteroid := range w.asteroids {
+		asteroid.UpdatePosition(now)
 	}
 }
 

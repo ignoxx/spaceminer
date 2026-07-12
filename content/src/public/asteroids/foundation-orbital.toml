@@ -1,0 +1,12 @@
+id = "foundation-orbital"
+family_id = "foundation"
+motion = "orbital"
+x = 300
+y = 300
+semi_major_axis = 180
+semi_minor_axis = 90
+period_seconds = 30
+phase_radians = 0
+max_hp = 20
+resistance = 10
+respawn_seconds = 5

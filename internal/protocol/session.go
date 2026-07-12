@@ -5,6 +5,7 @@ package protocol
 import (
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
@@ -13,7 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 4
+const CurrentCompatibilityVersion uint64 = 5
 
 type ClientMessage struct {
 	CompatibilityVersion uint64
@@ -129,12 +130,21 @@ func MarshalAsteroid(asteroid *mining.Asteroid) ([]byte, error) {
 }
 
 func asteroidMessage(asteroid *mining.Asteroid) *spaceminerpb.AsteroidState {
-	x, y := movement.Quantize(asteroid.Position)
+	now := time.Now()
+	x, y := movement.Quantize(asteroid.PositionAt(now))
 	var respawnAt int64
 	if !asteroid.RespawnAt.IsZero() {
 		respawnAt = asteroid.RespawnAt.UnixMilli()
 	}
-	return &spaceminerpb.AsteroidState{AsteroidId: asteroid.ID, FamilyId: asteroid.FamilyID, Position: &spaceminerpb.QuantizedPoint{X: x, Y: y}, MaxHp: asteroid.MaxHP, RemainingHp: asteroid.HP, Depleted: asteroid.HP == 0, RespawnAtMillis: respawnAt}
+	message := &spaceminerpb.AsteroidState{AsteroidId: asteroid.ID, FamilyId: asteroid.FamilyID, Position: &spaceminerpb.QuantizedPoint{X: x, Y: y}, MaxHp: asteroid.MaxHP, RemainingHp: asteroid.HP, Depleted: asteroid.HP == 0, RespawnAtMillis: respawnAt, ServerTimeMillis: now.UnixMilli()}
+	if asteroid.Orbit != nil {
+		cx, cy := movement.Quantize(asteroid.Orbit.Center)
+		message.Orbit = &spaceminerpb.OrbitParameters{
+			Center: &spaceminerpb.QuantizedPoint{X: cx, Y: cy}, SemiMajorAxis: asteroid.Orbit.SemiMajorAxis,
+			SemiMinorAxis: asteroid.Orbit.SemiMinorAxis, PeriodSeconds: asteroid.Orbit.Period.Seconds(), PhaseRadians: asteroid.Orbit.PhaseRadians,
+		}
+	}
+	return message
 }
 
 func MarshalPlayerMining(targetID string, intent, active bool, energy float64) ([]byte, error) {
@@ -232,7 +242,7 @@ func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnve
 	}
 	asteroids := make([]*spaceminerpb.AsteroidDefinition, len(value.Asteroids))
 	for i, v := range value.Asteroids {
-		asteroids[i] = &spaceminerpb.AsteroidDefinition{Id: v.ID, FamilyId: v.FamilyID, X: v.X, Y: v.Y, MaxHp: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds}
+		asteroids[i] = &spaceminerpb.AsteroidDefinition{Id: v.ID, FamilyId: v.FamilyID, X: v.X, Y: v.Y, MaxHp: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds, Motion: v.Motion, SemiMajorAxis: v.SemiMajorAxis, SemiMinorAxis: v.SemiMinorAxis, PeriodSeconds: v.PeriodSeconds, PhaseRadians: v.PhaseRadians}
 	}
 	return &spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PublicContent{PublicContent: &spaceminerpb.PublicContentSnapshot{Version: value.Version, Ships: ships, Biomes: biomes, AsteroidFamilies: families, Resources: resources, Achievements: achievements, Asteroids: asteroids}}}, nil
 }

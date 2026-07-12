@@ -127,7 +127,7 @@ func TestExplicitMiningCommandsRoundTrip(t *testing.T) {
 }
 
 func TestSharedAsteroidAndMiningUpdatesContainNoPrivateLootData(t *testing.T) {
-	asteroid := mining.Asteroid{ID: "foundation-static", FamilyID: "foundation", MaxHP: 20, HP: 10, Position: movement.Point{X: 100}}
+	asteroid := mining.Asteroid{ID: "foundation-orbital", FamilyID: "foundation", MaxHP: 20, HP: 10, Orbit: &mining.Orbit{Center: movement.Point{X: 100}, SemiMajorAxis: 20, SemiMinorAxis: 10, Period: 30 * time.Second}}
 	data, err := MarshalAsteroid(&asteroid)
 	if err != nil {
 		t.Fatal(err)
@@ -135,6 +135,9 @@ func TestSharedAsteroidAndMiningUpdatesContainNoPrivateLootData(t *testing.T) {
 	envelope, err := UnmarshalServer(data)
 	if err != nil || envelope.GetAsteroid().GetRemainingHp() != 10 {
 		t.Fatalf("asteroid = %+v, %v", envelope.GetAsteroid(), err)
+	}
+	if orbit := envelope.GetAsteroid().GetOrbit(); orbit == nil || orbit.GetPeriodSeconds() != 30 || envelope.GetAsteroid().GetServerTimeMillis() == 0 {
+		t.Fatalf("orbital derivation state = %+v", envelope.GetAsteroid())
 	}
 	fields := envelope.GetAsteroid().ProtoReflect().Descriptor().Fields()
 	for _, name := range []protoreflect.Name{"loot", "cargo", "weight", "probability"} {

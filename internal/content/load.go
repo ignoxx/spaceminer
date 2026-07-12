@@ -186,8 +186,24 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		if value.MaxHP == 0 || value.Resistance <= 0 || value.RespawnSeconds <= 0 {
 			problems = append(problems, fmt.Sprintf("asteroid %q: max_hp, resistance, and respawn_seconds must be positive", value.ID))
 		}
-		if math.IsNaN(value.X) || math.IsNaN(value.Y) || math.IsInf(value.X, 0) || math.IsInf(value.Y, 0) {
-			problems = append(problems, fmt.Sprintf("asteroid %q: coordinates must be finite", value.ID))
+		values := []float64{value.X, value.Y, value.SemiMajorAxis, value.SemiMinorAxis, value.PeriodSeconds, value.PhaseRadians}
+		for _, number := range values {
+			if math.IsNaN(number) || math.IsInf(number, 0) {
+				problems = append(problems, fmt.Sprintf("asteroid %q: coordinates and orbit parameters must be finite", value.ID))
+				break
+			}
+		}
+		switch value.Motion {
+		case "", "static":
+			if value.SemiMajorAxis != 0 || value.SemiMinorAxis != 0 || value.PeriodSeconds != 0 || value.PhaseRadians != 0 {
+				problems = append(problems, fmt.Sprintf("asteroid %q: static asteroid must omit orbit parameters", value.ID))
+			}
+		case "orbital":
+			if value.SemiMajorAxis <= 0 || value.SemiMinorAxis <= 0 || value.PeriodSeconds <= 0 {
+				problems = append(problems, fmt.Sprintf("asteroid %q: orbital asteroid requires positive semi_major_axis, semi_minor_axis, and period_seconds", value.ID))
+			}
+		default:
+			problems = append(problems, fmt.Sprintf("asteroid %q: motion must be static or orbital", value.ID))
 		}
 	}
 	for _, value := range public.Resources {

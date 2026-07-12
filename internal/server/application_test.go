@@ -11,6 +11,7 @@ import (
 	"time"
 
 	gamecontent "github.com/ignoxx/spaceminer/internal/content"
+	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 
 	"github.com/anthdm/hollywood/actor"
@@ -156,10 +157,10 @@ func TestStaticAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 	app := startedTestApplication(t)
 	miner := connectWorldProbe(t, app, "mining-private", "mining-private")
 	observer := connectWorldProbe(t, app, "mining-observer", "mining-observer")
-	if len(miner.entered.asteroids) != 1 {
-		t.Fatalf("initial asteroids = %d, want 1", len(miner.entered.asteroids))
+	if len(miner.entered.asteroids) < 2 {
+		t.Fatalf("initial asteroids = %d, want static and orbital baselines", len(miner.entered.asteroids))
 	}
-	asteroidID := miner.entered.asteroids[0].ID
+	asteroidID := asteroidIDForTemplate(t, miner.entered.asteroids, "foundation-static")
 	sessionID := miner.entered.state.Identity.SessionID
 	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
 	app.engine.Send(app.world, startMining{sessionID: sessionID})
@@ -229,12 +230,23 @@ func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
 	}
 	startTestApplication(t, app)
 	probe := connectWorldProbe(t, app, "respawn", "respawn")
-	asteroidID := probe.entered.asteroids[0].ID
+	asteroidID := asteroidIDForTemplate(t, probe.entered.asteroids, "foundation-static")
 	sessionID := probe.entered.state.Identity.SessionID
 	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
 	app.engine.Send(app.world, startMining{sessionID: sessionID})
 	wantAsteroid(t, probe.asteroidUpdates, func(update AsteroidUpdate) bool { return update.Asteroid.HP == 0 }, "depletion")
 	wantAsteroid(t, probe.asteroidUpdates, func(update AsteroidUpdate) bool { return update.Asteroid.HP == update.Asteroid.MaxHP }, "respawn")
+}
+
+func asteroidIDForTemplate(t *testing.T, asteroids []mining.Asteroid, templateID string) string {
+	t.Helper()
+	for _, asteroid := range asteroids {
+		if asteroid.TemplateID == templateID {
+			return asteroid.ID
+		}
+	}
+	t.Fatalf("asteroid template %q not found in %+v", templateID, asteroids)
+	return ""
 }
 
 func wantPlayerMining(t *testing.T, updates <-chan PlayerMiningUpdate, matches func(PlayerMiningUpdate) bool, label string) {
@@ -603,6 +615,11 @@ func TestConfigValidation(t *testing.T) {
 	config.CompatibilityVersion = 0
 	if err := config.Validate(); err == nil {
 		t.Fatal("zero compatibility version unexpectedly passed validation")
+	}
+	config = DefaultConfig()
+	config.World.CellSize = 0
+	if err := config.Validate(); err == nil {
+		t.Fatal("zero world cell size unexpectedly passed validation")
 	}
 }
 

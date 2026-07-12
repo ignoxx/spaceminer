@@ -17,6 +17,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/foundation"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/presentation"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
 var fallbackFace = text.NewGoXFace(basicfont.Face7x13)
@@ -29,10 +30,16 @@ var (
 )
 
 type game struct {
-	scene   presentation.Scene
-	session *gameclient.GameSession
-	input   gameclient.DestinationInput
-	flights map[string]*gameclient.Flight
+	scene     presentation.Scene
+	session   *gameclient.GameSession
+	input     gameclient.DestinationInput
+	flights   map[string]*gameclient.Flight
+	asteroids map[string]asteroidView
+}
+
+type asteroidView struct {
+	state      *spaceminerpb.AsteroidState
+	receivedAt time.Time
 }
 
 // Run opens a desktop window and draws the supplied renderer-neutral scene.
@@ -59,7 +66,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 		ebiten.SetWindowPosition(window.X, window.Y)
 	}
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	return ebiten.RunGame(&game{scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: make(map[string]*gameclient.Flight)})
+	return ebiten.RunGame(&game{scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: make(map[string]*gameclient.Flight), asteroids: make(map[string]asteroidView)})
 }
 
 func (g *game) Update() error {
@@ -75,6 +82,11 @@ func (g *game) Update() error {
 			}
 			if event.LeftEntityID != "" {
 				delete(g.flights, event.LeftEntityID)
+				delete(g.asteroids, event.LeftEntityID)
+				continue
+			}
+			if event.Asteroid != nil {
+				g.asteroids[event.Asteroid.AsteroidId] = asteroidView{state: event.Asteroid, receivedAt: now}
 				continue
 			}
 			update := event.Movement
@@ -176,6 +188,10 @@ func (g *game) Draw(screen *ebiten.Image) {
 			clr = palette.amber
 		}
 		vector.FillCircle(screen, float32(state.Position.X), float32(state.Position.Y), 28, clr, true)
+	}
+	for _, asteroid := range g.asteroids {
+		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, time.Now())
+		vector.FillCircle(screen, float32(position.X), float32(position.Y), 22, palette.amber, true)
 	}
 
 	// Immediate-mode HUD panels are edge-anchored on the reference canvas.

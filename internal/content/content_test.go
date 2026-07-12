@@ -66,6 +66,23 @@ func TestLoadReturnsActionableValidationErrors(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsIncompleteOrbitalAsteroid(t *testing.T) {
+	root, assets := writeFixture(t, "starter")
+	path := filepath.Join(root, "public/asteroids/foundation.toml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.Replace(string(data), "family_id = \"foundation\"", "family_id = \"foundation\"\nmotion = \"orbital\"", 1))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load(root, assets)
+	if err == nil || !strings.Contains(err.Error(), "requires positive semi_major_axis") {
+		t.Fatalf("Load() error = %v", err)
+	}
+}
+
 func TestActivatorReplacesOnlyAtBoundaryAndRejectsIncompatibleContent(t *testing.T) {
 	initial := fixtureSnapshot("one", 3)
 	activator, err := NewActivator(initial, 3)

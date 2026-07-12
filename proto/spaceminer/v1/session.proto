@@ -103,6 +103,11 @@ message AsteroidDefinition {
   uint32 max_hp = 5;
   double resistance = 6;
   double respawn_seconds = 7;
+  string motion = 8;
+  double semi_major_axis = 9;
+  double semi_minor_axis = 10;
+  double period_seconds = 11;
+  double phase_radians = 12;
 }
 
 message ResourceDefinition {
@@ -153,6 +158,16 @@ message AsteroidState {
   uint32 remaining_hp = 5;
   bool depleted = 6;
   int64 respawn_at_millis = 7;
+  OrbitParameters orbit = 8;
+  int64 server_time_millis = 9;
+}
+
+message OrbitParameters {
+  QuantizedPoint center = 1;
+  double semi_major_axis = 2;
+  double semi_minor_axis = 3;
+  double period_seconds = 4;
+  double phase_radians = 5;
 }
 
 message PlayerMiningState {

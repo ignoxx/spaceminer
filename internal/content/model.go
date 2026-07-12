@@ -40,8 +40,13 @@ type AsteroidFamily struct {
 type Asteroid struct {
 	ID             string  `toml:"id"`
 	FamilyID       string  `toml:"family_id"`
+	Motion         string  `toml:"motion"`
 	X              float64 `toml:"x"`
 	Y              float64 `toml:"y"`
+	SemiMajorAxis  float64 `toml:"semi_major_axis"`
+	SemiMinorAxis  float64 `toml:"semi_minor_axis"`
+	PeriodSeconds  float64 `toml:"period_seconds"`
+	PhaseRadians   float64 `toml:"phase_radians"`
 	MaxHP          uint32  `toml:"max_hp"`
 	Resistance     float64 `toml:"resistance"`
 	RespawnSeconds float64 `toml:"respawn_seconds"`
