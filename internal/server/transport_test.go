@@ -38,6 +38,90 @@ func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
 	}
 }
 
+func TestClientReceivesImmediateAuthoritativeSaleResult(t *testing.T) {
+	app := startedTestApplication(t)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	connected, err := gameclient.Connect(ctx, websocketURL(server.URL), "selling-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connected.Close()
+	var asteroidID string
+	var closestDistance int64
+	for {
+		select {
+		case event := <-connected.Events:
+			if event.Asteroid != nil {
+				x, y := int64(event.Asteroid.Position.X), int64(event.Asteroid.Position.Y)
+				distance := x*x + y*y
+				if asteroidID == "" || distance < closestDistance {
+					asteroidID, closestDistance = event.Asteroid.AsteroidId, distance
+				}
+			}
+			if event.Cargo != nil {
+				goto initialStateRead
+			}
+		case <-ctx.Done():
+			t.Fatal("initial asteroid state was not received")
+		}
+	}
+initialStateRead:
+	if asteroidID == "" {
+		t.Fatal("initial state had no asteroid")
+	}
+	if err := connected.SelectTarget(ctx, asteroidID); err != nil {
+		t.Fatal(err)
+	}
+	if err := connected.StartMining(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case event := <-connected.Events:
+			if event.Cargo != nil && event.Cargo.Used > 0 {
+				if err := connected.StopMining(ctx); err != nil {
+					t.Fatal(err)
+				}
+				goto mined
+			}
+		case <-ctx.Done():
+			t.Fatal("client did not receive mined cargo")
+		}
+	}
+mined:
+	for {
+		select {
+		case event := <-connected.Events:
+			if event.PlayerMining != nil && !event.PlayerMining.MiningActive {
+				if err := connected.SellCargo(ctx); err != nil {
+					t.Fatal(err)
+				}
+				goto selling
+			}
+		case <-ctx.Done():
+			t.Fatal("client mining did not stop")
+		}
+	}
+selling:
+	for {
+		select {
+		case event := <-connected.Events:
+			if event.SaleResult == nil {
+				continue
+			}
+			if !event.SaleResult.Accepted || event.SaleResult.OperationId == "" || event.SaleResult.CreditsEarned == 0 || event.SaleResult.Credits != event.SaleResult.LifetimeScore {
+				t.Fatalf("client sale result = %+v", event.SaleResult)
+			}
+			return
+		case <-ctx.Done():
+			t.Fatal("client did not receive sale result")
+		}
+	}
+}
+
 func TestTwoConnectedPlayersReceiveAuthoritativeMovement(t *testing.T) {
 	app := startedTestApplication(t)
 	server := httptest.NewServer(testSessionHandler(app))

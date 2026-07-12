@@ -27,6 +27,8 @@ type EntityEvent struct {
 	Mining        *spaceminerpb.MiningUpdate
 	Cargo         *spaceminerpb.CargoUpdate
 	Loot          *spaceminerpb.LootUpdate
+	Progression   *spaceminerpb.AccountProgression
+	SaleResult    *spaceminerpb.SaleResult
 }
 
 func EnterUniverse(ctx context.Context, address, localIdentity string) (session.InitialState, error) {
@@ -93,6 +95,9 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 			pendingEvents = append(pendingEvents, EntityEvent{PlayerMining: payload.PlayerMining})
 		case *spaceminerpb.ServerEnvelope_Cargo:
 			pendingEvents = append(pendingEvents, EntityEvent{Cargo: payload.Cargo})
+		case *spaceminerpb.ServerEnvelope_Progression:
+			state.Progression = session.AccountProgression{Credits: payload.Progression.Credits, LifetimeScore: payload.Progression.LifetimeScore}
+			pendingEvents = append(pendingEvents, EntityEvent{Progression: payload.Progression})
 		case *spaceminerpb.ServerEnvelope_InputEnabled:
 			if state.Identity.AccountID == "" || state.Content.Version == "" || state.World.UniverseID == "" {
 				return fail(fmt.Errorf("server enabled input before complete initial state"))
@@ -146,6 +151,14 @@ func (s *GameSession) StopMining(ctx context.Context) error {
 	return s.connection.Write(ctx, websocket.MessageBinary, payload)
 }
 
+func (s *GameSession) SellCargo(ctx context.Context) error {
+	payload, err := protocol.MarshalSellCargo()
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
 func (s *GameSession) Close() { _ = s.connection.Close(websocket.StatusNormalClosure, "client closed") }
 
 func (s *GameSession) readEvents() {
@@ -191,6 +204,12 @@ func (s *GameSession) readEvents() {
 		}
 		if loot := envelope.GetLoot(); loot != nil {
 			s.Events <- EntityEvent{Loot: loot}
+		}
+		if progression := envelope.GetProgression(); progression != nil {
+			s.Events <- EntityEvent{Progression: progression}
+		}
+		if sale := envelope.GetSaleResult(); sale != nil {
+			s.Events <- EntityEvent{SaleResult: sale}
 		}
 	}
 }

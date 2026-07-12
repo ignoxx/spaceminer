@@ -1,0 +1,150 @@
+package persistence
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"fmt"
+	"io/fs"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+type SQLiteRepository struct{ db *sql.DB }
+
+// OpenSQLite opens the single-host progression store, enables WAL, and applies
+// all forward-only numbered migrations before returning it to the server.
+func OpenSQLite(ctx context.Context, path string) (*SQLiteRepository, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, fmt.Errorf("database path must not be empty")
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, fmt.Errorf("open SQLite: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	fail := func(err error) (*SQLiteRepository, error) { _ = db.Close(); return nil, err }
+	if _, err = db.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
+		return fail(fmt.Errorf("enable SQLite WAL: %w", err))
+	}
+	if _, err = db.ExecContext(ctx, "PRAGMA foreign_keys=ON"); err != nil {
+		return fail(fmt.Errorf("enable SQLite foreign keys: %w", err))
+	}
+	if err = migrate(ctx, db); err != nil {
+		return fail(fmt.Errorf("apply SQLite migrations: %w", err))
+	}
+	return &SQLiteRepository{db: db}, nil
+}
+
+func (r *SQLiteRepository) Close() error { return r.db.Close() }
+
+func migrate(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	entries, err := fs.ReadDir(migrationFiles, "migrations")
+	if err != nil {
+		return err
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	for _, entry := range entries {
+		name := entry.Name()
+		prefix, _, ok := strings.Cut(name, "_")
+		if entry.IsDir() || !ok || !strings.HasSuffix(name, ".sql") {
+			return fmt.Errorf("invalid migration filename %q", name)
+		}
+		version, err := strconv.Atoi(prefix)
+		if err != nil || version <= 0 {
+			return fmt.Errorf("invalid migration version in %q", name)
+		}
+		var appliedName string
+		err = db.QueryRowContext(ctx, "SELECT name FROM schema_migrations WHERE version = ?", version).Scan(&appliedName)
+		if err == nil {
+			if appliedName != name {
+				return fmt.Errorf("migration %d was applied as %q, not %q", version, appliedName, name)
+			}
+			continue
+		}
+		if err != sql.ErrNoRows {
+			return err
+		}
+		body, err := migrationFiles.ReadFile("migrations/" + name)
+		if err != nil {
+			return err
+		}
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, string(body)); err == nil {
+			_, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations(version, name) VALUES (?, ?)", version, name)
+		}
+		if err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("migration %s: %w", name, err)
+		}
+		if err = tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (Account, error) {
+	account := Account{AccountID: accountID}
+	err := r.db.QueryRowContext(ctx, "SELECT credits, lifetime_score FROM accounts WHERE account_id = ?", accountID).Scan(&account.Credits, &account.LifetimeScore)
+	if err == sql.ErrNoRows {
+		return account, nil
+	}
+	if err != nil {
+		return Account{}, fmt.Errorf("load account %q: %w", accountID, err)
+	}
+	return account, nil
+}
+
+func (r *SQLiteRepository) ApplySale(ctx context.Context, sale Sale) (SaleResult, error) {
+	if sale.CreditsEarned > math.MaxInt64 {
+		return SaleResult{}, fmt.Errorf("credits earned exceed SQLite integer range")
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return SaleResult{}, err
+	}
+	defer tx.Rollback()
+	var previous SaleResult
+	err = tx.QueryRowContext(ctx, `SELECT operation_id, account_id, credits_earned, credits_result, lifetime_score_result FROM sale_operations WHERE operation_id = ?`, sale.OperationID).
+		Scan(&previous.OperationID, &previous.AccountID, &previous.CreditsEarned, &previous.Credits, &previous.LifetimeScore)
+	if err == nil {
+		if previous.AccountID != sale.AccountID || previous.CreditsEarned != sale.CreditsEarned {
+			return SaleResult{}, ErrOperationConflict
+		}
+		return previous, nil
+	}
+	if err != sql.ErrNoRows {
+		return SaleResult{}, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO accounts(account_id) VALUES (?) ON CONFLICT(account_id) DO NOTHING`, sale.AccountID); err != nil {
+		return SaleResult{}, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE accounts SET credits = credits + ?, lifetime_score = lifetime_score + ? WHERE account_id = ?`, sale.CreditsEarned, sale.CreditsEarned, sale.AccountID); err != nil {
+		return SaleResult{}, err
+	}
+	result := SaleResult{OperationID: sale.OperationID, AccountID: sale.AccountID, CreditsEarned: sale.CreditsEarned}
+	if err = tx.QueryRowContext(ctx, `SELECT credits, lifetime_score FROM accounts WHERE account_id = ?`, sale.AccountID).Scan(&result.Credits, &result.LifetimeScore); err != nil {
+		return SaleResult{}, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO sale_operations(operation_id, account_id, credits_earned, credits_result, lifetime_score_result) VALUES (?, ?, ?, ?, ?)`, result.OperationID, result.AccountID, result.CreditsEarned, result.Credits, result.LifetimeScore); err != nil {
+		return SaleResult{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return SaleResult{}, err
+	}
+	return result, nil
+}

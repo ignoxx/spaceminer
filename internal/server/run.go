@@ -9,11 +9,15 @@ import (
 	"net/http"
 
 	gamecontent "github.com/ignoxx/spaceminer/internal/content"
+	"github.com/ignoxx/spaceminer/internal/persistence"
 )
 
 func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 	if err := config.Validate(); err != nil {
 		return err
+	}
+	if ctx.Err() != nil {
+		return nil
 	}
 	sourceRoot, assetRoot := config.ContentDirectory, config.ContentAssetDirectory
 	snapshot, err := gamecontent.Load(sourceRoot, assetRoot)
@@ -26,7 +30,12 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 	for _, warning := range snapshot.Warnings() {
 		logger.Warn("content validation warning", "warning", warning)
 	}
-	app, err := NewWithSnapshot(config, snapshot)
+	repository, err := persistence.OpenSQLite(ctx, config.DatabasePath)
+	if err != nil {
+		return fmt.Errorf("prepare progression persistence before player ingress: %w", err)
+	}
+	defer repository.Close()
+	app, err := NewWithRepository(config, snapshot, repository, logger)
 	if err != nil {
 		return fmt.Errorf("configure content activation: %w", err)
 	}

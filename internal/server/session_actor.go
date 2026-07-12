@@ -108,11 +108,12 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		snapshot, snapshotErr := protocol.MarshalWorldInterestSnapshot(entities, message.asteroids, miningUpdates)
 		playerMining, miningErr := protocol.MarshalPlayerMining(message.mining.TargetID, message.mining.MiningIntent, message.mining.MiningActive, message.mining.Energy)
 		cargo, cargoErr := protocol.MarshalCargo(message.cargo.Used, message.cargo.Capacity, message.cargo.Items)
-		if err != nil || snapshotErr != nil || miningErr != nil || cargoErr != nil {
+		progression, progressionErr := protocol.MarshalProgression(message.progression.Credits, message.progression.LifetimeScore)
+		if err != nil || snapshotErr != nil || miningErr != nil || cargoErr != nil || progressionErr != nil {
 			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
 			return
 		}
-		ordered := append(initial[:len(initial)-1:len(initial)-1], snapshot, playerMining, cargo, initial[len(initial)-1])
+		ordered := append(initial[:len(initial)-1:len(initial)-1], snapshot, playerMining, cargo, progression, initial[len(initial)-1])
 		if !s.enqueueEssential(ordered...) {
 			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
 			return
@@ -158,6 +159,16 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		payload, err := protocol.MarshalLoot(message.Extracted)
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue loot update")
+		}
+	case ProgressionUpdate:
+		payload, err := protocol.MarshalProgression(message.Credits, message.LifetimeScore)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue progression update")
+		}
+	case SaleResult:
+		payload, err := protocol.MarshalSaleResult(message.Accepted, message.Reason, message.OperationID, message.CreditsEarned, message.Credits, message.LifetimeScore)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue sale result")
 		}
 	case sessionReplaced:
 		s.stop(ctx, websocket.StatusPolicyViolation, "session replaced by a newer connection")
@@ -228,6 +239,9 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 		case message.StopMining:
 			s.metrics.worldMessageQueued()
 			ctx.Send(s.world, stopMining{sessionID: s.sessionID, queuedAt: now})
+		case message.SellCargo:
+			s.metrics.worldMessageQueued()
+			ctx.Send(s.world, sellCargo{sessionID: s.sessionID, queuedAt: now})
 		default:
 			s.reject(ctx, "gameplay command required")
 		}
