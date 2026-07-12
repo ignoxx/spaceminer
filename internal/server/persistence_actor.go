@@ -58,6 +58,27 @@ type persistCoordinate struct {
 	value     exploration.SavedCoordinate
 }
 type retryPersistence struct{}
+type loadChatMutes struct{ replyTo *actor.PID }
+type chatMutesLoaded struct {
+	mutes []persistence.Mute
+	err   error
+}
+type storeChatMute struct {
+	mute    persistence.Mute
+	replyTo *actor.PID
+}
+type chatMuteStored struct {
+	mute persistence.Mute
+	err  error
+}
+type removeChatMute struct {
+	accountID string
+	replyTo   *actor.PID
+}
+type chatMuteRemoved struct {
+	accountID string
+	err       error
+}
 
 type coordinateRetryKey struct {
 	kind persistence.CoordinateKind
@@ -138,6 +159,15 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 		}
 	case retryPersistence:
 		a.retryPending()
+	case loadChatMutes:
+		mutes, err := a.repository.ListActiveMutes(context.Background(), time.Now())
+		ctx.Send(message.replyTo, chatMutesLoaded{mutes: mutes, err: err})
+	case storeChatMute:
+		err := a.repository.UpsertMute(context.Background(), message.mute)
+		ctx.Send(message.replyTo, chatMuteStored{mute: message.mute, err: err})
+	case removeChatMute:
+		err := a.repository.DeleteMute(context.Background(), message.accountID)
+		ctx.Send(message.replyTo, chatMuteRemoved{accountID: message.accountID, err: err})
 	}
 }
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -51,7 +52,8 @@ func startChatTest(t *testing.T, c ChatConfig, repo persistence.Repository) (*ac
 	if err != nil {
 		t.Fatal(err)
 	}
-	pid := engine.Spawn(newChatActor(c, repo), "chat", actor.WithID("test"))
+	persist := engine.Spawn(newPersistenceActor(repo, slog.Default()), "persistence", actor.WithID("chat-test"))
+	pid := engine.Spawn(newChatActor(c, persist), "chat", actor.WithID("test"))
 	t.Cleanup(func() { <-engine.Poison(pid).Done() })
 	return engine, pid
 }
@@ -109,6 +111,7 @@ func TestChatRateLengthMutePersistenceAndServerAuthorization(t *testing.T) {
 		t.Fatal("modified client gained admin authority")
 	}
 	engine.Send(chat, muteChatAccount{session: admin, accountID: "player", duration: time.Hour, at: now})
+	time.Sleep(10 * time.Millisecond)
 	engine.Send(chat, listChatMutes{session: admin, at: now})
 	listed := receive(t, ap.mutes)
 	if len(listed.Mutes) != 1 || listed.Mutes[0].AccountID != "player" {
@@ -119,6 +122,7 @@ func TestChatRateLengthMutePersistenceAndServerAuthorization(t *testing.T) {
 		t.Fatal("mute did not block publishing")
 	}
 	engine.Send(chat, unmuteChatAccount{session: admin, accountID: "player", at: now})
+	time.Sleep(10 * time.Millisecond)
 	engine.Send(chat, publishChat{session: player, text: "ok", at: now.Add(2 * time.Minute)})
 	receive(t, pp.messages)
 }

@@ -256,7 +256,7 @@ func (a *Application) Start() error {
 	}
 	a.engine = engine
 	a.persistence = engine.Spawn(newPersistenceActor(a.repository, a.logger), "persistence", actor.WithID("root"))
-	a.chat = engine.Spawn(newChatActor(a.chatConfig, a.repository), "chat", actor.WithID("root"))
+	a.chat = engine.Spawn(newChatActor(a.chatConfig, a.persistence), "chat", actor.WithID("root"))
 	if a.producer == nil {
 		a.producer = newWorldActor(a.ready, a.stopped, a.config, a.worldConfig, a.explorationTileSize, a.metrics, a.activator, a.persistence)
 	}

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -70,18 +69,19 @@ type chatParticipant struct {
 	session  *actor.PID
 }
 type chatActor struct {
-	config       ChatConfig
-	repository   persistence.Repository
-	participants map[string]chatParticipant
-	history      []protocol.ChatMessage
-	nextID       uint64
-	mutes        map[string]persistence.Mute
-	admins       map[string]struct{}
-	rate         map[string][]time.Time
-	known        map[string]string
+	config            ChatConfig
+	persistence       *actor.PID
+	participants      map[string]chatParticipant
+	history           []protocol.ChatMessage
+	nextID            uint64
+	mutes             map[string]persistence.Mute
+	admins            map[string]struct{}
+	rate              map[string][]time.Time
+	known             map[string]string
+	pendingModeration map[string]*actor.PID
 }
 
-func newChatActor(config ChatConfig, repository persistence.Repository) actor.Producer {
+func newChatActor(config ChatConfig, persistenceActor *actor.PID) actor.Producer {
 	return func() actor.Receiver {
 		admins := make(map[string]struct{}, len(config.AdministratorAccountIDs))
 		for _, id := range config.AdministratorAccountIDs {
@@ -89,17 +89,18 @@ func newChatActor(config ChatConfig, repository persistence.Repository) actor.Pr
 				admins[id] = struct{}{}
 			}
 		}
-		return &chatActor{config: config, repository: repository, participants: make(map[string]chatParticipant), mutes: make(map[string]persistence.Mute), admins: admins, rate: make(map[string][]time.Time), known: make(map[string]string)}
+		return &chatActor{config: config, persistence: persistenceActor, participants: make(map[string]chatParticipant), mutes: make(map[string]persistence.Mute), admins: admins, rate: make(map[string][]time.Time), known: make(map[string]string), pendingModeration: make(map[string]*actor.PID)}
 	}
 }
 func (a *chatActor) Receive(ctx *actor.Context) {
 	switch m := ctx.Message().(type) {
 	case actor.Started:
-		mutes, err := a.repository.ListActiveMutes(context.Background(), time.Now())
-		if err != nil {
-			panic(err)
+		ctx.Send(a.persistence, loadChatMutes{replyTo: ctx.PID()})
+	case chatMutesLoaded:
+		if m.err != nil {
+			panic(m.err)
 		}
-		for _, mute := range mutes {
+		for _, mute := range m.mutes {
 			a.mutes[mute.AccountID] = mute
 			a.known[mute.AccountID] = mute.DisplayName
 		}
@@ -114,6 +115,7 @@ func (a *chatActor) Receive(ctx *actor.Context) {
 				break
 			}
 		}
+		a.prune(time.Now())
 	case publishChat:
 		a.publish(ctx, m)
 	case muteChatAccount:
@@ -122,6 +124,50 @@ func (a *chatActor) Receive(ctx *actor.Context) {
 		a.list(ctx, m)
 	case unmuteChatAccount:
 		a.unmute(ctx, m)
+	case chatMuteStored:
+		requester := a.pendingModeration[m.mute.AccountID]
+		delete(a.pendingModeration, m.mute.AccountID)
+		if m.err != nil {
+			a.reject(ctx, requester, "could not persist mute")
+		} else {
+			a.mutes[m.mute.AccountID] = m.mute
+		}
+	case chatMuteRemoved:
+		requester := a.pendingModeration[m.accountID]
+		delete(a.pendingModeration, m.accountID)
+		if m.err != nil {
+			a.reject(ctx, requester, "could not persist unmute")
+		} else {
+			delete(a.mutes, m.accountID)
+		}
+	}
+}
+func (a *chatActor) prune(now time.Time) {
+	known := make(map[string]string)
+	for _, p := range a.participants {
+		known[p.identity.AccountID] = p.identity.DisplayName
+	}
+	for _, m := range a.history {
+		known[m.AccountID] = m.DisplayName
+	}
+	for id, m := range a.mutes {
+		if m.ExpiresAt.After(now) {
+			known[id] = m.DisplayName
+		}
+	}
+	a.known = known
+	for id, times := range a.rate {
+		recent := times[:0]
+		for _, at := range times {
+			if at.After(now.Add(-a.config.RateLimitWindow)) {
+				recent = append(recent, at)
+			}
+		}
+		if len(recent) == 0 {
+			delete(a.rate, id)
+		} else {
+			a.rate[id] = recent
+		}
 	}
 }
 func (a *chatActor) participant(pid *actor.PID) (chatParticipant, bool) {
@@ -155,7 +201,7 @@ func (a *chatActor) publish(ctx *actor.Context, m publishChat) {
 			return
 		}
 		delete(a.mutes, p.identity.AccountID)
-		_ = a.repository.DeleteMute(context.Background(), p.identity.AccountID)
+		ctx.Send(a.persistence, removeChatMute{accountID: p.identity.AccountID, replyTo: ctx.PID()})
 	}
 	cutoff := m.at.Add(-a.config.RateLimitWindow)
 	recent := a.rate[p.identity.AccountID][:0]
@@ -204,11 +250,8 @@ func (a *chatActor) mute(ctx *actor.Context, m muteChatAccount) {
 		return
 	}
 	mute := persistence.Mute{AccountID: m.accountID, DisplayName: targetName, MutedBy: admin.identity.AccountID, ExpiresAt: m.at.Add(m.duration)}
-	if strings.TrimSpace(m.accountID) == "" || a.repository.UpsertMute(context.Background(), mute) != nil {
-		a.reject(ctx, m.session, "could not persist mute")
-		return
-	}
-	a.mutes[m.accountID] = mute
+	ctx.Send(a.persistence, storeChatMute{mute: mute, replyTo: ctx.PID()})
+	a.pendingModeration[m.accountID] = m.session
 }
 func (a *chatActor) list(ctx *actor.Context, m listChatMutes) {
 	if _, ok := a.authorized(m.session); !ok {
@@ -219,7 +262,7 @@ func (a *chatActor) list(ctx *actor.Context, m listChatMutes) {
 	for id, mute := range a.mutes {
 		if !mute.ExpiresAt.After(m.at) {
 			delete(a.mutes, id)
-			_ = a.repository.DeleteMute(context.Background(), id)
+			ctx.Send(a.persistence, removeChatMute{accountID: id, replyTo: ctx.PID()})
 			continue
 		}
 		values = append(values, protocol.ActiveMute{AccountID: id, DisplayName: mute.DisplayName, ExpiresAt: mute.ExpiresAt})
@@ -232,9 +275,6 @@ func (a *chatActor) unmute(ctx *actor.Context, m unmuteChatAccount) {
 		a.reject(ctx, m.session, "administrator authorization required")
 		return
 	}
-	if err := a.repository.DeleteMute(context.Background(), m.accountID); err != nil {
-		a.reject(ctx, m.session, "could not persist unmute")
-		return
-	}
-	delete(a.mutes, m.accountID)
+	ctx.Send(a.persistence, removeChatMute{accountID: m.accountID, replyTo: ctx.PID()})
+	a.pendingModeration[m.accountID] = m.session
 }
