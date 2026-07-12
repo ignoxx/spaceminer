@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/ignoxx/spaceminer/internal/persistence"
 	"github.com/ignoxx/spaceminer/internal/protocol"
+	"github.com/ignoxx/spaceminer/internal/session"
 )
 
 const (
@@ -24,26 +25,28 @@ type spawnSession struct {
 	connection           *websocket.Conn
 	compatibilityVersion uint64
 	logger               *slog.Logger
+	sequence             uint64
 }
 
 type sessionSupervisor struct {
 	world               *actor.PID
 	chat                *actor.PID
+	identityProvider    session.IdentityProvider
 	nextSession         uint64
 	metrics             *serverMetrics
 	explorationTileSize float64
 }
 
-func newSessionSupervisor(world, chat *actor.PID, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
+func newSessionSupervisor(world, chat *actor.PID, identityProvider session.IdentityProvider, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
 	return func() actor.Receiver {
-		return &sessionSupervisor{world: world, chat: chat, metrics: metrics, explorationTileSize: explorationTileSize}
+		return &sessionSupervisor{world: world, chat: chat, identityProvider: identityProvider, metrics: metrics, explorationTileSize: explorationTileSize}
 	}
 }
 
 func (s *sessionSupervisor) Receive(ctx *actor.Context) {
 	if request, ok := ctx.Message().(spawnSession); ok {
 		s.nextSession++
-		ctx.SpawnChild(newSessionActor(request.connection, s.world, s.chat, request.compatibilityVersion, request.logger, s.metrics, s.explorationTileSize), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
+		ctx.SpawnChild(newSessionActor(request.connection, s.world, s.chat, s.identityProvider, request.compatibilityVersion, s.nextSession, request.logger, s.metrics, s.explorationTileSize), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
 	}
 }
 
@@ -61,11 +64,17 @@ type inboundFrame struct{ data []byte }
 type sessionIOFailed struct{ err error }
 type outboundFrame struct{ payload []byte }
 type outboundWritten struct{}
+type authenticationCompleted struct {
+	identity session.Identity
+	err      error
+}
 
 type sessionActor struct {
 	connection           *websocket.Conn
 	world                *actor.PID
 	chat                 *actor.PID
+	identityProvider     session.IdentityProvider
+	sequence             uint64
 	compatibilityVersion uint64
 	logger               *slog.Logger
 	phase                sessionPhase
@@ -80,10 +89,10 @@ type sessionActor struct {
 	inputEnabled         []byte
 }
 
-func newSessionActor(connection *websocket.Conn, world, chat *actor.PID, compatibilityVersion uint64, logger *slog.Logger, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
+func newSessionActor(connection *websocket.Conn, world, chat *actor.PID, identityProvider session.IdentityProvider, compatibilityVersion, sequence uint64, logger *slog.Logger, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
 	return func() actor.Receiver {
 		return &sessionActor{
-			connection: connection, world: world, chat: chat, compatibilityVersion: compatibilityVersion, logger: logger,
+			connection: connection, world: world, chat: chat, identityProvider: identityProvider, compatibilityVersion: compatibilityVersion, sequence: sequence, logger: logger,
 			outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), metrics: metrics, explorationTileSize: explorationTileSize,
 		}
 	}
@@ -100,6 +109,13 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		go s.livenessPump(ioCtx, ctx.Engine(), ctx.PID())
 	case inboundFrame:
 		s.handleInbound(ctx, message.data)
+	case authenticationCompleted:
+		if message.err != nil {
+			s.reject(ctx, "authentication rejected: "+message.err.Error())
+			return
+		}
+		s.metrics.worldMessageQueued()
+		ctx.Send(s.world, enterUniverse{identity: message.identity, authSequence: s.sequence, session: ctx.PID(), queuedAt: time.Now()})
 	case universeEntered:
 		s.sessionID = message.state.Identity.SessionID
 		s.phase = sessionAwaitingChat
@@ -273,16 +289,26 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 		}
 		s.phase = sessionAwaitingAuth
 	case sessionAwaitingAuth:
-		if strings.TrimSpace(message.DevelopmentIdentity) == "" {
-			s.reject(ctx, "DevAuth required")
+		credentials := session.Credentials{DevelopmentIdentity: message.DevelopmentIdentity, SteamWebAPITicket: message.SteamTicket}
+		if strings.TrimSpace(credentials.DevelopmentIdentity) == "" && len(credentials.SteamWebAPITicket) == 0 {
+			if _, development := s.identityProvider.(session.DevAuthProvider); development {
+				s.reject(ctx, "DevAuth required")
+			} else {
+				s.reject(ctx, "authentication credentials required")
+			}
 			return
 		}
 		s.phase = sessionAwaitingWorld
 		// Connection-level deadlines, including recovery when WorldActor does
 		// not answer after a restart, belong to the session resilience work in
 		// issue #18. The client handshake timeout closes this MVP connection.
-		s.metrics.worldMessageQueued()
-		ctx.Send(s.world, enterUniverse{localIdentity: message.DevelopmentIdentity, session: ctx.PID(), queuedAt: time.Now()})
+		provider, sequence, engine, pid := s.identityProvider, s.sequence, ctx.Engine(), ctx.PID()
+		go func() {
+			authCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			identity, authErr := provider.Authenticate(authCtx, credentials, sequence)
+			engine.Send(pid, authenticationCompleted{identity: identity, err: authErr})
+		}()
 	case sessionLive:
 		now := time.Now()
 		switch {

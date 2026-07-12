@@ -46,6 +46,7 @@ type Config struct {
 	World                 WorldConfig
 	ExplorationTileSize   float64
 	Chat                  ChatConfig
+	IdentityProvider      session.IdentityProvider
 }
 
 type WorldConfig struct {
@@ -75,6 +76,7 @@ func DefaultConfig() Config {
 		DatabasePath:        "spaceminer.db",
 		ExplorationTileSize: 1000,
 		Chat:                defaultChatConfig(),
+		IdentityProvider:    session.DevAuthProvider{},
 		Interest: InterestConfig{
 			CellSize: 500, NearRadius: 1000, FarRadius: 2000, LeaveHysteresis: .10,
 			NearUpdateEveryTicks: 1, FarUpdateEveryTicks: 5, DisconnectGrace: 60 * time.Second,
@@ -107,6 +109,14 @@ func (c Config) Validate() error {
 	}
 	if c.ExplorationTileSize <= 0 {
 		return fmt.Errorf("exploration tile size must be positive")
+	}
+	if c.IdentityProvider == nil {
+		return fmt.Errorf("identity provider is required")
+	}
+	if validator, ok := c.IdentityProvider.(interface{ Validate() error }); ok {
+		if err := validator.Validate(); err != nil {
+			return fmt.Errorf("identity provider: %w", err)
+		}
 	}
 	if err := c.Chat.validate(); err != nil {
 		return err
@@ -141,6 +151,7 @@ type Application struct {
 	logger               *slog.Logger
 	activator            *gamecontent.Activator
 	compatibilityVersion uint64
+	identityProvider     session.IdentityProvider
 	config               InterestConfig
 	chatConfig           ChatConfig
 	worldConfig          WorldConfig
@@ -209,6 +220,7 @@ func NewWithRepository(config Config, snapshot *gamecontent.Snapshot, repository
 		explorationTileSize:  config.ExplorationTileSize,
 		metrics:              &serverMetrics{},
 		compatibilityVersion: config.CompatibilityVersion,
+		identityProvider:     config.IdentityProvider,
 		repository:           repository,
 		logger:               logger,
 		activator:            activator,
@@ -261,7 +273,7 @@ func (a *Application) Start() error {
 		a.producer = newWorldActor(a.ready, a.stopped, a.config, a.worldConfig, a.explorationTileSize, a.metrics, a.activator, a.persistence)
 	}
 	a.world = engine.Spawn(a.producer, "world", actor.WithID("root"))
-	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.chat, a.metrics, a.explorationTileSize), "sessions", actor.WithID("root"))
+	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.chat, a.identityProvider, a.metrics, a.explorationTileSize), "sessions", actor.WithID("root"))
 	a.started = true
 	return nil
 }
@@ -351,6 +363,7 @@ type worldActor struct {
 	shipDefinitions     map[string]string
 	sessions            map[string]worldSession
 	accounts            map[string]string
+	authoritySequences  map[string]uint64
 	disconnected        map[string]time.Time
 	versions            map[string]uint64
 	grid                *interest.Grid
@@ -401,6 +414,10 @@ const (
 )
 
 type enterUniverse struct {
+	identity     session.Identity
+	authSequence uint64
+	// localIdentity is an actor-level DevAuth test seam. Network sessions always
+	// arrive with identity already verified by their configured provider.
 	localIdentity string
 	session       *actor.PID
 	queuedAt      time.Time
@@ -408,6 +425,7 @@ type enterUniverse struct {
 type pendingUniverseEntry struct {
 	identity session.Identity
 	session  *actor.PID
+	sequence uint64
 }
 type universeEntered struct {
 	state        session.InitialState
@@ -542,7 +560,7 @@ func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldC
 		cells.SetWorldRules(world, biomes)
 		return &worldActor{
 			ready: ready, stopped: stopped, ships: make(map[string]movement.State), shipDefinitions: make(map[string]string), sessions: make(map[string]worldSession),
-			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
+			accounts: make(map[string]string), authoritySequences: make(map[string]uint64), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
 			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
 			content: content, cells: cells, persistence: persistenceActor, progression: make(map[string]persistence.Account), explorationTileSize: explorationTileSize,
 			miners: make(map[string]*mining.Player), expeditions: make(map[string]*expedition), cargoOrigins: make(map[string]map[string]map[string]uint32), asteroids: cells.Asteroids(), asteroidEntities: make(map[string]ecs.Entity), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)), autopilot: make(map[string]string),
@@ -567,17 +585,22 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		request := ctx.Message().(enterUniverse)
 		w.metrics.worldMessageHandled(request.queuedAt)
 		w.nextSession++
-		identity, err := session.AuthenticateDevelopment(request.localIdentity, w.nextSession)
-		if err != nil {
-			ctx.Send(request.session, universeEntryRejected{reason: err.Error()})
-			return
+		if request.identity.AccountID == "" {
+			identity, err := session.AuthenticateDevelopment(request.localIdentity, w.nextSession)
+			if err != nil {
+				ctx.Send(request.session, universeEntryRejected{reason: err.Error()})
+				return
+			}
+			request.identity = identity
+		} else {
+			request.identity.SessionID = fmt.Sprintf("%s:%d", request.identity.AccountID, w.nextSession)
 		}
-		pending := pendingUniverseEntry{identity: identity, session: request.session}
-		if account, exists := w.progression[identity.AccountID]; exists {
+		pending := pendingUniverseEntry{identity: request.identity, session: request.session, sequence: request.authSequence}
+		if account, exists := w.progression[request.identity.AccountID]; exists {
 			w.finishUniverseEntry(ctx, pending, account)
 			return
 		}
-		ctx.Send(w.persistence, loadAccount{accountID: identity.AccountID, replyTo: ctx.PID(), request: pending})
+		ctx.Send(w.persistence, loadAccount{accountID: request.identity.AccountID, replyTo: ctx.PID(), request: pending})
 	case accountLoaded:
 		loaded := ctx.Message().(accountLoaded)
 		if loaded.err != nil {
@@ -983,6 +1006,13 @@ func (w *worldActor) publishSocial(ctx *actor.Context, loaded socialProgressionL
 
 func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniverseEntry, account persistence.Account) {
 	identity := request.identity
+	if previous := w.authoritySequences[identity.AccountID]; request.sequence != 0 && previous >= request.sequence {
+		ctx.Send(request.session, universeEntryRejected{reason: "a newer session is already active"})
+		return
+	}
+	if strings.HasPrefix(identity.DisplayName, "Steam player ") && account.DisplayName != "" {
+		identity.DisplayName = account.DisplayName
+	}
 	account.DisplayName = identity.DisplayName
 	w.ensureUsableSelectedShip(&account)
 	w.progression[identity.AccountID] = account
@@ -1005,6 +1035,9 @@ func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniv
 	w.ensureMiner(shipID)
 	connected := worldSession{accountID: identity.AccountID, shipID: shipID, actor: request.session, interest: make(map[string]relevanceTier), lastPublished: make(map[string]uint64), asteroids: make(map[string]bool)}
 	w.accounts[identity.AccountID] = identity.SessionID
+	if request.sequence != 0 {
+		w.authoritySequences[identity.AccountID] = request.sequence
+	}
 	w.sessions[identity.SessionID] = connected
 	w.syncWorldCells(ctx, now)
 	w.updateAsteroidPositions(now)
