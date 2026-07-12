@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 9
+const CurrentCompatibilityVersion uint64 = 10
 
 type TravelMode uint8
 
@@ -27,6 +27,7 @@ const (
 
 type ClientMessage struct {
 	CompatibilityVersion                       uint64
+	SteamTicket                                []byte
 	DevelopmentIdentity                        string
 	MoveTo                                     *movement.Point
 	AutopilotDestinationID                     *string
@@ -136,6 +137,12 @@ func MarshalDevAuth(identity string) ([]byte, error) {
 	}})
 }
 
+func MarshalSteamAuth(ticket []byte) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SteamAuth{
+		SteamAuth: &spaceminerpb.SteamAuth{WebApiTicket: ticket},
+	}})
+}
+
 func UnmarshalClient(data []byte) (ClientMessage, error) {
 	var envelope spaceminerpb.ClientEnvelope
 	if err := proto.Unmarshal(data, &envelope); err != nil {
@@ -146,6 +153,8 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		return ClientMessage{CompatibilityVersion: payload.Hello.CompatibilityVersion}, nil
 	case *spaceminerpb.ClientEnvelope_DevAuth:
 		return ClientMessage{DevelopmentIdentity: payload.DevAuth.LocalIdentity}, nil
+	case *spaceminerpb.ClientEnvelope_SteamAuth:
+		return ClientMessage{SteamTicket: append([]byte(nil), payload.SteamAuth.WebApiTicket...)}, nil
 	case *spaceminerpb.ClientEnvelope_MoveTo:
 		if payload.MoveTo.Destination == nil {
 			return ClientMessage{}, fmt.Errorf("MoveTo has no destination")

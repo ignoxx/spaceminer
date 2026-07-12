@@ -10,10 +10,14 @@ import (
 	"syscall"
 
 	"github.com/ignoxx/spaceminer/internal/server"
+	"github.com/ignoxx/spaceminer/internal/session"
 )
 
 func main() {
 	config := server.DefaultConfig()
+	authMode := flag.String("auth", "dev", "identity provider: dev or steam")
+	steamAppID := flag.Uint("steam-app-id", 0, "Steam application ID (production Steam auth)")
+	steamIdentity := flag.String("steam-web-api-identity", "", "identity passed to Steam GetAuthTicketForWebApi and AuthenticateUserTicket")
 	flag.DurationVar(&config.ShutdownTimeout, "shutdown-timeout", config.ShutdownTimeout, "maximum graceful shutdown time")
 	flag.StringVar(&config.ListenAddress, "listen", config.ListenAddress, "HTTP address for the game WebSocket")
 	flag.StringVar(&config.MetricsListenAddress, "metrics-listen", config.MetricsListenAddress, "loopback HTTP address for load metrics")
@@ -37,6 +41,15 @@ func main() {
 	flag.Uint64Var(&config.Interest.FarUpdateEveryTicks, "interest-far-update-ticks", config.Interest.FarUpdateEveryTicks, "far-tier update interval in world ticks")
 	flag.DurationVar(&config.Interest.DisconnectGrace, "disconnect-grace", config.Interest.DisconnectGrace, "time an unexpectedly disconnected ship remains in the live world")
 	flag.Parse()
+	switch *authMode {
+	case "dev":
+		config.IdentityProvider = session.DevAuthProvider{}
+	case "steam":
+		config.IdentityProvider = &session.SteamProvider{AppID: uint32(*steamAppID), PublisherKey: os.Getenv("STEAM_WEB_API_PUBLISHER_KEY"), Identity: *steamIdentity}
+	default:
+		slog.Error("invalid authentication mode", "mode", *authMode)
+		os.Exit(1)
+	}
 	if chatAdmins != "" {
 		config.Chat.AdministratorAccountIDs = strings.Split(chatAdmins, ",")
 	}

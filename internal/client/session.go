@@ -4,6 +4,7 @@ package client
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -41,6 +42,45 @@ type EntityEvent struct {
 	ActiveMutes         *spaceminerpb.ActiveMutes
 }
 
+// Authenticator supplies the provider-specific handshake message. A production
+// Steam adapter implements TicketSource with GetAuthTicketForWebApi and waits
+// for GetTicketForWebApiResponse_t before returning the ticket bytes.
+type Authenticator interface {
+	Handshake(context.Context) ([]byte, error)
+}
+
+type DevAuthenticator struct{ LocalIdentity string }
+
+func (a DevAuthenticator) Handshake(_ context.Context) ([]byte, error) {
+	return protocol.MarshalDevAuth(a.LocalIdentity)
+}
+
+type TicketSource interface {
+	WebAPIAuthTicket(context.Context, string) ([]byte, error)
+}
+
+type SteamAuthenticator struct {
+	Identity string
+	Tickets  TicketSource
+}
+
+func (a SteamAuthenticator) Handshake(ctx context.Context) ([]byte, error) {
+	if a.Tickets == nil {
+		return nil, fmt.Errorf("Steam ticket source is required")
+	}
+	if strings.TrimSpace(a.Identity) == "" {
+		return nil, fmt.Errorf("Steam Web API identity is required")
+	}
+	ticket, err := a.Tickets.WebAPIAuthTicket(ctx, a.Identity)
+	if err != nil {
+		return nil, fmt.Errorf("obtain Steam Web API auth ticket: %w", err)
+	}
+	if len(ticket) == 0 {
+		return nil, fmt.Errorf("Steam returned an empty Web API auth ticket")
+	}
+	return protocol.MarshalSteamAuth(ticket)
+}
+
 func EnterUniverse(ctx context.Context, address, localIdentity string) (session.InitialState, error) {
 	connected, err := Connect(ctx, address, localIdentity)
 	if err != nil {
@@ -51,6 +91,10 @@ func EnterUniverse(ctx context.Context, address, localIdentity string) (session.
 }
 
 func Connect(ctx context.Context, address, localIdentity string) (*GameSession, error) {
+	return ConnectAuthenticated(ctx, address, DevAuthenticator{LocalIdentity: localIdentity})
+}
+
+func ConnectAuthenticated(ctx context.Context, address string, authenticator Authenticator) (*GameSession, error) {
 	connection, _, err := websocket.Dial(ctx, address, nil)
 	if err != nil {
 		return nil, fmt.Errorf("connect to game server: %w", err)
@@ -60,7 +104,10 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 	if err != nil {
 		return fail(err)
 	}
-	auth, err := protocol.MarshalDevAuth(localIdentity)
+	if authenticator == nil {
+		return fail(fmt.Errorf("client authenticator is required"))
+	}
+	auth, err := authenticator.Handshake(ctx)
 	if err != nil {
 		return fail(err)
 	}

@@ -24,12 +24,14 @@ message ClientEnvelope {
     MuteAccount mute_account = 16;
     ListActiveMutes list_active_mutes = 17;
     UnmuteAccount unmute_account = 18;
+    SteamAuth steam_auth = 19;
   }
 }
 
 message ClientHello { uint64 compatibility_version = 1; }
 
 message DevAuth { string local_identity = 1; }
+message SteamAuth { bytes web_api_ticket = 1; }
 
 message QuantizedPoint { sint32 x = 1; sint32 y = 2; }
 
