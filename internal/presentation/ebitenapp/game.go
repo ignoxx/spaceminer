@@ -55,10 +55,12 @@ type game struct {
 	worldMapOpen        bool
 	settingsOpen        bool
 	notifications       []notification
+	seenNotifications   map[string]struct{}
 	width, height       int
 	frame               frameStats
 	updateStarted       time.Time
-	corrections         uint64
+	rebindingAction     string
+	bindingFeedback     string
 }
 
 type uiPalette struct{ space, star, cyan, cyanSoft, amber, panel, text, muted color.RGBA }
@@ -154,6 +156,7 @@ func (g *game) Update() error {
 			if event.Recovery != nil {
 				g.flights = make(map[string]*gameclient.Flight)
 				g.asteroids = make(map[string]asteroidView)
+				g.travel = recoveredTravel(event.Recovery.Interest.Entities, g.session.Initial.World.PlayerShipID)
 				for _, update := range event.Recovery.Interest.Entities {
 					start, destination := movement.Dequantize(update.Start.X, update.Start.Y), movement.Dequantize(update.Destination.X, update.Destination.Y)
 					g.flights[update.ShipId] = &gameclient.Flight{State: movement.State{Position: start, Destination: destination, Speed: float64(update.Speed) / movement.UnitsPerWireUnit, UpdatedAt: time.UnixMilli(update.ServerTimeMillis)}}
@@ -201,17 +204,19 @@ func (g *game) Update() error {
 				g.cargo = event.Cargo
 				continue
 			}
-			if event.Loot != nil {
-				for _, item := range event.Loot.Extracted {
-					g.notifications = append(g.notifications, notification{Kind: notificationCollection, Message: fmt.Sprintf("Collected %d %s", item.Quantity, item.ResourceId), At: now})
-				}
+			if event.PersonalMap != nil {
+				g.personalMap = personalMapFromWire(event.PersonalMap)
 				continue
 			}
-			if event.PersonalMap != nil {
-				before := len(g.personalMap.Biomes)
-				g.personalMap = personalMapFromWire(event.PersonalMap)
-				if len(g.personalMap.Biomes) > before {
-					g.notifications = append(g.notifications, notification{Kind: notificationDiscovery, Message: "Personal map expanded", At: now})
+			if event.ProgressNotification != nil {
+				if g.seenNotifications == nil {
+					g.seenNotifications = map[string]struct{}{}
+				}
+				if _, seen := g.seenNotifications[event.ProgressNotification.Id]; !seen {
+					if value, ok := notificationFromWire(event.ProgressNotification, now); ok {
+						g.notifications = append(g.notifications, value)
+						g.seenNotifications[event.ProgressNotification.Id] = struct{}{}
+					}
 				}
 				continue
 			}
@@ -239,7 +244,6 @@ func (g *game) Update() error {
 			}
 			flight.Correct(state, now)
 			if update.ShipId == g.session.Initial.World.PlayerShipID {
-				g.corrections++
 				g.travel.ApplyAuthoritative(update)
 			}
 		default:
@@ -248,6 +252,19 @@ func (g *game) Update() error {
 	}
 input:
 	g.notifications = visibleNotifications(g.notifications, now, g.settings.ReducedEffects)
+	if g.rebindingAction != "" {
+		for _, key := range inpututil.AppendJustPressedKeys(nil) {
+			if err := assignBinding(&g.settings, g.rebindingAction, key.String()); err != nil {
+				g.bindingFeedback = err.Error()
+			} else {
+				g.bindingFeedback = "Saved " + g.rebindingAction + " = " + key.String()
+				g.rebindingAction = ""
+				_ = SaveSettings(g.settingsPath, g.settings)
+			}
+			return nil
+		}
+		return nil
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
 		if g.chatTyping && strings.TrimSpace(g.chatInput) != "" {
 			if err := g.session.PublishChat(context.Background(), g.chatInput); err != nil {
@@ -334,6 +351,17 @@ input:
 		}
 	}
 	overInteractive := g.uiAt(float32(x), float32(y), layout) || interactiveAt(float32(x), float32(y), g.scene)
+	if !pressed {
+		if _, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
+			overInteractive = true
+		}
+		if _, hit := asteroidAt(world, g.asteroids, now, 28); hit {
+			overInteractive = true
+		}
+		if shipAt(world, g.flights, g.session.Initial.World.PlayerShipID, now, 28) {
+			overInteractive = true
+		}
+	}
 	if pressed && !overInteractive {
 		if savedID, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
 			if g.travel.SelectSaved(g.personalMap, savedID) {
@@ -370,9 +398,29 @@ input:
 	return nil
 }
 
+func shipAt(world movement.Point, flights map[string]*gameclient.Flight, ownID string, now time.Time, radius float64) bool {
+	for id, flight := range flights {
+		if id != ownID && math.Hypot(world.X-flight.State.At(now).Position.X, world.Y-flight.State.At(now).Position.Y) <= radius {
+			return true
+		}
+	}
+	return false
+}
+
+func recoveredTravel(updates []*spaceminerpb.MovementUpdate, playerShipID string) gameclient.TravelPresentation {
+	var result gameclient.TravelPresentation
+	for _, update := range updates {
+		if update.ShipId == playerShipID {
+			result.ApplyAuthoritative(update)
+			break
+		}
+	}
+	return result
+}
+
 func (g *game) worldMapDestinationAt(x, y float32, layout interfaceLayout) (string, bool) {
 	r := layout.Map
-	startX, startY := r.x+r.width*.72, r.y+120
+	startX, startY := r.x+r.width*.72, r.y+210
 	if x < startX || x > r.x+r.width-20 || y < startY {
 		return "", false
 	}
@@ -416,24 +464,22 @@ func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
 	case 7:
 		g.settings.Panels["minimap"] = !g.settings.Panels["minimap"]
 	case 8:
-		g.cycleBinding("world_map")
+		g.beginRebind("world_map")
 	case 9:
-		g.cycleBinding("mine")
+		g.beginRebind("diagnostics")
 	case 10:
-		g.cycleBinding("diagnostics")
+		g.beginRebind("mine")
+	case 11:
+		g.beginRebind("cancel_autopilot")
+	case 12:
+		g.beginRebind("settings")
 	}
 	_ = SaveSettings(g.settingsPath, g.settings)
 }
 
-func (g *game) cycleBinding(action string) {
-	choices := map[string][]string{"world_map": {"Tab", "M"}, "mine": {"Space", "M"}, "diagnostics": {"F3", "D"}}[action]
-	for i, value := range choices {
-		if g.settings.Bindings[action] == value {
-			g.settings.Bindings[action] = choices[(i+1)%len(choices)]
-			return
-		}
-	}
-	g.settings.Bindings[action] = choices[0]
+func (g *game) beginRebind(action string) {
+	g.rebindingAction = action
+	g.bindingFeedback = "Press a unique key for " + action
 }
 
 func (g *game) justPressed(action string) bool {

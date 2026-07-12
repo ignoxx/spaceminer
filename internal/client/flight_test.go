@@ -49,8 +49,11 @@ func TestDestinationInputCapturesHeldLMBAndCapsRate(t *testing.T) {
 	if _, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(50*time.Millisecond)); sent {
 		t.Fatal("sent above 10 Hz")
 	}
-	if _, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(100*time.Millisecond)); !sent {
-		t.Fatal("captured drag was blocked by hover")
+	if _, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(100*time.Millisecond)); sent {
+		t.Fatal("drag leaked through crossed interactive target")
+	}
+	if _, sent := input.Update(false, true, movement.Point{X: 3}, false, now.Add(200*time.Millisecond)); sent {
+		t.Fatal("cancelled gesture resumed before release")
 	}
 	if _, sent := input.Update(false, false, movement.Point{}, false, now.Add(101*time.Millisecond)); sent {
 		t.Fatal("release sent stop")

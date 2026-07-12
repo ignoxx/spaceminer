@@ -28,26 +28,27 @@ type GameSession struct {
 }
 
 type EntityEvent struct {
-	Movement            *spaceminerpb.MovementUpdate
-	LeftEntityID        string
-	PublicContent       *session.PublicContent
-	Asteroid            *spaceminerpb.AsteroidState
-	PlayerMining        *spaceminerpb.PlayerMiningState
-	Mining              *spaceminerpb.MiningUpdate
-	Cargo               *spaceminerpb.CargoUpdate
-	Loot                *spaceminerpb.LootUpdate
-	Progression         *spaceminerpb.AccountProgression
-	PersonalMap         *spaceminerpb.PersonalMap
-	SaleResult          *spaceminerpb.SaleResult
-	PurchaseResult      *spaceminerpb.PurchaseResult
-	ShipSelectionResult *spaceminerpb.ShipSelectionResult
-	Profile             *spaceminerpb.PublicProfile
-	Leaderboard         *spaceminerpb.Leaderboard
-	ChatMessage         *spaceminerpb.ChatMessage
-	ChatRejected        *spaceminerpb.ChatRejected
-	ActiveMutes         *spaceminerpb.ActiveMutes
-	SafeLogoutResult    *spaceminerpb.SafeLogoutResult
-	Recovery            *spaceminerpb.RecoverySnapshot
+	Movement             *spaceminerpb.MovementUpdate
+	LeftEntityID         string
+	PublicContent        *session.PublicContent
+	Asteroid             *spaceminerpb.AsteroidState
+	PlayerMining         *spaceminerpb.PlayerMiningState
+	Mining               *spaceminerpb.MiningUpdate
+	Cargo                *spaceminerpb.CargoUpdate
+	Loot                 *spaceminerpb.LootUpdate
+	Progression          *spaceminerpb.AccountProgression
+	PersonalMap          *spaceminerpb.PersonalMap
+	SaleResult           *spaceminerpb.SaleResult
+	PurchaseResult       *spaceminerpb.PurchaseResult
+	ShipSelectionResult  *spaceminerpb.ShipSelectionResult
+	Profile              *spaceminerpb.PublicProfile
+	Leaderboard          *spaceminerpb.Leaderboard
+	ChatMessage          *spaceminerpb.ChatMessage
+	ChatRejected         *spaceminerpb.ChatRejected
+	ActiveMutes          *spaceminerpb.ActiveMutes
+	SafeLogoutResult     *spaceminerpb.SafeLogoutResult
+	Recovery             *spaceminerpb.RecoverySnapshot
+	ProgressNotification *spaceminerpb.ProgressNotification
 }
 
 // Authenticator supplies the provider-specific handshake message. A production
@@ -450,6 +451,9 @@ func (s *GameSession) readEvents() {
 		}
 		if v := envelope.GetSafeLogoutResult(); v != nil {
 			s.Events <- EntityEvent{SafeLogoutResult: v}
+		}
+		if v := envelope.GetProgressNotification(); v != nil {
+			s.Events <- EntityEvent{ProgressNotification: v}
 		}
 	}
 }

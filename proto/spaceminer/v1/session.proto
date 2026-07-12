@@ -88,10 +88,20 @@ message ServerEnvelope {
     SafeLogoutResult safe_logout_result = 25;
     RecoveryStarted recovery_started = 26;
     RecoverySnapshot recovery_snapshot = 27;
+    ProgressNotification progress_notification = 28;
   }
 }
 
 message SafeLogoutResult { bool accepted = 1; string reason = 2; }
+enum ProgressNotificationKind {
+  PROGRESS_NOTIFICATION_KIND_UNSPECIFIED = 0;
+  PROGRESS_NOTIFICATION_DISCOVERY = 1;
+  PROGRESS_NOTIFICATION_ACHIEVEMENT = 2;
+  PROGRESS_NOTIFICATION_TITLE = 3;
+  PROGRESS_NOTIFICATION_SHIP_UNLOCK = 4;
+  PROGRESS_NOTIFICATION_COLLECTION_MILESTONE = 5;
+}
+message ProgressNotification { string id = 1; ProgressNotificationKind kind = 2; string label = 3; }
 message RecoveryStarted {}
 message RecoverySnapshot {
   InterestSnapshot interest = 1;

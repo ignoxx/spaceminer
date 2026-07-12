@@ -24,6 +24,39 @@ func TestSettingsRoundTripAndNormalize(t *testing.T) {
 	}
 }
 
+func TestBindingRejectsConflictAndPersistsUniqueAssignment(t *testing.T) {
+	s := DefaultSettings()
+	if err := assignBinding(&s, "mine", "Tab"); err == nil {
+		t.Fatal("accepted duplicate binding")
+	}
+	if err := assignBinding(&s, "mine", "M"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := SaveSettings(path, s); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadSettings(path)
+	if err != nil || loaded.Bindings["mine"] != "M" {
+		t.Fatalf("loaded=%+v err=%v", loaded.Bindings, err)
+	}
+}
+
+func TestSettingsNormalizationRepairsPersistedCollisionsDeterministically(t *testing.T) {
+	s := DefaultSettings()
+	s.Bindings["world_map"] = "Space"
+	s.Bindings["mine"] = "Space"
+	s.normalize()
+	seen := map[string]bool{}
+	for _, action := range bindingActions() {
+		key := s.Bindings[action]
+		if seen[key] {
+			t.Fatalf("collision remained in %+v", s.Bindings)
+		}
+		seen[key] = true
+	}
+}
+
 func TestResponsiveLayoutKeepsPanelsEdgeAnchored(t *testing.T) {
 	standard := layoutFor(2560, 1440, 1)
 	wide := layoutFor(3440, 1440, 1)
@@ -50,8 +83,11 @@ func TestNotificationTimingUsesElapsedTime(t *testing.T) {
 }
 
 func TestDiagnosticsReportUnavailableValuesHonestly(t *testing.T) {
-	lines := diagnosticLines(144, time.Millisecond, 2*time.Millisecond, 20*time.Millisecond, 8, 512, 12, 10, "rev-1", 3)
+	lines := diagnosticLines(144, time.Millisecond, 2*time.Millisecond, 20*time.Millisecond, 8, 512, 12, "rev-1")
 	if lines[3] != "TRAFFIC IN 8 msg / 512 B  OUT unavailable" || lines[5] != "INTEREST server-filtered  GRID unavailable" {
 		t.Fatalf("lines = %v", lines)
+	}
+	if lines[4] != "ENTITIES 12 subscribed  VISIBLE/DRAWN unavailable" || lines[7] != "CORRECTIONS unavailable" {
+		t.Fatalf("truthful lines = %v", lines)
 	}
 }

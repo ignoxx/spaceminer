@@ -106,6 +106,22 @@ func TestRadiationHullHonorsSafeZoneAndResistanceBoundary(t *testing.T) {
 	}
 }
 
+func TestProgressionNotificationsAreAuthoritativeDistinctAndIdempotent(t *testing.T) {
+	before := persistence.Account{Discoveries: map[string]struct{}{}, Achievements: map[string]struct{}{}, Titles: map[string]struct{}{}}
+	after := before.Clone()
+	after.Discoveries["ferrite"] = struct{}{}
+	after.Achievements["collector"] = struct{}{}
+	after.Titles["Prospector"] = struct{}{}
+	content := gamecontent.Public{Achievements: []gamecontent.Achievement{{ID: "collector", Name: "Collector", Condition: "discoveries", Title: "Prospector"}}, Ships: []gamecontent.Ship{{ID: "scout", Name: "Scout", RequiredAchievementID: "collector"}}}
+	events := progressionNotificationUpdates(before, after, []string{"collector"}, content)
+	if len(events) != 5 {
+		t.Fatalf("events=%+v", events)
+	}
+	if repeated := progressionNotificationUpdates(after, after, nil, content); len(repeated) != 0 {
+		t.Fatalf("repeated=%+v", repeated)
+	}
+}
+
 func TestRadiationElapsedIsDelayedTickAndFrameRateIndependent(t *testing.T) {
 	start := time.Unix(100, 0)
 	if got := boundedRadiationElapsed(start, start.Add(350*time.Millisecond)); got != 350*time.Millisecond {

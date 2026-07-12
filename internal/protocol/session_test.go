@@ -76,6 +76,23 @@ func TestPlayerMiningCarriesAuthoritativeExpeditionVitals(t *testing.T) {
 		t.Fatalf("player mining = %+v", got)
 	}
 }
+
+func TestProgressNotificationRequiresAuthoritativeIdentityAndKind(t *testing.T) {
+	if _, err := MarshalProgressNotification("", spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY, "Ferrite"); err == nil {
+		t.Fatal("accepted notification without id")
+	}
+	payload, err := MarshalProgressNotification("discovery:ferrite", spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY, "Ferrite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := UnmarshalServer(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := message.GetProgressNotification(); got == nil || got.Id != "discovery:ferrite" {
+		t.Fatalf("notification=%+v", got)
+	}
+}
 func TestProtocolRoundTrip(t *testing.T) {
 	helloBytes, err := MarshalClientHello(CurrentCompatibilityVersion)
 	if err != nil {

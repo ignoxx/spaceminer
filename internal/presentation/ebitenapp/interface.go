@@ -8,6 +8,7 @@ import (
 
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
 type interfaceLayout struct {
@@ -46,6 +47,18 @@ type notification struct {
 	Kind    notificationKind
 	Message string
 	At      time.Time
+}
+
+func notificationFromWire(value *spaceminerpb.ProgressNotification, at time.Time) (notification, bool) {
+	if value == nil || value.Id == "" || value.Label == "" {
+		return notification{}, false
+	}
+	kinds := map[spaceminerpb.ProgressNotificationKind]notificationKind{spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY: notificationDiscovery, spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_ACHIEVEMENT: notificationAchievement, spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_TITLE: notificationTitle, spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_SHIP_UNLOCK: notificationShip, spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_COLLECTION_MILESTONE: notificationCollection}
+	kind, ok := kinds[value.Kind]
+	if !ok {
+		return notification{}, false
+	}
+	return notification{Kind: kind, Message: value.Label, At: at}, true
 }
 
 func notificationLifetime(reduced bool) time.Duration {
@@ -115,14 +128,14 @@ func (s *frameStats) finish(now time.Time) {
 	s.Frames++
 }
 
-func diagnosticLines(fps float64, update, draw, ping time.Duration, inboundMessages, inboundBytes uint64, visible, drawn int, content string, corrections uint64) []string {
+func diagnosticLines(fps float64, update, draw, ping time.Duration, inboundMessages, inboundBytes uint64, subscribed int, content string) []string {
 	return []string{
 		fmt.Sprintf("FPS %.0f  FRAME %.2f ms", fps, durationMillis(update+draw)),
 		fmt.Sprintf("UPDATE %.2f ms  DRAW %.2f ms", durationMillis(update), durationMillis(draw)),
 		fmt.Sprintf("PING %.0f ms", durationMillis(ping)),
-		fmt.Sprintf("TRAFFIC IN %d msg / %d B  OUT unavailable", inboundMessages, inboundBytes), fmt.Sprintf("ENTITIES %d visible / %d drawn", visible, drawn),
+		fmt.Sprintf("TRAFFIC IN %d msg / %d B  OUT unavailable", inboundMessages, inboundBytes), fmt.Sprintf("ENTITIES %d subscribed  VISIBLE/DRAWN unavailable", subscribed),
 		"INTEREST server-filtered  GRID unavailable", "CONTENT " + content,
-		fmt.Sprintf("CORRECTIONS %d", corrections),
+		"CORRECTIONS unavailable",
 	}
 }
 func durationMillis(v time.Duration) float64 { return float64(v) / float64(time.Millisecond) }

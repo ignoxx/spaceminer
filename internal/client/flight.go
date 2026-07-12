@@ -83,8 +83,8 @@ func NewDestinationInput() DestinationInput {
 	return DestinationInput{MinimumChange: .4, MinimumInterval: 100 * time.Millisecond}
 }
 
-// Update captures an empty-world press until release. Once captured, UI/entity
-// hover no longer affects destination updates.
+// Update captures an empty-world press until release. Crossing an interactive
+// UI/entity region cancels that capture for the remainder of the gesture.
 func (i *DestinationInput) Update(pressed, down bool, world movement.Point, overInteractive bool, now time.Time) (movement.Point, bool) {
 	if pressed && !overInteractive {
 		i.held = true
@@ -92,6 +92,10 @@ func (i *DestinationInput) Update(pressed, down bool, world movement.Point, over
 		return world, true
 	}
 	if !down {
+		i.held = false
+		return movement.Point{}, false
+	}
+	if overInteractive {
 		i.held = false
 		return movement.Point{}, false
 	}

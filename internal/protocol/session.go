@@ -390,6 +390,13 @@ func MarshalProgression(credits, lifetimeScore uint64) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Progression{Progression: &spaceminerpb.AccountProgression{Credits: credits, LifetimeScore: lifetimeScore}}})
 }
 
+func MarshalProgressNotification(id string, kind spaceminerpb.ProgressNotificationKind, label string) ([]byte, error) {
+	if id == "" || label == "" || kind == spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_KIND_UNSPECIFIED {
+		return nil, fmt.Errorf("progress notification requires id, kind, and label")
+	}
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ProgressNotification{ProgressNotification: &spaceminerpb.ProgressNotification{Id: id, Kind: kind, Label: label}}})
+}
+
 func MarshalSaleResult(accepted bool, reason, operationID string, earned, credits, lifetimeScore uint64) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_SaleResult{SaleResult: &spaceminerpb.SaleResult{Accepted: accepted, Reason: reason, OperationId: operationID, CreditsEarned: earned, Credits: credits, LifetimeScore: lifetimeScore}}})
 }

@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/protocol"
 	"github.com/ignoxx/spaceminer/internal/session"
 	"github.com/ignoxx/spaceminer/internal/worldcells"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 	"github.com/mlange-42/ark/ecs"
 )
 
@@ -570,6 +572,10 @@ type CargoUpdate struct {
 type LootUpdate struct{ Extracted map[string]uint32 }
 type ProgressionUpdate struct {
 	Credits, LifetimeScore uint64
+}
+type ProgressNotificationUpdate struct {
+	ID, Label string
+	Kind      spaceminerpb.ProgressNotificationKind
 }
 type SaleResult struct {
 	Accepted      bool
@@ -1127,6 +1133,7 @@ func (w *worldActor) finishPurchase(ctx *actor.Context, reserved purchaseReserve
 		return
 	}
 	a := w.progression[reserved.purchase.AccountID]
+	beforeProgress := a.Clone()
 	if a.Credits < reserved.purchase.Cost {
 		ctx.Send(connected.actor, PurchaseResult{Reason: "insufficient credits", ShipID: reserved.purchase.ShipID})
 		ctx.Send(w.persistence, cancelPurchaseReservation{})
@@ -1142,12 +1149,15 @@ func (w *worldActor) finishPurchase(ctx *actor.Context, reserved purchaseReserve
 		s.Discoveries = map[string]struct{}{}
 	}
 	a.Ships[shipID] = s
-	progression.Evaluate(&a, w.content.Active().Public().Achievements)
+	newlyEarned := progression.Evaluate(&a, w.content.Active().Public().Achievements)
 	w.progression[reserved.purchase.AccountID] = a
 	ctx.Send(w.persistence, persistPurchase{purchase: reserved.purchase})
 	ctx.Send(w.persistence, persistAccountFacts{account: a.Clone()})
 	ctx.Send(connected.actor, PurchaseResult{Accepted: true, OperationID: operationID, ShipID: shipID, Cost: definitionCost, Credits: a.Credits})
 	ctx.Send(connected.actor, ProgressionUpdate{Credits: a.Credits, LifetimeScore: a.LifetimeScore})
+	for _, event := range progressionNotificationUpdates(beforeProgress, a, newlyEarned, w.content.Active().Public()) {
+		ctx.Send(connected.actor, event)
+	}
 }
 
 func (w *worldActor) accountDocked(accountID string) bool {
@@ -1419,6 +1429,7 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 		return
 	}
 	account := w.progression[accountID]
+	beforeProgress := account.Clone()
 	duration := uint64(max(int64(0), now.Sub(journey.StartedAt).Milliseconds()))
 	player := w.miners[shipID]
 	account.Statistics.Expeditions++
@@ -1443,7 +1454,7 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 	ship.Distance += journey.Distance
 	ship.CargoUnits += extracted
 	account.Ships[journey.ShipDefinitionID] = ship
-	progression.Evaluate(&account, w.content.Active().Public().Achievements)
+	newlyEarned := progression.Evaluate(&account, w.content.Active().Public().Achievements)
 	w.progression[accountID] = account
 	player.StopMining()
 	player.SelectTarget("")
@@ -1453,6 +1464,9 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 		if connected, exists := w.sessions[sessionID]; exists {
 			ctx.Send(connected.actor, playerMiningUpdate(player))
 			ctx.Send(connected.actor, cargoUpdate(player))
+			for _, event := range progressionNotificationUpdates(beforeProgress, account, newlyEarned, w.content.Active().Public()) {
+				ctx.Send(connected.actor, event)
+			}
 		}
 	}
 	ctx.Send(w.persistence, persistAccountFacts{account: account.Clone()})
@@ -1537,6 +1551,7 @@ func (w *worldActor) sellCargo(ctx *actor.Context, sessionID string, now time.Ti
 	}
 	operationID := fmt.Sprintf("%x", operationBytes)
 	account := w.progression[connected.accountID]
+	beforeProgress := account.Clone()
 	account.AccountID = connected.accountID
 	if account.Credits > math.MaxInt64-earned || account.LifetimeScore > math.MaxInt64-earned {
 		reject("account progression exceeds supported range")
@@ -1545,7 +1560,7 @@ func (w *worldActor) sellCargo(ctx *actor.Context, sessionID string, now time.Ti
 	account.Credits += earned
 	account.LifetimeScore += earned
 	account.Statistics.CreditsEarned += earned
-	progression.Evaluate(&account, w.content.Active().Public().Achievements)
+	newlyEarned := progression.Evaluate(&account, w.content.Active().Public().Achievements)
 	for definitionID, resources := range w.cargoOrigins[connected.shipID] {
 		ship := account.Ships[definitionID]
 		for resourceID, quantity := range resources {
@@ -1561,8 +1576,53 @@ func (w *worldActor) sellCargo(ctx *actor.Context, sessionID string, now time.Ti
 	ctx.Send(connected.actor, cargoUpdate(player))
 	ctx.Send(connected.actor, ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore})
 	ctx.Send(connected.actor, result)
+	for _, event := range progressionNotificationUpdates(beforeProgress, account, newlyEarned, w.content.Active().Public()) {
+		ctx.Send(connected.actor, event)
+	}
 	ctx.Send(w.persistence, persistSale{sale: persistence.Sale{OperationID: operationID, AccountID: connected.accountID, CreditsEarned: earned}, account: account.Clone()})
 	ctx.Send(w.persistence, persistAccountFacts{account: account.Clone()})
+}
+
+func progressionNotificationUpdates(before, after persistence.Account, earned []string, content gamecontent.Public) []ProgressNotificationUpdate {
+	var result []ProgressNotificationUpdate
+	resourceNames := map[string]string{}
+	for _, resource := range content.Resources {
+		resourceNames[resource.ID] = resource.Name
+	}
+	for id := range after.Discoveries {
+		if _, known := before.Discoveries[id]; !known {
+			label := resourceNames[id]
+			if label == "" {
+				label = id
+			}
+			result = append(result, ProgressNotificationUpdate{ID: "discovery:" + id, Label: label, Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY})
+		}
+	}
+	achievementByID := map[string]gamecontent.Achievement{}
+	for _, definition := range content.Achievements {
+		achievementByID[definition.ID] = definition
+	}
+	for _, id := range earned {
+		definition := achievementByID[id]
+		label := definition.Name
+		if label == "" {
+			label = id
+		}
+		result = append(result, ProgressNotificationUpdate{ID: "achievement:" + id, Label: label, Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_ACHIEVEMENT})
+		if definition.Title != "" {
+			result = append(result, ProgressNotificationUpdate{ID: "title:" + definition.Title, Label: definition.Title, Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_TITLE})
+		}
+		if definition.Condition == "discoveries" {
+			result = append(result, ProgressNotificationUpdate{ID: "collection:" + id, Label: label, Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_COLLECTION_MILESTONE})
+		}
+		for _, ship := range content.Ships {
+			if ship.RequiredAchievementID == id {
+				result = append(result, ProgressNotificationUpdate{ID: "ship:" + ship.ID, Label: ship.Name, Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_SHIP_UNLOCK})
+			}
+		}
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
+	return result
 }
 
 func (w *worldActor) activeShipSpeed(shipID string) float64 {

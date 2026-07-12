@@ -235,6 +235,11 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue progression update")
 		}
+	case ProgressNotificationUpdate:
+		payload, err := protocol.MarshalProgressNotification(message.ID, message.Kind, message.Label)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue progress notification")
+		}
 	case SaleResult:
 		payload, err := protocol.MarshalSaleResult(message.Accepted, message.Reason, message.OperationID, message.CreditsEarned, message.Credits, message.LifetimeScore)
 		if err != nil || !s.enqueueEssential(payload) {

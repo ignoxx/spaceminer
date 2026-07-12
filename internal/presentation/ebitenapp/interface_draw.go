@@ -9,6 +9,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
 )
@@ -147,10 +148,9 @@ func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, play
 		tileSize = 250
 	}
 	for tile := range g.personalMap.Tiles {
-		point := movement.Point{X: (float64(tile.X) + .5) * tileSize, Y: (float64(tile.Y) + .5) * tileSize}
-		x, y, ok := mapPoint(point, center, radius, mapArea)
-		if ok {
-			vector.FillRect(screen, x-4, y-4, 8, 8, p.cyanSoft, false)
+		if tileRect, ok := revealedTileRect(tile, tileSize, center, radius, mapArea); ok {
+			vector.FillRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, p.cyanSoft, false)
+			vector.StrokeRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, 1, p.cyan, true)
 		}
 	}
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
@@ -171,11 +171,30 @@ func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, play
 		}
 	}
 	x := r.x + r.width*.72
-	drawText(screen, "SAVED DESTINATIONS", float64(x), float64(r.y+90), 1.15*g.settings.TextScale, p.cyan)
+	drawText(screen, "DISCOVERED BIOMES", float64(x), float64(r.y+55), 1.0*g.settings.TextScale, p.cyan)
+	biomeY := r.y + 78
+	for _, biome := range g.content.biomes {
+		if _, known := g.personalMap.Biomes[biome.ID]; known {
+			drawText(screen, "◇ "+biome.Name, float64(x), float64(biomeY), .95*g.settings.TextScale, p.text)
+			biomeY += 24
+		}
+	}
+	drawText(screen, "SAVED DESTINATIONS", float64(x), float64(r.y+180), 1.15*g.settings.TextScale, p.cyan)
 	for i, v := range sortedCoordinates(g.personalMap.Destinations) {
-		drawText(screen, fmt.Sprintf("%s  [%.0f, %.0f]", v.Label, v.Point.X, v.Point.Y), float64(x), float64(r.y+130+float32(i)*34), g.settings.TextScale, p.text)
+		drawText(screen, fmt.Sprintf("%s  [%.0f, %.0f]", v.Label, v.Point.X, v.Point.Y), float64(x), float64(r.y+220+float32(i)*34), g.settings.TextScale, p.text)
 	}
 	drawText(screen, "● destination  ○ marker  □ station", float64(r.x+30), float64(r.y+r.height-26), g.settings.TextScale, p.muted)
+}
+
+func revealedTileRect(tile exploration.Tile, tileSize float64, center movement.Point, radius float64, area rectangle) (rectangle, bool) {
+	minPoint := movement.Point{X: float64(tile.X) * tileSize, Y: float64(tile.Y) * tileSize}
+	maxPoint := movement.Point{X: minPoint.X + tileSize, Y: minPoint.Y + tileSize}
+	x1, y1, ok1 := mapPoint(minPoint, center, radius, area)
+	x2, y2, ok2 := mapPoint(maxPoint, center, radius, area)
+	if !ok1 && !ok2 {
+		return rectangle{}, false
+	}
+	return rectangle{x: min(x1, x2), y: min(y1, y2), width: max(2, float32(math.Abs(float64(x2-x1)))), height: max(2, float32(math.Abs(float64(y2-y1))))}, true
 }
 
 func mapPoint(point, center movement.Point, radius float64, area rectangle) (float32, float32, bool) {
@@ -189,7 +208,7 @@ func mapPoint(point, center movement.Point, radius float64, area rectangle) (flo
 func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
 	fillPanel(screen, r, p.panel, p.muted)
 	messages, bytes := g.session.InboundTraffic()
-	lines := diagnosticLines(g.frame.FPS, g.frame.Update, g.frame.Draw, g.session.RTT(), messages, bytes, len(g.flights)+len(g.asteroids), len(g.flights)+len(g.asteroids), g.session.Initial.Content.Version, g.corrections)
+	lines := diagnosticLines(g.frame.FPS, g.frame.Update, g.frame.Draw, g.session.RTT(), messages, bytes, len(g.flights)+len(g.asteroids), g.session.Initial.Content.Version)
 	for i, line := range lines {
 		drawText(screen, line, float64(r.x+18), float64(r.y+16+float32(i)*28), .95*g.settings.TextScale, p.text)
 	}
@@ -208,11 +227,11 @@ func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {
 	r = rectangle{x: r.x + r.width*.25, y: r.y + 80, width: r.width * .5, height: r.height - 160}
 	fillPanel(screen, r, p.panel, p.cyan)
 	drawText(screen, "LOCAL SETTINGS", float64(r.x+28), float64(r.y+24), 1.5*g.settings.TextScale, p.text)
-	lines := []string{fmt.Sprintf("VSync: %t", g.settings.VSync), fmt.Sprintf("Audio: %.0f%%", g.settings.MasterVolume*100), fmt.Sprintf("UI scale: %.0f%%", g.settings.UIScale*100), fmt.Sprintf("Text size: %.0f%%", g.settings.TextScale*100), fmt.Sprintf("Reduced effects: %t", g.settings.ReducedEffects), fmt.Sprintf("Shape indicators: %t", g.settings.ColorblindIndicators), fmt.Sprintf("Chat panel: %t", g.settings.Panels["chat"]), fmt.Sprintf("Minimap panel: %t", g.settings.Panels["minimap"]), "Map binding: " + g.settings.Bindings["world_map"] + "  (click to rebind)", "Mine binding: " + g.settings.Bindings["mine"] + "  (click to rebind)", "Diagnostics binding: " + g.settings.Bindings["diagnostics"] + "  (click to rebind)", "Window position and size save on exit.", "F10 closes settings."}
+	lines := []string{fmt.Sprintf("VSync: %t", g.settings.VSync), fmt.Sprintf("Audio: %.0f%%", g.settings.MasterVolume*100), fmt.Sprintf("UI scale: %.0f%%", g.settings.UIScale*100), fmt.Sprintf("Text size: %.0f%%", g.settings.TextScale*100), fmt.Sprintf("Reduced effects: %t", g.settings.ReducedEffects), fmt.Sprintf("Shape indicators: %t", g.settings.ColorblindIndicators), fmt.Sprintf("Chat panel: %t", g.settings.Panels["chat"]), fmt.Sprintf("Minimap panel: %t", g.settings.Panels["minimap"]), "Map binding: " + g.settings.Bindings["world_map"] + "  (click)", "Diagnostics binding: " + g.settings.Bindings["diagnostics"] + "  (click)", "Mine binding: " + g.settings.Bindings["mine"] + "  (click)", "Cancel binding: " + g.settings.Bindings["cancel_autopilot"] + "  (click)", "Settings binding: " + g.settings.Bindings["settings"] + "  (click)", g.bindingFeedback, "Window position and size save on exit."}
 	step := settingsRowStep(r)
 	for i, line := range lines {
 		drawText(screen, line, float64(r.x+28), float64(r.y+82+float32(i)*step), 1.05*g.settings.TextScale, p.text)
 	}
 }
 
-func settingsRowStep(r rectangle) float32 { return max(26, min(48, (r.height-100)/13)) }
+func settingsRowStep(r rectangle) float32 { return max(24, min(48, (r.height-100)/15)) }
