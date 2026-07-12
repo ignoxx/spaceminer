@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -19,6 +20,8 @@ type GameSession struct {
 	Initial    session.InitialState
 	connection *websocket.Conn
 	Events     chan EntityEvent
+	cancelRTT  context.CancelFunc
+	rttNanos   atomic.Int64
 }
 
 type EntityEvent struct {
@@ -40,6 +43,7 @@ type EntityEvent struct {
 	ChatMessage         *spaceminerpb.ChatMessage
 	ChatRejected        *spaceminerpb.ChatRejected
 	ActiveMutes         *spaceminerpb.ActiveMutes
+	SafeLogoutResult    *spaceminerpb.SafeLogoutResult
 }
 
 // Authenticator supplies the provider-specific handshake message. A production
@@ -179,6 +183,9 @@ func ConnectAuthenticated(ctx context.Context, address string, authenticator Aut
 				connected.Events <- event
 			}
 			go connected.readEvents()
+			pingCtx, cancelPing := context.WithCancel(context.Background())
+			connected.cancelRTT = cancelPing
+			go connected.measureRTT(pingCtx)
 			return connected, nil
 		}
 	}
@@ -226,6 +233,14 @@ func (s *GameSession) StartMining(ctx context.Context) error {
 
 func (s *GameSession) StopMining(ctx context.Context) error {
 	payload, err := protocol.MarshalStopMining()
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
+func (s *GameSession) SafeLogout(ctx context.Context) error {
+	payload, err := protocol.MarshalSafeLogout()
 	if err != nil {
 		return err
 	}
@@ -310,7 +325,34 @@ func (s *GameSession) saveCoordinate(ctx context.Context, kind uint8, value expl
 	return s.connection.Write(ctx, websocket.MessageBinary, payload)
 }
 
-func (s *GameSession) Close() { _ = s.connection.Close(websocket.StatusNormalClosure, "client closed") }
+func (s *GameSession) Close() {
+	if s.cancelRTT != nil {
+		s.cancelRTT()
+	}
+	_ = s.connection.Close(websocket.StatusNormalClosure, "client closed")
+}
+
+func (s *GameSession) RTT() time.Duration { return time.Duration(s.rttNanos.Load()) }
+
+func (s *GameSession) measureRTT(ctx context.Context) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			started := time.Now()
+			pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err := s.connection.Ping(pingCtx)
+			cancel()
+			if err != nil {
+				return
+			}
+			s.rttNanos.Store(time.Since(started).Nanoseconds())
+		}
+	}
+}
 
 func (s *GameSession) readEvents() {
 	defer close(s.Events)
@@ -385,6 +427,9 @@ func (s *GameSession) readEvents() {
 		}
 		if v := envelope.GetActiveMutes(); v != nil {
 			s.Events <- EntityEvent{ActiveMutes: v}
+		}
+		if v := envelope.GetSafeLogoutResult(); v != nil {
+			s.Events <- EntityEvent{SafeLogoutResult: v}
 		}
 	}
 }

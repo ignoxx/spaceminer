@@ -25,6 +25,7 @@ message ClientEnvelope {
     ListActiveMutes list_active_mutes = 17;
     UnmuteAccount unmute_account = 18;
     SteamAuth steam_auth = 19;
+    SafeLogout safe_logout = 20;
   }
 }
 
@@ -52,6 +53,7 @@ enum CoordinateKind { COORDINATE_KIND_UNSPECIFIED = 0; DESTINATION = 1; MARKER =
 message SelectTarget { string asteroid_id = 1; }
 message StartMining {}
 message StopMining {}
+message SafeLogout {}
 message PurchaseShip { string ship_id = 1; }
 message SelectShip { string ship_id = 1; }
 message GetProfile { string account_id = 1; }
@@ -83,8 +85,11 @@ message ServerEnvelope {
     ChatMessage chat_message = 22;
     ChatRejected chat_rejected = 23;
     ActiveMutes active_mutes = 24;
+    SafeLogoutResult safe_logout_result = 25;
   }
 }
+
+message SafeLogoutResult { bool accepted = 1; string reason = 2; }
 
 message HandshakeRejected {
   uint64 required_compatibility_version = 1;

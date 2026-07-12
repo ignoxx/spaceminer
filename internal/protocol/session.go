@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 10
+const CurrentCompatibilityVersion uint64 = 11
 
 type TravelMode uint8
 
@@ -43,6 +43,7 @@ type ClientMessage struct {
 	MuteAccount                                *MuteAccount
 	ListActiveMutes                            bool
 	UnmuteAccount                              *string
+	SafeLogout                                 bool
 }
 type MuteAccount struct {
 	AccountID       string
@@ -90,6 +91,10 @@ func MarshalStartMining() ([]byte, error) {
 
 func MarshalStopMining() ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_StopMining{StopMining: &spaceminerpb.StopMining{}}})
+}
+
+func MarshalSafeLogout() ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SafeLogout{SafeLogout: &spaceminerpb.SafeLogout{}}})
 }
 
 func MarshalSellCargo() ([]byte, error) {
@@ -173,6 +178,8 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		return ClientMessage{StartMining: true}, nil
 	case *spaceminerpb.ClientEnvelope_StopMining:
 		return ClientMessage{StopMining: true}, nil
+	case *spaceminerpb.ClientEnvelope_SafeLogout:
+		return ClientMessage{SafeLogout: true}, nil
 	case *spaceminerpb.ClientEnvelope_SellCargo:
 		return ClientMessage{SellCargo: true}, nil
 	case *spaceminerpb.ClientEnvelope_SaveCoordinate:
@@ -360,6 +367,10 @@ func MarshalPurchaseResult(accepted bool, reason, operationID, shipID string, co
 }
 func MarshalShipSelectionResult(accepted bool, reason, shipID string) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ShipSelectionResult{ShipSelectionResult: &spaceminerpb.ShipSelectionResult{Accepted: accepted, Reason: reason, ShipId: shipID}}})
+}
+
+func MarshalSafeLogoutResult(accepted bool, reason string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_SafeLogoutResult{SafeLogoutResult: &spaceminerpb.SafeLogoutResult{Accepted: accepted, Reason: reason}}})
 }
 func MarshalProfile(p progression.Profile) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Profile{Profile: &spaceminerpb.PublicProfile{DisplayName: p.DisplayName, CurrentShipId: p.CurrentShipID, Title: p.Title, LatestAchievementId: p.LatestAchievementID, LifetimeScore: p.LifetimeScore, ShipsCollected: p.ShipsCollected, DiscoveriesCollected: p.DiscoveriesCollected, FurthestExpedition: p.FurthestExpedition}}})

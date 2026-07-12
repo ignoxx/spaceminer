@@ -100,11 +100,17 @@ type persistenceActor struct {
 	pendingMaps       map[string]*pendingMapPersistence
 	pendingFacts      map[string]persistence.Account
 	retry             actor.SendRepeater
+	recovery          *actor.PID
+	durableSequence   uint64
 }
 
-func newPersistenceActor(repository persistence.Repository, logger *slog.Logger) actor.Producer {
+func newPersistenceActor(repository persistence.Repository, logger *slog.Logger, recovery ...*actor.PID) actor.Producer {
+	var recoveryActor *actor.PID
+	if len(recovery) > 0 {
+		recoveryActor = recovery[0]
+	}
 	return func() actor.Receiver {
-		return &persistenceActor{repository: repository, logger: logger, pendingMaps: make(map[string]*pendingMapPersistence), pendingFacts: make(map[string]persistence.Account), pendingPurchases: make(map[string]persistence.Purchase)}
+		return &persistenceActor{repository: repository, logger: logger, recovery: recoveryActor, pendingMaps: make(map[string]*pendingMapPersistence), pendingFacts: make(map[string]persistence.Account), pendingPurchases: make(map[string]persistence.Purchase)}
 	}
 }
 
@@ -114,6 +120,10 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 		a.retry = ctx.SendRepeat(ctx.PID(), retryPersistence{}, persistenceRetryInterval)
 	case actor.Stopped:
 		a.retry.Stop()
+		deadline := time.Now().Add(10 * time.Second)
+		for a.hasPending() && time.Now().Before(deadline) {
+			a.retryPending(ctx)
+		}
 	case loadAccount:
 		account, err := a.repository.LoadAccount(context.Background(), message.accountID)
 		ctx.Send(message.replyTo, accountLoaded{request: message.request, account: account, err: err})
@@ -146,6 +156,7 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 			a.logger.Error("persist expedition facts failed", "account_id", message.account.AccountID, "err", err)
 		} else {
 			delete(a.pendingFacts, message.account.AccountID)
+			a.publishDurabilityPatch(ctx, message.account)
 		}
 	case persistExploration:
 		a.enqueueExploration(message.update)
@@ -158,7 +169,7 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 			a.logger.Error("persist coordinate failed", "account_id", message.accountID, "err", err)
 		}
 	case retryPersistence:
-		a.retryPending()
+		a.retryPending(ctx)
 	case loadChatMutes:
 		mutes, err := a.repository.ListActiveMutes(context.Background(), time.Now())
 		ctx.Send(message.replyTo, chatMutesLoaded{mutes: mutes, err: err})
@@ -169,6 +180,18 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 		err := a.repository.DeleteMute(context.Background(), message.accountID)
 		ctx.Send(message.replyTo, chatMuteRemoved{accountID: message.accountID, err: err})
 	}
+}
+
+func (a *persistenceActor) publishDurabilityPatch(ctx *actor.Context, account persistence.Account) {
+	if a.recovery == nil {
+		return
+	}
+	a.durableSequence++
+	ctx.Send(a.recovery, durabilityPatch{sequence: a.durableSequence, account: account.Clone()})
+}
+
+func (a *persistenceActor) hasPending() bool {
+	return len(a.pending) > 0 || len(a.pendingPurchases) > 0 || len(a.pendingMaps) > 0 || len(a.pendingFacts) > 0
 }
 
 func (a *persistenceActor) reservePurchaseSlot() bool {
@@ -258,7 +281,11 @@ func (a *persistenceActor) enqueuePurchase(p persistence.Purchase) {
 	a.pendingPurchases[p.OperationID] = p
 }
 
-func (a *persistenceActor) retryPending() {
+func (a *persistenceActor) retryPending(contexts ...*actor.Context) {
+	var ctx *actor.Context
+	if len(contexts) > 0 {
+		ctx = contexts[0]
+	}
 	attempts := min(persistenceRetryBatch, len(a.pending))
 	for range attempts {
 		sale := a.pending[0]
@@ -295,5 +322,8 @@ func (a *persistenceActor) retryPending() {
 			continue
 		}
 		delete(a.pendingFacts, accountID)
+		if ctx != nil {
+			a.publishDurabilityPatch(ctx, account)
+		}
 	}
 }

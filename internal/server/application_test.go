@@ -62,6 +62,86 @@ func TestApplicationLifecycle(t *testing.T) {
 	}
 }
 
+func TestSafeLogoutEligibilityConditions(t *testing.T) {
+	tests := []struct {
+		name       string
+		state      movement.State
+		player     *mining.Player
+		radiation  float64
+		resistance float64
+		want       string
+	}{
+		{name: "safe", player: &mining.Player{}, radiation: 10, resistance: 10},
+		{name: "moving", state: movement.State{Speed: 1}, player: &mining.Player{}, want: "ship must be stationary"},
+		{name: "mining intent", player: &mining.Player{MiningIntent: true}, want: "ship must not be mining"},
+		{name: "actively mining", player: &mining.Player{MiningActive: true}, want: "ship must not be mining"},
+		{name: "radiation", player: &mining.Player{}, radiation: 11, resistance: 10, want: "ship is taking radiation damage"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := safeLogoutReason(tt.state, tt.player, tt.radiation, tt.resistance); got != tt.want {
+				t.Fatalf("reason = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWorldActorRestoresSnapshotAfterPanicAndResynchronizes(t *testing.T) {
+	app := startedTestApplication(t)
+	live := connectWorldProbe(t, app, "recovery", "recovery")
+	sessionID := live.entered.state.Identity.SessionID
+	accountID := live.entered.state.Identity.AccountID
+	now := time.Now()
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 250}, at: now, queuedAt: now})
+	waitForMovement(t, live.updates, func(update MovementUpdate) bool { return update.State.Destination.X == 250 })
+	inspectExpeditionState(t, app, accountID, false)
+	done := make(chan struct{})
+	app.engine.Send(app.world, forceRecoverySnapshot{done: done})
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("recovery snapshot was not taken")
+	}
+	app.engine.Send(app.world, panicWorldActor{})
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		state := inspectExpeditionState(t, app, accountID, false)
+		if state.ShipID == "starter" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("world did not restore after panic")
+}
+
+func TestSafeLogoutIsDistinctFromDisconnectGrace(t *testing.T) {
+	app := startedTestApplication(t)
+	player := connectWorldProbe(t, app, "safe-logout", "safe-logout")
+	observer := connectWorldProbe(t, app, "safe-observer", "safe-observer")
+	shipID := player.entered.state.World.PlayerShipID
+	app.engine.Send(app.world, requestSafeLogout{sessionID: player.entered.state.Identity.SessionID, queuedAt: time.Now()})
+	select {
+	case result := <-player.safeLogouts:
+		if !result.Accepted || result.Reason != "" {
+			t.Fatalf("safe logout = %+v", result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("safe logout result was not published")
+	}
+	select {
+	case left := <-observer.leaves:
+		if left.EntityID != shipID {
+			t.Fatalf("left entity = %q, want %q", left.EntityID, shipID)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("safe logout did not remove world presence immediately")
+	}
+	reconnected := connectWorldProbe(t, app, "safe-reconnect", "safe-logout")
+	if reconnected.entered.state.World.PlayerShipID != shipID {
+		t.Fatalf("reconnected ship = %q", reconnected.entered.state.World.PlayerShipID)
+	}
+}
+
 func TestWorldActorAppliesBalanceByShipDefinition(t *testing.T) {
 	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
 	starterPath := filepath.Join(source, "public/ships/starter.toml")
@@ -1175,6 +1255,7 @@ type probeConnection struct {
 	selections      <-chan ShipSelectionResult
 	profiles        <-chan ProfileResult
 	leaderboards    <-chan LeaderboardResult
+	safeLogouts     <-chan SafeLogoutResult
 }
 
 type worldProbe struct {
@@ -1194,6 +1275,7 @@ type worldProbe struct {
 	selections      chan<- ShipSelectionResult
 	profiles        chan<- ProfileResult
 	leaderboards    chan<- LeaderboardResult
+	safeLogouts     chan<- SafeLogoutResult
 }
 
 func (p *worldProbe) Receive(ctx *actor.Context) {
@@ -1230,6 +1312,8 @@ func (p *worldProbe) Receive(ctx *actor.Context) {
 		p.profiles <- message
 	case LeaderboardResult:
 		p.leaderboards <- message
+	case SafeLogoutResult:
+		p.safeLogouts <- message
 	}
 }
 
@@ -1251,15 +1335,16 @@ func connectWorldProbe(t *testing.T, app *Application, id, identity string) prob
 	selections := make(chan ShipSelectionResult, 8)
 	profiles := make(chan ProfileResult, 8)
 	leaderboards := make(chan LeaderboardResult, 8)
+	safeLogouts := make(chan SafeLogoutResult, 2)
 	pid := app.engine.Spawn(func() actor.Receiver {
-		return &worldProbe{entered: entered, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards}
+		return &worldProbe{entered: entered, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards, safeLogouts: safeLogouts}
 	}, "probe", actor.WithID(id))
 	engine := app.engine
 	t.Cleanup(func() { engine.Stop(pid) })
 	app.engine.Send(app.world, enterUniverse{localIdentity: identity, session: pid})
 	select {
 	case state := <-entered:
-		return probeConnection{entered: state, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards}
+		return probeConnection{entered: state, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards, safeLogouts: safeLogouts}
 	case <-time.After(time.Second):
 		t.Fatal("probe did not enter universe")
 		return probeConnection{}
