@@ -102,7 +102,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		initial, err := protocol.MarshalInitialState(message.state)
 		entities := make([]protocol.EntityMovement, len(message.movement))
 		for i, update := range message.movement {
-			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, State: update.State}
+			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
 		}
 		miningUpdates := make([]protocol.MiningUpdate, len(message.activeMining))
 		for i, update := range message.activeMining {
@@ -259,6 +259,12 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 		case message.MoveTo != nil:
 			s.metrics.worldMessageQueued()
 			ctx.Send(s.world, moveTo{sessionID: s.sessionID, destination: *message.MoveTo, at: now, queuedAt: now})
+		case message.AutopilotDestinationID != nil:
+			s.metrics.worldMessageQueued()
+			ctx.Send(s.world, startAutopilot{sessionID: s.sessionID, savedDestinationID: *message.AutopilotDestinationID, at: now, queuedAt: now})
+		case message.StopAutopilot:
+			s.metrics.worldMessageQueued()
+			ctx.Send(s.world, stopAutopilot{sessionID: s.sessionID, queuedAt: now})
 		case message.SelectTarget != nil:
 			s.metrics.worldMessageQueued()
 			ctx.Send(s.world, selectTarget{sessionID: s.sessionID, asteroidID: *message.SelectTarget, queuedAt: now})
@@ -290,7 +296,7 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 }
 
 func (s *sessionActor) enqueueMovement(update MovementUpdate) {
-	payload, err := protocol.MarshalMovement(update.ShipID, update.State, update.State.Speed > 0)
+	payload, err := protocol.MarshalMovement(update.ShipID, update.State, update.State.Speed > 0, update.Mode, update.SavedDestinationID)
 	if err != nil {
 		return
 	}

@@ -18,6 +18,8 @@ message ClientEnvelope {
     SelectShip select_ship = 10;
     GetProfile get_profile = 11;
     GetLeaderboard get_leaderboard = 12;
+    StartAutopilot start_autopilot = 13;
+    StopAutopilot stop_autopilot = 14;
   }
 }
 
@@ -28,6 +30,8 @@ message DevAuth { string local_identity = 1; }
 message QuantizedPoint { sint32 x = 1; sint32 y = 2; }
 
 message MoveTo { QuantizedPoint destination = 1; }
+message StartAutopilot { string saved_destination_id = 1; }
+message StopAutopilot {}
 message SaveCoordinate {
   string id = 1;
   string label = 2;
@@ -191,6 +195,13 @@ message MovementUpdate {
   uint32 speed = 4;
   int64 server_time_millis = 5;
   bool moving = 6;
+  TravelMode travel_mode = 7;
+  string saved_destination_id = 8;
+}
+
+enum TravelMode {
+  TRAVEL_MODE_ORDINARY = 0;
+  TRAVEL_MODE_AUTOPILOT = 1;
 }
 
 message EntityLeft { string entity_id = 1; }

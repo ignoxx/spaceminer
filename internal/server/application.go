@@ -149,8 +149,10 @@ type Application struct {
 const maxDestinationCoordinate = float64(math.MaxInt32) / movement.UnitsPerWireUnit
 
 type MovementUpdate struct {
-	ShipID string
-	State  movement.State
+	ShipID             string
+	State              movement.State
+	Mode               protocol.TravelMode
+	SavedDestinationID string
 }
 
 func New() *Application {
@@ -358,6 +360,7 @@ type worldActor struct {
 	asteroidEntities    map[string]ecs.Entity
 	asteroidMap         *ecs.Map1[asteroidComponent]
 	random              *rand.Rand
+	autopilot           map[string]string
 }
 
 type worldSession struct {
@@ -412,6 +415,14 @@ type moveTo struct {
 	destination movement.Point
 	at          time.Time
 	queuedAt    time.Time
+}
+type startAutopilot struct {
+	sessionID, savedDestinationID string
+	at, queuedAt                  time.Time
+}
+type stopAutopilot struct {
+	sessionID string
+	queuedAt  time.Time
 }
 type selectTarget struct {
 	sessionID, asteroidID string
@@ -523,7 +534,7 @@ func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldC
 			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
 			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
 			content: content, cells: cells, persistence: persistenceActor, progression: make(map[string]persistence.Account), explorationTileSize: explorationTileSize,
-			miners: make(map[string]*mining.Player), expeditions: make(map[string]*expedition), cargoOrigins: make(map[string]map[string]map[string]uint32), asteroids: cells.Asteroids(), asteroidEntities: make(map[string]ecs.Entity), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)),
+			miners: make(map[string]*mining.Player), expeditions: make(map[string]*expedition), cargoOrigins: make(map[string]map[string]map[string]uint32), asteroids: cells.Asteroids(), asteroidEntities: make(map[string]ecs.Entity), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)), autopilot: make(map[string]string),
 		}
 	}
 }
@@ -610,32 +621,34 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		if !validDestination(request.destination) {
 			return
 		}
-		state := w.ships[connected.shipID].At(request.at)
-		if _, active := w.expeditions[connected.shipID]; !active && request.destination != w.cells.World().Station {
-			if state.Position != w.cells.World().Station || state.Speed != 0 {
-				return
-			}
-			account := w.progression[connected.accountID]
-			selected, usable := account.Ships[account.SelectedShipID]
-			if !usable || !selected.Usable {
-				return
-			}
-			if _, exists := w.content.Active().Ship(account.SelectedShipID); !exists {
-				return
-			}
-			w.shipDefinitions[connected.shipID] = account.SelectedShipID
-			w.applyMinerBalance(connected.shipID, w.miners[connected.shipID])
-			w.expeditions[connected.shipID] = &expedition{StartedAt: request.at, LastPosition: state.Position, ShipDefinitionID: account.SelectedShipID, Extracted: make(map[string]uint32)}
+		w.startTravel(connected, request.destination, request.at, "")
+	case startAutopilot:
+		request := ctx.Message().(startAutopilot)
+		w.metrics.worldMessageHandled(request.queuedAt)
+		connected, exists := w.sessions[request.sessionID]
+		if !exists || request.savedDestinationID == "" {
+			return
 		}
-		state.Destination, state.Speed, state.UpdatedAt = request.destination, w.activeShipSpeed(connected.shipID), request.at
-		if state.Position == state.Destination {
-			state.Speed = 0
+		account := w.progression[connected.accountID]
+		saved, exists := account.PersonalMap.Destinations[request.savedDestinationID]
+		if !exists || !account.PersonalMap.Knows(saved.Point, w.explorationTileSize) || !validDestination(saved.Point) {
+			return
 		}
-		w.ships[connected.shipID] = state
-		w.versions[connected.shipID]++
+		w.startTravel(connected, saved.Point, request.at, request.savedDestinationID)
+	case stopAutopilot:
+		request := ctx.Message().(stopAutopilot)
+		w.metrics.worldMessageHandled(request.queuedAt)
+		if connected, exists := w.sessions[request.sessionID]; exists {
+			w.interruptAutopilot(connected.shipID, time.Now())
+		}
 	case selectTarget:
 		request := ctx.Message().(selectTarget)
 		w.metrics.worldMessageHandled(request.queuedAt)
+		connected, exists := w.sessions[request.sessionID]
+		if !exists || (request.asteroidID != "" && w.asteroids[request.asteroidID] == nil) {
+			return
+		}
+		w.interruptAutopilot(connected.shipID, time.Now())
 		w.selectTarget(ctx, request.sessionID, request.asteroidID)
 	case startMining:
 		request := ctx.Message().(startMining)
@@ -726,6 +739,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			}
 			w.ships[shipID] = state
 			if wasMoving && state.Speed == 0 {
+				delete(w.autopilot, shipID)
 				// Arrival uses the same movement state as travel: start and
 				// destination coincide and speed is zero.
 				w.versions[shipID]++
@@ -769,6 +783,56 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		}
 		request.reply <- value
 	}
+}
+
+func (w *worldActor) startTravel(connected worldSession, destination movement.Point, at time.Time, autopilotID string) bool {
+	state := w.ships[connected.shipID].At(at)
+	if _, active := w.expeditions[connected.shipID]; !active && destination != w.cells.World().Station {
+		if state.Position != w.cells.World().Station || state.Speed != 0 {
+			return false
+		}
+		account := w.progression[connected.accountID]
+		selected, usable := account.Ships[account.SelectedShipID]
+		if !usable || !selected.Usable {
+			return false
+		}
+		if _, exists := w.content.Active().Ship(account.SelectedShipID); !exists {
+			return false
+		}
+		w.shipDefinitions[connected.shipID] = account.SelectedShipID
+		w.applyMinerBalance(connected.shipID, w.miners[connected.shipID])
+		w.expeditions[connected.shipID] = &expedition{StartedAt: at, LastPosition: state.Position, ShipDefinitionID: account.SelectedShipID, Extracted: make(map[string]uint32)}
+	}
+	state.Destination, state.Speed, state.UpdatedAt = destination, w.activeShipSpeed(connected.shipID), at
+	if state.Position == state.Destination {
+		state.Speed = 0
+	}
+	if autopilotID != "" && state.Speed > 0 {
+		w.autopilot[connected.shipID] = autopilotID
+	} else {
+		delete(w.autopilot, connected.shipID)
+	}
+	w.ships[connected.shipID] = state
+	w.versions[connected.shipID]++
+	return true
+}
+
+func (w *worldActor) interruptAutopilot(shipID string, at time.Time) {
+	if _, active := w.autopilot[shipID]; !active {
+		return
+	}
+	state := w.ships[shipID].At(at)
+	state.Destination, state.Speed, state.UpdatedAt = state.Position, 0, at
+	w.ships[shipID] = state
+	delete(w.autopilot, shipID)
+	w.versions[shipID]++
+}
+
+func (w *worldActor) movementUpdate(shipID string, state movement.State) MovementUpdate {
+	if id, active := w.autopilot[shipID]; active && state.Speed > 0 {
+		return MovementUpdate{ShipID: shipID, State: state, Mode: protocol.AutopilotTravel, SavedDestinationID: id}
+	}
+	return MovementUpdate{ShipID: shipID, State: state, Mode: protocol.OrdinaryTravel}
 }
 
 func (w *worldActor) beginPurchase(ctx *actor.Context, request purchaseShip) {
@@ -1192,7 +1256,7 @@ func (w *worldActor) initialInterest(connected *worldSession, now time.Time) []M
 		}
 		connected.interest[shipID] = w.tier(distance)
 		connected.lastPublished[shipID] = w.versions[shipID]
-		updates = append(updates, MovementUpdate{ShipID: shipID, State: state})
+		updates = append(updates, w.movementUpdate(shipID, state))
 	}
 	return updates
 }
@@ -1224,7 +1288,7 @@ func (w *worldActor) recalculateInterest(ctx *actor.Context, connected *worldSes
 		}
 		connected.interest[shipID] = w.tier(distance)
 		if !wasInterested {
-			ctx.Send(connected.actor, MovementUpdate{ShipID: shipID, State: state})
+			ctx.Send(connected.actor, w.movementUpdate(shipID, state))
 			connected.lastPublished[shipID] = w.versions[shipID]
 		}
 	}
@@ -1252,7 +1316,7 @@ func (w *worldActor) publishDueMovement(ctx *actor.Context, connected *worldSess
 		if !updateDue(tier, w.tick, w.config) {
 			continue
 		}
-		ctx.Send(connected.actor, MovementUpdate{ShipID: shipID, State: w.ships[shipID].At(now)})
+		ctx.Send(connected.actor, w.movementUpdate(shipID, w.ships[shipID].At(now)))
 		connected.lastPublished[shipID] = w.versions[shipID]
 	}
 }
@@ -1277,6 +1341,7 @@ func (w *worldActor) expireDisconnected(ctx *actor.Context, now time.Time) {
 		delete(w.expeditions, shipID)
 		delete(w.cargoOrigins, shipID)
 		delete(w.versions, shipID)
+		delete(w.autopilot, shipID)
 		if accountID, ok := strings.CutPrefix(shipID, "ship:"); ok {
 			delete(w.progression, accountID)
 		}

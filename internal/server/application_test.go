@@ -154,6 +154,119 @@ func TestArrivalBroadcastUsesUnifiedIdleMovementState(t *testing.T) {
 	}
 }
 
+func TestAutopilotValidatesSavedDestinationAndSupportsInterruptionsReplacementAndArrival(t *testing.T) {
+	app := startedTestApplication(t)
+	live := connectWorldProbe(t, app, "autopilot", "autopilot")
+	sessionID := live.entered.state.Identity.SessionID
+
+	// A forged or undiscovered destination ID never becomes movement.
+	app.engine.Send(app.world, startAutopilot{sessionID: sessionID, savedDestinationID: "unknown", at: time.Now(), queuedAt: time.Now()})
+	select {
+	case update := <-live.updates:
+		if update.ShipID == live.entered.state.World.PlayerShipID && update.Mode == protocol.AutopilotTravel {
+			t.Fatalf("unknown destination started autopilot: %+v", update)
+		}
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	first := exploration.SavedCoordinate{ID: "first", Label: "First", Point: movement.Point{X: 500}}
+	second := exploration.SavedCoordinate{ID: "second", Label: "Second", Point: movement.Point{X: 600}}
+	for _, saved := range []exploration.SavedCoordinate{first, second} {
+		app.engine.Send(app.world, saveCoordinate{sessionID: sessionID, kind: persistence.Destination, value: saved, queuedAt: time.Now()})
+		waitForPersonalMap(t, live.personalMaps, func(value exploration.Map) bool { _, ok := value.Destinations[saved.ID]; return ok })
+	}
+
+	start := func(id string) MovementUpdate {
+		now := time.Now()
+		app.engine.Send(app.world, startAutopilot{sessionID: sessionID, savedDestinationID: id, at: now, queuedAt: now})
+		return waitForMovement(t, live.updates, func(update MovementUpdate) bool {
+			return update.ShipID == live.entered.state.World.PlayerShipID && update.Mode == protocol.AutopilotTravel && update.SavedDestinationID == id
+		})
+	}
+	if update := start(first.ID); update.State.Destination != first.Point {
+		t.Fatalf("autopilot destination = %+v", update)
+	}
+	start(second.ID)
+
+	// Ordinary accepted travel replaces autopilot through the normal model.
+	now := time.Now()
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 700}, at: now, queuedAt: now})
+	ordinary := waitForMovement(t, live.updates, func(update MovementUpdate) bool {
+		return update.State.Destination == (movement.Point{X: 700}) && update.Mode == protocol.OrdinaryTravel
+	})
+	if ordinary.SavedDestinationID != "" {
+		t.Fatalf("ordinary movement retained autopilot identity: %+v", ordinary)
+	}
+
+	start(first.ID)
+	app.engine.Send(app.world, stopAutopilot{sessionID: sessionID, queuedAt: time.Now()})
+	explicitStop := waitForMovement(t, live.updates, func(update MovementUpdate) bool { return update.State.Speed == 0 })
+	if explicitStop.Mode != protocol.OrdinaryTravel || explicitStop.State.Position != explicitStop.State.Destination {
+		t.Fatalf("explicit interruption did not stop autopilot: %+v", explicitStop)
+	}
+
+	start(first.ID)
+	if len(live.entered.asteroids) == 0 {
+		t.Fatal("test world has no asteroid to select")
+	}
+	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: live.entered.asteroids[0].ID, queuedAt: time.Now()})
+	stopped := waitForMovement(t, live.updates, func(update MovementUpdate) bool { return update.State.Speed == 0 })
+	if stopped.Mode != protocol.OrdinaryTravel || stopped.State.Position != stopped.State.Destination {
+		t.Fatalf("asteroid selection did not stop autopilot: %+v", stopped)
+	}
+
+	arrival := exploration.SavedCoordinate{ID: "arrival", Label: "Arrival", Point: stopped.State.Position}
+	app.engine.Send(app.world, saveCoordinate{sessionID: sessionID, kind: persistence.Destination, value: arrival, queuedAt: time.Now()})
+	waitForPersonalMap(t, live.personalMaps, func(value exploration.Map) bool { _, ok := value.Destinations[arrival.ID]; return ok })
+	now = time.Now()
+	app.engine.Send(app.world, startAutopilot{sessionID: sessionID, savedDestinationID: arrival.ID, at: now, queuedAt: now})
+	idle := waitForMovement(t, live.updates, func(update MovementUpdate) bool {
+		return update.State.Destination == arrival.Point && update.State.Speed == 0
+	})
+	if idle.Mode != protocol.OrdinaryTravel || idle.SavedDestinationID != "" {
+		t.Fatalf("arrival retained autopilot: %+v", idle)
+	}
+}
+
+func TestAutopilotReconnectRestoresAuthoritativeMovementMode(t *testing.T) {
+	app := startedTestApplication(t)
+	first := connectWorldProbe(t, app, "autopilot-first", "autopilot-reconnect")
+	saved := exploration.SavedCoordinate{ID: "camp", Label: "Camp", Point: movement.Point{X: 500}}
+	app.engine.Send(app.world, saveCoordinate{sessionID: first.entered.state.Identity.SessionID, kind: persistence.Destination, value: saved, queuedAt: time.Now()})
+	waitForPersonalMap(t, first.personalMaps, func(value exploration.Map) bool { _, ok := value.Destinations[saved.ID]; return ok })
+	now := time.Now()
+	app.engine.Send(app.world, startAutopilot{sessionID: first.entered.state.Identity.SessionID, savedDestinationID: saved.ID, at: now, queuedAt: now})
+	waitForMovement(t, first.updates, func(update MovementUpdate) bool { return update.Mode == protocol.AutopilotTravel })
+
+	app.engine.Send(app.world, leaveUniverse{sessionID: first.entered.state.Identity.SessionID, queuedAt: time.Now()})
+	reconnected := connectWorldProbe(t, app, "autopilot-second", "autopilot-reconnect")
+	for _, update := range reconnected.entered.movement {
+		if update.ShipID == reconnected.entered.state.World.PlayerShipID {
+			if update.Mode != protocol.AutopilotTravel || update.SavedDestinationID != saved.ID || update.State.Destination != saved.Point {
+				t.Fatalf("reconnected movement = %+v", update)
+			}
+			return
+		}
+	}
+	t.Fatal("reconnect snapshot omitted player movement")
+}
+
+func waitForMovement(t *testing.T, updates <-chan MovementUpdate, matches func(MovementUpdate) bool) MovementUpdate {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case update := <-updates:
+			if matches(update) {
+				return update
+			}
+		case <-deadline:
+			t.Fatal("matching movement update did not arrive")
+			return MovementUpdate{}
+		}
+	}
+}
+
 func TestMoveToRejectsDestinationOutsideWireRange(t *testing.T) {
 	if validDestination(movement.Point{X: maxDestinationCoordinate + 1}) {
 		t.Fatal("out-of-range destination passed validation")

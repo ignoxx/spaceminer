@@ -16,12 +16,21 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 7
+const CurrentCompatibilityVersion uint64 = 8
+
+type TravelMode uint8
+
+const (
+	OrdinaryTravel TravelMode = iota
+	AutopilotTravel
+)
 
 type ClientMessage struct {
 	CompatibilityVersion                       uint64
 	DevelopmentIdentity                        string
 	MoveTo                                     *movement.Point
+	AutopilotDestinationID                     *string
+	StopAutopilot                              bool
 	SelectTarget                               *string
 	StartMining                                bool
 	StopMining                                 bool
@@ -43,6 +52,14 @@ type SaveCoordinate struct {
 func MarshalMoveTo(destination movement.Point) ([]byte, error) {
 	x, y := movement.Quantize(destination)
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_MoveTo{MoveTo: &spaceminerpb.MoveTo{Destination: &spaceminerpb.QuantizedPoint{X: x, Y: y}}}})
+}
+
+func MarshalStartAutopilot(savedDestinationID string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_StartAutopilot{StartAutopilot: &spaceminerpb.StartAutopilot{SavedDestinationId: savedDestinationID}}})
+}
+
+func MarshalStopAutopilot() ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_StopAutopilot{StopAutopilot: &spaceminerpb.StopAutopilot{}}})
 }
 
 func MarshalSelectTarget(asteroidID string) ([]byte, error) {
@@ -106,6 +123,11 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		}
 		point := movement.Dequantize(payload.MoveTo.Destination.X, payload.MoveTo.Destination.Y)
 		return ClientMessage{MoveTo: &point}, nil
+	case *spaceminerpb.ClientEnvelope_StartAutopilot:
+		id := payload.StartAutopilot.SavedDestinationId
+		return ClientMessage{AutopilotDestinationID: &id}, nil
+	case *spaceminerpb.ClientEnvelope_StopAutopilot:
+		return ClientMessage{StopAutopilot: true}, nil
 	case *spaceminerpb.ClientEnvelope_SelectTarget:
 		asteroidID := payload.SelectTarget.AsteroidId
 		return ClientMessage{SelectTarget: &asteroidID}, nil
@@ -166,22 +188,25 @@ func MarshalPersonalMap(value exploration.Map, tileSize float64) ([]byte, error)
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PersonalMap{PersonalMap: message}})
 }
 
-func MarshalMovement(shipID string, state movement.State, moving bool) ([]byte, error) {
-	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Movement{Movement: movementMessage(shipID, state, moving)}})
+func MarshalMovement(shipID string, state movement.State, moving bool, mode TravelMode, savedDestinationID string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Movement{Movement: movementMessage(shipID, state, moving, mode, savedDestinationID)}})
 }
 
-func movementMessage(shipID string, state movement.State, moving bool) *spaceminerpb.MovementUpdate {
+func movementMessage(shipID string, state movement.State, moving bool, mode TravelMode, savedDestinationID string) *spaceminerpb.MovementUpdate {
 	sx, sy := movement.Quantize(state.Position)
 	dx, dy := movement.Quantize(state.Destination)
 	return &spaceminerpb.MovementUpdate{
 		ShipId: shipID, Start: &spaceminerpb.QuantizedPoint{X: sx, Y: sy}, Destination: &spaceminerpb.QuantizedPoint{X: dx, Y: dy},
 		Speed: uint32(movement.UnitsPerWireUnit * state.Speed), ServerTimeMillis: state.UpdatedAt.UnixMilli(), Moving: moving,
+		TravelMode: spaceminerpb.TravelMode(mode), SavedDestinationId: savedDestinationID,
 	}
 }
 
 type EntityMovement struct {
-	EntityID string
-	State    movement.State
+	EntityID           string
+	State              movement.State
+	Mode               TravelMode
+	SavedDestinationID string
 }
 
 type MiningUpdate struct {
@@ -196,7 +221,7 @@ func MarshalInterestSnapshot(entities []EntityMovement) ([]byte, error) {
 func MarshalWorldInterestSnapshot(entities []EntityMovement, asteroids []mining.Asteroid, miningUpdates []MiningUpdate) ([]byte, error) {
 	messages := make([]*spaceminerpb.MovementUpdate, len(entities))
 	for i, entity := range entities {
-		messages[i] = movementMessage(entity.EntityID, entity.State, entity.State.Speed > 0)
+		messages[i] = movementMessage(entity.EntityID, entity.State, entity.State.Speed > 0, entity.Mode, entity.SavedDestinationID)
 	}
 	asteroidMessages := make([]*spaceminerpb.AsteroidState, len(asteroids))
 	for i := range asteroids {

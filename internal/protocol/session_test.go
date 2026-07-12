@@ -173,7 +173,7 @@ func TestMovementProtocolRoundTripUsesQuantizedCoordinates(t *testing.T) {
 		t.Fatalf("MoveTo = %+v", decoded.MoveTo)
 	}
 	state := movement.State{Position: want, Destination: movement.Point{X: 20}, Speed: 120, UpdatedAt: time.Unix(5, 0)}
-	data, err = MarshalMovement("ship:one", state, true)
+	data, err = MarshalMovement("ship:one", state, true, OrdinaryTravel, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,6 +183,38 @@ func TestMovementProtocolRoundTripUsesQuantizedCoordinates(t *testing.T) {
 	}
 	if got := envelope.GetMovement(); got.ShipId != "ship:one" || got.Start.X != 123 || got.Speed != 1200 || !got.Moving {
 		t.Fatalf("movement = %+v", got)
+	}
+}
+
+func TestAutopilotProtocolCarriesSavedIdentityAndAuthoritativeMode(t *testing.T) {
+	data, err := MarshalStartAutopilot("camp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := UnmarshalClient(data)
+	if err != nil || decoded.AutopilotDestinationID == nil || *decoded.AutopilotDestinationID != "camp" {
+		t.Fatalf("autopilot command = %+v, %v", decoded, err)
+	}
+	stop, err := MarshalStopAutopilot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err = UnmarshalClient(stop)
+	if err != nil || !decoded.StopAutopilot {
+		t.Fatalf("stop autopilot command = %+v, %v", decoded, err)
+	}
+	state := movement.State{Position: movement.Point{X: 1}, Destination: movement.Point{X: 50}, Speed: 120, UpdatedAt: time.Unix(1, 0)}
+	data, err = MarshalMovement("ship:one", state, true, AutopilotTravel, "camp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := UnmarshalServer(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := envelope.GetMovement()
+	if update.TravelMode != spaceminerpb.TravelMode_TRAVEL_MODE_AUTOPILOT || update.SavedDestinationId != "camp" || update.Destination.X != 500 {
+		t.Fatalf("autopilot movement = %+v", update)
 	}
 }
 
