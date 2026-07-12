@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ignoxx/spaceminer/internal/exploration"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -121,7 +123,7 @@ func planMigrations(entries []fs.DirEntry) ([]plannedMigration, error) {
 }
 
 func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (Account, error) {
-	account := Account{AccountID: accountID}
+	account := Account{AccountID: accountID, PersonalMap: exploration.NewMap()}
 	err := r.db.QueryRowContext(ctx, "SELECT credits, lifetime_score FROM accounts WHERE account_id = ?", accountID).Scan(&account.Credits, &account.LifetimeScore)
 	if err == sql.ErrNoRows {
 		return account, nil
@@ -129,7 +131,82 @@ func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (A
 	if err != nil {
 		return Account{}, fmt.Errorf("load account %q: %w", accountID, err)
 	}
-	return account, nil
+	rows, err := r.db.QueryContext(ctx, "SELECT tile_x, tile_y FROM exploration_tiles WHERE account_id = ?", accountID)
+	if err != nil {
+		return Account{}, err
+	}
+	for rows.Next() {
+		var tile exploration.Tile
+		if err := rows.Scan(&tile.X, &tile.Y); err != nil {
+			rows.Close()
+			return Account{}, err
+		}
+		account.PersonalMap.Tiles[tile] = struct{}{}
+	}
+	if err := rows.Close(); err != nil {
+		return Account{}, err
+	}
+	rows, err = r.db.QueryContext(ctx, "SELECT biome_id FROM discovered_biomes WHERE account_id = ?", accountID)
+	if err != nil {
+		return Account{}, err
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return Account{}, err
+		}
+		account.PersonalMap.Biomes[id] = struct{}{}
+	}
+	if err := rows.Close(); err != nil {
+		return Account{}, err
+	}
+	rows, err = r.db.QueryContext(ctx, "SELECT kind, coordinate_id, label, x, y FROM saved_coordinates WHERE account_id = ?", accountID)
+	if err != nil {
+		return Account{}, err
+	}
+	for rows.Next() {
+		var kind CoordinateKind
+		var v exploration.SavedCoordinate
+		if err := rows.Scan(&kind, &v.ID, &v.Label, &v.Point.X, &v.Point.Y); err != nil {
+			rows.Close()
+			return Account{}, err
+		}
+		if kind == Destination {
+			account.PersonalMap.Destinations[v.ID] = v
+		} else {
+			account.PersonalMap.Markers[v.ID] = v
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return Account{}, err
+	}
+	return account, rows.Err()
+}
+
+func (r *SQLiteRepository) SaveExploration(ctx context.Context, update ExplorationUpdate) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "INSERT INTO accounts(account_id) VALUES (?) ON CONFLICT(account_id) DO NOTHING", update.AccountID); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO exploration_tiles(account_id,tile_x,tile_y) VALUES (?,?,?) ON CONFLICT DO NOTHING", update.AccountID, update.Tile.X, update.Tile.Y); err != nil {
+		return err
+	}
+	if update.BiomeID != "" {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO discovered_biomes(account_id,biome_id) VALUES (?,?) ON CONFLICT DO NOTHING", update.AccountID, update.BiomeID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (r *SQLiteRepository) SaveCoordinate(ctx context.Context, accountID string, kind CoordinateKind, value exploration.SavedCoordinate) error {
+	_, err := r.db.ExecContext(ctx, `INSERT INTO saved_coordinates(account_id,kind,coordinate_id,label,x,y) VALUES (?,?,?,?,?,?) ON CONFLICT(account_id,kind,coordinate_id) DO UPDATE SET label=excluded.label,x=excluded.x,y=excluded.y`, accountID, kind, value.ID, value.Label, value.Point.X, value.Point.Y)
+	return err
 }
 
 func (r *SQLiteRepository) ApplySale(ctx context.Context, sale Sale) (SaleResult, error) {

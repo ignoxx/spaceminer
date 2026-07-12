@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
@@ -81,6 +82,31 @@ func TestProtocolRoundTrip(t *testing.T) {
 			if _, ok := envelope.Payload.(*spaceminerpb.ServerEnvelope_InputEnabled); !ok {
 				t.Fatalf("last payload = %T", envelope.Payload)
 			}
+		}
+	}
+}
+
+func TestPersonalMapProjectionContainsOnlyAccountMapFacts(t *testing.T) {
+	value := exploration.NewMap()
+	value.Tiles[exploration.Tile{X: -1, Y: 2}] = struct{}{}
+	value.Biomes["crystal"] = struct{}{}
+	value.Markers["mine"] = exploration.SavedCoordinate{ID: "mine", Label: "Mine", Point: movement.Point{X: -10, Y: 20}}
+	data, err := MarshalPersonalMap(value, 750)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := UnmarshalServer(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := envelope.GetPersonalMap()
+	if got.ExplorationTileSize != 750 || len(got.RevealedTiles) != 1 || got.RevealedTiles[0].X != -1 || len(got.DiscoveredBiomeIds) != 1 || len(got.Markers) != 1 {
+		t.Fatalf("personal map = %+v", got)
+	}
+	fields := got.ProtoReflect().Descriptor().Fields()
+	for _, hidden := range []protoreflect.Name{"loot_tables", "asteroids", "resource_probabilities"} {
+		if fields.ByName(hidden) != nil {
+			t.Fatalf("personal map exposes hidden field %q", hidden)
 		}
 	}
 }

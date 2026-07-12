@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/anthdm/hollywood/actor"
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/persistence"
 )
 
@@ -28,17 +29,37 @@ type accountLoaded struct {
 }
 
 type persistSale struct{ sale persistence.Sale }
+type persistExploration struct{ update persistence.ExplorationUpdate }
+type persistCoordinate struct {
+	accountID string
+	kind      persistence.CoordinateKind
+	value     exploration.SavedCoordinate
+}
 type retryPersistence struct{}
 
+type coordinateRetryKey struct {
+	kind persistence.CoordinateKind
+	id   string
+}
+
+type pendingMapPersistence struct {
+	tiles       map[exploration.Tile]persistence.ExplorationUpdate
+	biomes      map[string]persistence.ExplorationUpdate
+	coordinates map[coordinateRetryKey]persistCoordinate
+}
+
 type persistenceActor struct {
-	repository persistence.Repository
-	logger     *slog.Logger
-	pending    []persistence.Sale
-	retry      actor.SendRepeater
+	repository  persistence.Repository
+	logger      *slog.Logger
+	pending     []persistence.Sale
+	pendingMaps map[string]*pendingMapPersistence
+	retry       actor.SendRepeater
 }
 
 func newPersistenceActor(repository persistence.Repository, logger *slog.Logger) actor.Producer {
-	return func() actor.Receiver { return &persistenceActor{repository: repository, logger: logger} }
+	return func() actor.Receiver {
+		return &persistenceActor{repository: repository, logger: logger, pendingMaps: make(map[string]*pendingMapPersistence)}
+	}
 }
 
 func (a *persistenceActor) Receive(ctx *actor.Context) {
@@ -55,9 +76,84 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 			a.logger.Error("persist sale failed; retrying asynchronously", "operation_id", message.sale.OperationID, "account_id", message.sale.AccountID, "err", err)
 			a.enqueuePending(message.sale)
 		}
+	case persistExploration:
+		a.enqueueExploration(message.update)
+		if _, err := a.flushMap(message.update.AccountID, persistenceRetryBatch); err != nil {
+			a.logger.Error("persist exploration failed", "account_id", message.update.AccountID, "err", err)
+		}
+	case persistCoordinate:
+		a.enqueueCoordinate(message)
+		if _, err := a.flushMap(message.accountID, persistenceRetryBatch); err != nil {
+			a.logger.Error("persist coordinate failed", "account_id", message.accountID, "err", err)
+		}
 	case retryPersistence:
 		a.retryPending()
 	}
+}
+
+func (a *persistenceActor) enqueueExploration(update persistence.ExplorationUpdate) {
+	pending := a.pendingMap(update.AccountID)
+	pending.tiles[update.Tile] = persistence.ExplorationUpdate{AccountID: update.AccountID, Tile: update.Tile}
+	if update.BiomeID != "" {
+		pending.biomes[update.BiomeID] = update
+	}
+}
+
+func (a *persistenceActor) enqueueCoordinate(update persistCoordinate) {
+	pending := a.pendingMap(update.accountID)
+	pending.coordinates[coordinateRetryKey{kind: update.kind, id: update.value.ID}] = update
+}
+
+func (a *persistenceActor) pendingMap(accountID string) *pendingMapPersistence {
+	if a.pendingMaps == nil {
+		a.pendingMaps = make(map[string]*pendingMapPersistence)
+	}
+	pending := a.pendingMaps[accountID]
+	if pending == nil {
+		pending = &pendingMapPersistence{tiles: make(map[exploration.Tile]persistence.ExplorationUpdate), biomes: make(map[string]persistence.ExplorationUpdate), coordinates: make(map[coordinateRetryKey]persistCoordinate)}
+		a.pendingMaps[accountID] = pending
+	}
+	return pending
+}
+
+func (a *persistenceActor) flushMap(accountID string, limit int) (int, error) {
+	pending := a.pendingMaps[accountID]
+	if pending == nil {
+		return 0, nil
+	}
+	attempted := 0
+	for tile, update := range pending.tiles {
+		if attempted == limit {
+			return attempted, nil
+		}
+		attempted++
+		if err := a.repository.SaveExploration(context.Background(), update); err != nil {
+			return attempted, err
+		}
+		delete(pending.tiles, tile)
+	}
+	for biomeID, update := range pending.biomes {
+		if attempted == limit {
+			return attempted, nil
+		}
+		attempted++
+		if err := a.repository.SaveExploration(context.Background(), update); err != nil {
+			return attempted, err
+		}
+		delete(pending.biomes, biomeID)
+	}
+	for key, update := range pending.coordinates {
+		if attempted == limit {
+			return attempted, nil
+		}
+		attempted++
+		if err := a.repository.SaveCoordinate(context.Background(), update.accountID, update.kind, update.value); err != nil {
+			return attempted, err
+		}
+		delete(pending.coordinates, key)
+	}
+	delete(a.pendingMaps, accountID)
+	return attempted, nil
 }
 
 func (a *persistenceActor) enqueuePending(sale persistence.Sale) {
@@ -78,6 +174,17 @@ func (a *persistenceActor) retryPending() {
 		if _, err := a.repository.ApplySale(context.Background(), sale); err != nil {
 			a.logger.Debug("persist sale retry failed", "operation_id", sale.OperationID, "account_id", sale.AccountID, "err", err)
 			a.pending = append(a.pending, sale)
+		}
+	}
+	mapAttempts := persistenceRetryBatch
+	for accountID := range a.pendingMaps {
+		if mapAttempts == 0 {
+			break
+		}
+		attempted, err := a.flushMap(accountID, mapAttempts)
+		mapAttempts -= attempted
+		if err != nil {
+			a.logger.Debug("persist personal map retry failed", "account_id", accountID, "err", err)
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/coder/websocket"
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
 	"github.com/ignoxx/spaceminer/internal/session"
@@ -28,6 +29,7 @@ type EntityEvent struct {
 	Cargo         *spaceminerpb.CargoUpdate
 	Loot          *spaceminerpb.LootUpdate
 	Progression   *spaceminerpb.AccountProgression
+	PersonalMap   *spaceminerpb.PersonalMap
 	SaleResult    *spaceminerpb.SaleResult
 }
 
@@ -98,6 +100,10 @@ func Connect(ctx context.Context, address, localIdentity string) (*GameSession, 
 		case *spaceminerpb.ServerEnvelope_Progression:
 			state.Progression = session.AccountProgression{Credits: payload.Progression.Credits, LifetimeScore: payload.Progression.LifetimeScore}
 			pendingEvents = append(pendingEvents, EntityEvent{Progression: payload.Progression})
+		case *spaceminerpb.ServerEnvelope_PersonalMap:
+			state.PersonalMap = mapPersonalMap(payload.PersonalMap)
+			state.ExplorationTileSize = payload.PersonalMap.ExplorationTileSize
+			pendingEvents = append(pendingEvents, EntityEvent{PersonalMap: payload.PersonalMap})
 		case *spaceminerpb.ServerEnvelope_InputEnabled:
 			if state.Identity.AccountID == "" || state.Content.Version == "" || state.World.UniverseID == "" {
 				return fail(fmt.Errorf("server enabled input before complete initial state"))
@@ -159,6 +165,20 @@ func (s *GameSession) SellCargo(ctx context.Context) error {
 	return s.connection.Write(ctx, websocket.MessageBinary, payload)
 }
 
+func (s *GameSession) SaveDestination(ctx context.Context, value exploration.SavedCoordinate) error {
+	return s.saveCoordinate(ctx, 1, value)
+}
+func (s *GameSession) SaveMarker(ctx context.Context, value exploration.SavedCoordinate) error {
+	return s.saveCoordinate(ctx, 2, value)
+}
+func (s *GameSession) saveCoordinate(ctx context.Context, kind uint8, value exploration.SavedCoordinate) error {
+	payload, err := protocol.MarshalSaveCoordinate(kind, value)
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
 func (s *GameSession) Close() { _ = s.connection.Close(websocket.StatusNormalClosure, "client closed") }
 
 func (s *GameSession) readEvents() {
@@ -211,7 +231,30 @@ func (s *GameSession) readEvents() {
 		if sale := envelope.GetSaleResult(); sale != nil {
 			s.Events <- EntityEvent{SaleResult: sale}
 		}
+		if personalMap := envelope.GetPersonalMap(); personalMap != nil {
+			s.Events <- EntityEvent{PersonalMap: personalMap}
+		}
 	}
+}
+
+func mapPersonalMap(value *spaceminerpb.PersonalMap) exploration.Map {
+	result := exploration.NewMap()
+	for _, tile := range value.RevealedTiles {
+		result.Tiles[exploration.Tile{X: tile.X, Y: tile.Y}] = struct{}{}
+	}
+	for _, id := range value.DiscoveredBiomeIds {
+		result.Biomes[id] = struct{}{}
+	}
+	mapSaved := func(values []*spaceminerpb.SavedCoordinate) map[string]exploration.SavedCoordinate {
+		result := map[string]exploration.SavedCoordinate{}
+		for _, v := range values {
+			point := movement.Dequantize(v.Coordinate.X, v.Coordinate.Y)
+			result[v.Id] = exploration.SavedCoordinate{ID: v.Id, Label: v.Label, Point: point}
+		}
+		return result
+	}
+	result.Destinations, result.Markers = mapSaved(value.Destinations), mapSaved(value.Markers)
+	return result
 }
 
 func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicContent {

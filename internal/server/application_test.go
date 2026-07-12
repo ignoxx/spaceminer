@@ -13,6 +13,7 @@ import (
 	"time"
 
 	gamecontent "github.com/ignoxx/spaceminer/internal/content"
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/interest"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
@@ -682,6 +683,110 @@ func TestExpiredDisconnectedShipEvictsProgressionCache(t *testing.T) {
 	}
 }
 
+func TestPersonalMapAuthoritativeFlowReconnectAndRestart(t *testing.T) {
+	config := DefaultConfig()
+	config.DatabasePath = filepath.Join(t.TempDir(), "personal-map.db")
+	config.ExplorationTileSize = 10
+	config.ContentReload = false
+	snapshot, err := gamecontent.Load(resolveDevelopmentPath(config.ContentDirectory), resolveDevelopmentPath(config.ContentAssetDirectory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository, err := persistence.OpenSQLite(context.Background(), config.DatabasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repository.Close() })
+	app, err := NewWithRepository(config, snapshot, repository, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	first := connectWorldProbe(t, app, "map-first", "map-account")
+	accountID := first.entered.state.Identity.AccountID
+	if len(first.entered.personalMap.Tiles) != 1 || len(first.entered.personalMap.Biomes) != 1 {
+		t.Fatalf("initial reveal = %+v", first.entered.personalMap)
+	}
+
+	app.engine.Send(app.world, moveTo{sessionID: first.entered.state.Identity.SessionID, destination: movement.Point{X: -15}, at: time.Now()})
+	revealed := waitForPersonalMap(t, first.personalMaps, func(value exploration.Map) bool {
+		return value.Knows(movement.Point{X: -15}, config.ExplorationTileSize)
+	})
+	if len(revealed.Tiles) != 2 {
+		t.Fatalf("first adjacent negative reveal = %+v", revealed.Tiles)
+	}
+	// Re-entering the same tile is idempotent and produces no additional map fact.
+	app.engine.Send(app.world, moveTo{sessionID: first.entered.state.Identity.SessionID, destination: movement.Point{X: -14}, at: time.Now()})
+	time.Sleep(150 * time.Millisecond)
+
+	destination := exploration.SavedCoordinate{ID: "destination", Label: "Negative tile", Point: movement.Point{X: -15}}
+	marker := exploration.SavedCoordinate{ID: "marker", Label: "Station", Point: movement.Point{}}
+	app.engine.Send(app.world, saveCoordinate{sessionID: first.entered.state.Identity.SessionID, kind: persistence.Destination, value: destination})
+	app.engine.Send(app.world, saveCoordinate{sessionID: first.entered.state.Identity.SessionID, kind: persistence.Marker, value: marker})
+	saved := waitForPersonalMap(t, first.personalMaps, func(value exploration.Map) bool {
+		return value.Destinations[destination.ID] == destination && value.Markers[marker.ID] == marker
+	})
+
+	other := connectWorldProbe(t, app, "map-other", "map-other")
+	if other.entered.personalMap.Knows(destination.Point, config.ExplorationTileSize) || len(other.entered.personalMap.Destinations) != 0 || len(other.entered.personalMap.Markers) != 0 {
+		t.Fatalf("manually shared coordinate leaked map knowledge: %+v", other.entered.personalMap)
+	}
+
+	reconnected := connectWorldProbe(t, app, "map-reconnected", "map-account")
+	if len(reconnected.entered.personalMap.Tiles) != len(saved.Tiles) || reconnected.entered.personalMap.Destinations[destination.ID] != destination || reconnected.entered.personalMap.Markers[marker.ID] != marker {
+		t.Fatalf("reconnected map = %+v, want %+v", reconnected.entered.personalMap, saved)
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		account, err := app.repository.LoadAccount(context.Background(), accountID)
+		if err == nil && account.PersonalMap.Destinations[destination.ID] == destination && account.PersonalMap.Markers[marker.ID] == marker && len(account.PersonalMap.Tiles) == len(saved.Tiles) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("personal map did not reach durable storage")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	if err := app.Close(ctx); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	cancel()
+
+	restartedRepository, err := persistence.OpenSQLite(context.Background(), config.DatabasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = restartedRepository.Close() })
+	restarted, err := NewWithRepository(config, snapshot, restartedRepository, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, restarted)
+	restored := connectWorldProbe(t, restarted, "map-restored", "map-account")
+	if len(restored.entered.personalMap.Tiles) != len(saved.Tiles) || restored.entered.personalMap.Destinations[destination.ID] != destination || restored.entered.personalMap.Markers[marker.ID] != marker {
+		t.Fatalf("process-restarted map = %+v, want %+v", restored.entered.personalMap, saved)
+	}
+}
+
+func waitForPersonalMap(t *testing.T, updates <-chan PersonalMapUpdate, matches func(exploration.Map) bool) exploration.Map {
+	t.Helper()
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case update := <-updates:
+			if matches(update.Map) {
+				return update.Map
+			}
+		case <-deadline:
+			t.Fatal("personal map update did not arrive")
+			return exploration.Map{}
+		}
+	}
+}
+
 type discardWorldMessages struct{}
 
 func (*discardWorldMessages) Receive(*actor.Context) {}
@@ -728,6 +833,7 @@ func startTestApplication(t *testing.T, app *Application) {
 
 type probeConnection struct {
 	entered         universeEntered
+	personalMaps    <-chan PersonalMapUpdate
 	updates         <-chan MovementUpdate
 	leaves          <-chan EntityLeft
 	replaced        <-chan struct{}
@@ -742,6 +848,7 @@ type probeConnection struct {
 
 type worldProbe struct {
 	entered         chan<- universeEntered
+	personalMaps    chan<- PersonalMapUpdate
 	updates         chan<- MovementUpdate
 	leaves          chan<- EntityLeft
 	replaced        chan<- struct{}
@@ -758,6 +865,8 @@ func (p *worldProbe) Receive(ctx *actor.Context) {
 	switch message := ctx.Message().(type) {
 	case universeEntered:
 		p.entered <- message
+	case PersonalMapUpdate:
+		p.personalMaps <- message
 	case MovementUpdate:
 		p.updates <- message
 	case EntityLeft:
@@ -784,6 +893,7 @@ func (p *worldProbe) Receive(ctx *actor.Context) {
 func connectWorldProbe(t *testing.T, app *Application, id, identity string) probeConnection {
 	t.Helper()
 	entered := make(chan universeEntered, 1)
+	personalMaps := make(chan PersonalMapUpdate, 16)
 	updates := make(chan MovementUpdate, 8)
 	leaves := make(chan EntityLeft, 8)
 	replaced := make(chan struct{}, 1)
@@ -795,13 +905,14 @@ func connectWorldProbe(t *testing.T, app *Application, id, identity string) prob
 	progression := make(chan ProgressionUpdate, 8)
 	sales := make(chan SaleResult, 8)
 	pid := app.engine.Spawn(func() actor.Receiver {
-		return &worldProbe{entered: entered, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales}
+		return &worldProbe{entered: entered, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales}
 	}, "probe", actor.WithID(id))
-	t.Cleanup(func() { app.engine.Stop(pid) })
+	engine := app.engine
+	t.Cleanup(func() { engine.Stop(pid) })
 	app.engine.Send(app.world, enterUniverse{localIdentity: identity, session: pid})
 	select {
 	case state := <-entered:
-		return probeConnection{entered: state, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales}
+		return probeConnection{entered: state, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales}
 	case <-time.After(time.Second):
 		t.Fatal("probe did not enter universe")
 		return probeConnection{}
@@ -906,6 +1017,17 @@ func TestConfigValidation(t *testing.T) {
 	config.World.CellSize = 0
 	if err := config.Validate(); err == nil {
 		t.Fatal("zero world cell size unexpectedly passed validation")
+	}
+	config = DefaultConfig()
+	config.ExplorationTileSize = 0
+	if err := config.Validate(); err == nil {
+		t.Fatal("zero exploration tile size unexpectedly passed validation")
+	}
+	config = DefaultConfig()
+	config.Interest.CellSize = 17
+	config.ExplorationTileSize = 91
+	if err := config.Validate(); err != nil {
+		t.Fatalf("independently configured grids rejected: %v", err)
 	}
 }
 

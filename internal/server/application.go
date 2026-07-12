@@ -18,6 +18,7 @@ import (
 	"github.com/anthdm/hollywood/actor"
 	"github.com/coder/websocket"
 	gamecontent "github.com/ignoxx/spaceminer/internal/content"
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/interest"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
@@ -42,6 +43,7 @@ type Config struct {
 	DatabasePath          string
 	Interest              InterestConfig
 	World                 WorldConfig
+	ExplorationTileSize   float64
 }
 
 type WorldConfig struct {
@@ -68,7 +70,8 @@ func DefaultConfig() Config {
 		MetricsListenAddress: "127.0.0.1:8081",
 		CompatibilityVersion: protocol.CurrentCompatibilityVersion,
 		ContentDirectory:     "content/src", ContentAssetDirectory: "content/assets", ContentReload: true, ContentDebounce: 150 * time.Millisecond,
-		DatabasePath: "spaceminer.db",
+		DatabasePath:        "spaceminer.db",
+		ExplorationTileSize: 1000,
 		Interest: InterestConfig{
 			CellSize: 500, NearRadius: 1000, FarRadius: 2000, LeaveHysteresis: .10,
 			NearUpdateEveryTicks: 1, FarUpdateEveryTicks: 5, DisconnectGrace: 60 * time.Second,
@@ -98,6 +101,9 @@ func (c Config) Validate() error {
 	}
 	if c.DatabasePath == "" {
 		return fmt.Errorf("database path must not be empty")
+	}
+	if c.ExplorationTileSize <= 0 {
+		return fmt.Errorf("exploration tile size must be positive")
 	}
 	if c.Interest.CellSize <= 0 || c.Interest.NearRadius <= 0 || c.Interest.FarRadius < c.Interest.NearRadius {
 		return fmt.Errorf("interest cell size and radii must be positive, with far radius at least near radius")
@@ -130,6 +136,7 @@ type Application struct {
 	compatibilityVersion uint64
 	config               InterestConfig
 	worldConfig          WorldConfig
+	explorationTileSize  float64
 	metrics              *serverMetrics
 	shutdown             <-chan struct{}
 	ready                chan struct{}
@@ -188,6 +195,7 @@ func NewWithRepository(config Config, snapshot *gamecontent.Snapshot, repository
 		closed:               make(chan struct{}),
 		config:               config.Interest,
 		worldConfig:          config.World,
+		explorationTileSize:  config.ExplorationTileSize,
 		metrics:              &serverMetrics{},
 		compatibilityVersion: config.CompatibilityVersion,
 		repository:           repository,
@@ -238,10 +246,10 @@ func (a *Application) Start() error {
 	a.engine = engine
 	a.persistence = engine.Spawn(newPersistenceActor(a.repository, a.logger), "persistence", actor.WithID("root"))
 	if a.producer == nil {
-		a.producer = newWorldActor(a.ready, a.stopped, a.config, a.worldConfig, a.metrics, a.activator, a.persistence)
+		a.producer = newWorldActor(a.ready, a.stopped, a.config, a.worldConfig, a.explorationTileSize, a.metrics, a.activator, a.persistence)
 	}
 	a.world = engine.Spawn(a.producer, "world", actor.WithID("root"))
-	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.metrics), "sessions", actor.WithID("root"))
+	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.metrics, a.explorationTileSize), "sessions", actor.WithID("root"))
 	a.started = true
 	return nil
 }
@@ -321,31 +329,32 @@ func (a *Application) finishShutdown(shutdown <-chan struct{}) {
 }
 
 type worldActor struct {
-	world            *ecs.World
-	nextSession      uint64
-	ready            chan<- struct{}
-	stopped          chan<- struct{}
-	ships            map[string]movement.State
-	shipDefinitions  map[string]string
-	sessions         map[string]worldSession
-	accounts         map[string]string
-	disconnected     map[string]time.Time
-	versions         map[string]uint64
-	grid             *interest.Grid
-	config           InterestConfig
-	tick             uint64
-	ticker           actor.SendRepeater
-	metrics          *serverMetrics
-	lastTickAt       time.Time
-	content          *gamecontent.Activator
-	persistence      *actor.PID
-	progression      map[string]persistence.Account
-	miners           map[string]*mining.Player
-	asteroids        map[string]*mining.Asteroid
-	cells            *worldcells.Manager
-	asteroidEntities map[string]ecs.Entity
-	asteroidMap      *ecs.Map1[asteroidComponent]
-	random           *rand.Rand
+	world               *ecs.World
+	nextSession         uint64
+	ready               chan<- struct{}
+	stopped             chan<- struct{}
+	ships               map[string]movement.State
+	shipDefinitions     map[string]string
+	sessions            map[string]worldSession
+	accounts            map[string]string
+	disconnected        map[string]time.Time
+	versions            map[string]uint64
+	grid                *interest.Grid
+	config              InterestConfig
+	tick                uint64
+	ticker              actor.SendRepeater
+	metrics             *serverMetrics
+	lastTickAt          time.Time
+	content             *gamecontent.Activator
+	persistence         *actor.PID
+	progression         map[string]persistence.Account
+	explorationTileSize float64
+	miners              map[string]*mining.Player
+	asteroids           map[string]*mining.Asteroid
+	cells               *worldcells.Manager
+	asteroidEntities    map[string]ecs.Entity
+	asteroidMap         *ecs.Map1[asteroidComponent]
+	random              *rand.Rand
 }
 
 type worldSession struct {
@@ -383,6 +392,7 @@ type universeEntered struct {
 	cargo        CargoUpdate
 	progression  ProgressionUpdate
 	activeMining []MiningStateUpdate
+	personalMap  exploration.Map
 }
 type universeEntryRejected struct{ reason string }
 type sessionReplaced struct{}
@@ -406,6 +416,12 @@ type stopMining struct {
 }
 type sellCargo struct {
 	sessionID string
+	queuedAt  time.Time
+}
+type saveCoordinate struct {
+	sessionID string
+	kind      persistence.CoordinateKind
+	value     exploration.SavedCoordinate
 	queuedAt  time.Time
 }
 type leaveUniverse struct {
@@ -446,7 +462,7 @@ type SaleResult struct {
 
 const worldTickInterval = 100 * time.Millisecond
 
-func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldConfig WorldConfig, metrics *serverMetrics, content *gamecontent.Activator, persistenceActor *actor.PID) actor.Producer {
+func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldConfig WorldConfig, explorationTileSize float64, metrics *serverMetrics, content *gamecontent.Activator, persistenceActor *actor.PID) actor.Producer {
 	return func() actor.Receiver {
 		cells := worldcells.New(worldcells.Config{Seed: worldConfig.Seed, CellSize: worldConfig.CellSize, InterestRadius: config.FarRadius, PrefetchMargin: worldConfig.PrefetchMargin, UnloadCooldown: worldConfig.UnloadCooldown}, worldTemplates(content.Active().Public()))
 		world, biomes := worldRules(content.Active().Public())
@@ -455,7 +471,7 @@ func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldC
 			ready: ready, stopped: stopped, ships: make(map[string]movement.State), shipDefinitions: make(map[string]string), sessions: make(map[string]worldSession),
 			accounts: make(map[string]string), disconnected: make(map[string]time.Time), versions: make(map[string]uint64),
 			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
-			content: content, cells: cells, persistence: persistenceActor, progression: make(map[string]persistence.Account),
+			content: content, cells: cells, persistence: persistenceActor, progression: make(map[string]persistence.Account), explorationTileSize: explorationTileSize,
 			miners: make(map[string]*mining.Player), asteroids: cells.Asteroids(), asteroidEntities: make(map[string]ecs.Entity), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)),
 		}
 	}
@@ -495,6 +511,9 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			ctx.Send(loaded.request.session, universeEntryRejected{reason: "could not load account progression"})
 			return
 		}
+		if loaded.account.PersonalMap.Tiles == nil {
+			loaded.account.PersonalMap = exploration.NewMap()
+		}
 		w.progression[loaded.account.AccountID] = loaded.account
 		w.finishUniverseEntry(ctx, loaded.request, loaded.account)
 	case moveTo:
@@ -530,6 +549,27 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		request := ctx.Message().(sellCargo)
 		w.metrics.worldMessageHandled(request.queuedAt)
 		w.sellCargo(ctx, request.sessionID, time.Now())
+	case saveCoordinate:
+		request := ctx.Message().(saveCoordinate)
+		w.metrics.worldMessageHandled(request.queuedAt)
+		connected, ok := w.sessions[request.sessionID]
+		if !ok {
+			return
+		}
+		account := w.progression[connected.accountID]
+		if exploration.ValidateSaved(request.value, account.PersonalMap.Knows(request.value.Point, w.explorationTileSize)) != nil {
+			return
+		}
+		if request.kind == persistence.Destination {
+			account.PersonalMap.Destinations[request.value.ID] = request.value
+		} else if request.kind == persistence.Marker {
+			account.PersonalMap.Markers[request.value.ID] = request.value
+		} else {
+			return
+		}
+		w.progression[connected.accountID] = account
+		ctx.Send(w.persistence, persistCoordinate{accountID: connected.accountID, kind: request.kind, value: request.value})
+		ctx.Send(connected.actor, PersonalMapUpdate{Map: account.PersonalMap.Clone()})
 	case leaveUniverse:
 		request := ctx.Message().(leaveUniverse)
 		w.metrics.worldMessageHandled(request.queuedAt)
@@ -583,6 +623,11 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				w.versions[shipID]++
 			}
 			w.grid.Upsert(shipID, state.Position)
+			if sessionID, ok := w.accounts[strings.TrimPrefix(shipID, "ship:")]; ok {
+				if connected, live := w.sessions[sessionID]; live {
+					w.reveal(ctx, connected.accountID, state.Position, true)
+				}
+			}
 			if miner := w.miners[shipID]; miner != nil {
 				miner.Position = state.Position
 			}
@@ -631,6 +676,8 @@ func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniv
 	asteroids, activeMining := w.initialAsteroidInterest(&connected, now)
 	w.sessions[identity.SessionID] = connected
 	position := w.ships[shipID].At(now).Position
+	w.reveal(ctx, identity.AccountID, position, false)
+	account = w.progression[identity.AccountID]
 	biome, _ := w.cells.BiomeAt(position)
 	world := w.cells.World()
 	ctx.Send(request.session, universeEntered{state: session.InitialState{
@@ -640,8 +687,36 @@ func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniv
 			ID: world.ID, StationID: world.StationID, StationName: world.StationName, StationVisual: world.StationVisual, StationX: world.Station.X, StationY: world.Station.Y, SafeZoneRadius: world.SafeZoneRadius,
 		}},
 		Progression: session.AccountProgression{Credits: account.Credits, LifetimeScore: account.LifetimeScore},
-	}, movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[shipID]), cargo: cargoUpdate(w.miners[shipID]), progression: ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore}, activeMining: activeMining})
+	}, movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[shipID]), cargo: cargoUpdate(w.miners[shipID]), progression: ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore}, activeMining: activeMining, personalMap: account.PersonalMap.Clone()})
 }
+
+func (w *worldActor) reveal(ctx *actor.Context, accountID string, position movement.Point, notify bool) {
+	account := w.progression[accountID]
+	tile := exploration.TileAt(position, w.explorationTileSize)
+	_, tileKnown := account.PersonalMap.Tiles[tile]
+	biome, biomeKnown := w.cells.BiomeAt(position)
+	_, hasBiome := account.PersonalMap.Biomes[biome.ID]
+	if tileKnown && (!biomeKnown || hasBiome) {
+		return
+	}
+	account.PersonalMap.Tiles[tile] = struct{}{}
+	biomeID := ""
+	if biomeKnown {
+		account.PersonalMap.Biomes[biome.ID] = struct{}{}
+		biomeID = biome.ID
+	}
+	w.progression[accountID] = account
+	ctx.Send(w.persistence, persistExploration{update: persistence.ExplorationUpdate{AccountID: accountID, Tile: tile, BiomeID: biomeID}})
+	if notify {
+		if sessionID, ok := w.accounts[accountID]; ok {
+			if connected, live := w.sessions[sessionID]; live {
+				ctx.Send(connected.actor, PersonalMapUpdate{Map: account.PersonalMap.Clone()})
+			}
+		}
+	}
+}
+
+type PersonalMapUpdate struct{ Map exploration.Map }
 
 func (w *worldActor) sellCargo(ctx *actor.Context, sessionID string, now time.Time) {
 	connected, exists := w.sessions[sessionID]

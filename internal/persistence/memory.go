@@ -2,6 +2,8 @@ package persistence
 
 import "context"
 
+import "github.com/ignoxx/spaceminer/internal/exploration"
+
 // MemoryRepository is the non-durable repository used by isolated application tests.
 type MemoryRepository struct {
 	accounts   map[string]Account
@@ -15,9 +17,33 @@ func NewMemoryRepository() *MemoryRepository {
 func (r *MemoryRepository) LoadAccount(_ context.Context, accountID string) (Account, error) {
 	account, exists := r.accounts[accountID]
 	if !exists {
-		account = Account{AccountID: accountID}
+		account = Account{AccountID: accountID, PersonalMap: exploration.NewMap()}
+	}
+	if account.PersonalMap.Tiles == nil {
+		account.PersonalMap = exploration.NewMap()
 	}
 	return account, nil
+}
+
+func (r *MemoryRepository) SaveExploration(_ context.Context, update ExplorationUpdate) error {
+	account, _ := r.LoadAccount(context.Background(), update.AccountID)
+	account.PersonalMap.Tiles[update.Tile] = struct{}{}
+	if update.BiomeID != "" {
+		account.PersonalMap.Biomes[update.BiomeID] = struct{}{}
+	}
+	r.accounts[update.AccountID] = account
+	return nil
+}
+
+func (r *MemoryRepository) SaveCoordinate(_ context.Context, accountID string, kind CoordinateKind, value exploration.SavedCoordinate) error {
+	account, _ := r.LoadAccount(context.Background(), accountID)
+	if kind == Destination {
+		account.PersonalMap.Destinations[value.ID] = value
+	} else {
+		account.PersonalMap.Markers[value.ID] = value
+	}
+	r.accounts[accountID] = account
+	return nil
 }
 
 func (r *MemoryRepository) ApplySale(_ context.Context, sale Sale) (SaleResult, error) {
