@@ -4,8 +4,41 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
+
+func TestTravelPresentationKeepsSavedAutopilotAndOrdinaryDestinationsDistinct(t *testing.T) {
+	personalMap := exploration.NewMap()
+	personalMap.Destinations["camp"] = exploration.SavedCoordinate{ID: "camp", Label: "Camp", Point: movement.Point{X: 12}}
+	var presentation TravelPresentation
+	if presentation.SelectSaved(personalMap, "unknown") || !presentation.SelectSaved(personalMap, "camp") {
+		t.Fatal("saved destination selection did not enforce the personal map")
+	}
+	presentation.ApplyAuthoritative(&spaceminerpb.MovementUpdate{Moving: true, Destination: &spaceminerpb.QuantizedPoint{X: 120}, TravelMode: spaceminerpb.TravelMode_TRAVEL_MODE_AUTOPILOT, SavedDestinationId: "camp"})
+	if presentation.ActiveAutopilot == nil || presentation.OrdinaryDestination != nil || presentation.SelectedSaved.ID != "camp" {
+		t.Fatalf("autopilot presentation = %+v", presentation)
+	}
+	presentation.ApplyAuthoritative(&spaceminerpb.MovementUpdate{Moving: true, Destination: &spaceminerpb.QuantizedPoint{X: 240}})
+	if presentation.ActiveAutopilot != nil || presentation.OrdinaryDestination == nil || presentation.OrdinaryDestination.X != 24 {
+		t.Fatalf("ordinary presentation = %+v", presentation)
+	}
+	presentation.ApplyAuthoritative(&spaceminerpb.MovementUpdate{})
+	if presentation.ActiveAutopilot != nil || presentation.OrdinaryDestination != nil {
+		t.Fatalf("arrival retained active destination = %+v", presentation)
+	}
+}
+
+func TestFreshTravelPresentationRestoresOnlyAuthoritativeReconnectState(t *testing.T) {
+	stale := TravelPresentation{SelectedSaved: &exploration.SavedCoordinate{ID: "stale"}, OrdinaryDestination: &movement.Point{X: 99}}
+	_ = stale
+	var reconnected TravelPresentation
+	reconnected.ApplyAuthoritative(&spaceminerpb.MovementUpdate{Moving: true, Destination: &spaceminerpb.QuantizedPoint{X: 50}, TravelMode: spaceminerpb.TravelMode_TRAVEL_MODE_AUTOPILOT, SavedDestinationId: "live"})
+	if reconnected.SelectedSaved != nil || reconnected.OrdinaryDestination != nil || reconnected.ActiveAutopilot == nil || reconnected.ActiveAutopilot.X != 5 {
+		t.Fatalf("reconnected presentation resumed stale client input: %+v", reconnected)
+	}
+}
 
 func TestDestinationInputCapturesHeldLMBAndCapsRate(t *testing.T) {
 	input := NewDestinationInput()

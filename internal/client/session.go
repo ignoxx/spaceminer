@@ -137,6 +137,22 @@ func (s *GameSession) SendMoveTo(ctx context.Context, destination movement.Point
 	return s.connection.Write(ctx, websocket.MessageBinary, payload)
 }
 
+func (s *GameSession) StartAutopilot(ctx context.Context, savedDestinationID string) error {
+	payload, err := protocol.MarshalStartAutopilot(savedDestinationID)
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
+func (s *GameSession) StopAutopilot(ctx context.Context) error {
+	payload, err := protocol.MarshalStopAutopilot()
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
 func (s *GameSession) SelectTarget(ctx context.Context, asteroidID string) error {
 	payload, err := protocol.MarshalSelectTarget(asteroidID)
 	if err != nil {

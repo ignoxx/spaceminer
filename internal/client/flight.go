@@ -4,8 +4,42 @@ import (
 	"math"
 	"time"
 
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
+
+// TravelPresentation keeps personal-map selection separate from authoritative
+// movement. A new connection starts with no selection and derives active
+// travel only from server movement state.
+type TravelPresentation struct {
+	SelectedSaved       *exploration.SavedCoordinate
+	ActiveAutopilot     *movement.Point
+	OrdinaryDestination *movement.Point
+}
+
+func (p *TravelPresentation) SelectSaved(personalMap exploration.Map, id string) bool {
+	saved, ok := personalMap.Destinations[id]
+	if !ok {
+		return false
+	}
+	copy := saved
+	p.SelectedSaved = &copy
+	return true
+}
+
+func (p *TravelPresentation) ApplyAuthoritative(update *spaceminerpb.MovementUpdate) {
+	p.ActiveAutopilot, p.OrdinaryDestination = nil, nil
+	if update == nil || !update.Moving || update.Destination == nil {
+		return
+	}
+	destination := movement.Dequantize(update.Destination.X, update.Destination.Y)
+	if update.TravelMode == spaceminerpb.TravelMode_TRAVEL_MODE_AUTOPILOT {
+		p.ActiveAutopilot = &destination
+		return
+	}
+	p.OrdinaryDestination = &destination
+}
 
 const (
 	ModerateCorrectionDistance = 2.0

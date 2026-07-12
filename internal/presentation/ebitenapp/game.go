@@ -15,6 +15,7 @@ import (
 	"golang.org/x/image/font/basicfont"
 
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/foundation"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/presentation"
@@ -31,13 +32,15 @@ var (
 )
 
 type game struct {
-	scene     presentation.Scene
-	session   *gameclient.GameSession
-	input     gameclient.DestinationInput
-	flights   map[string]*gameclient.Flight
-	asteroids map[string]asteroidView
-	content   sessionContent
-	credits   uint64
+	scene       presentation.Scene
+	session     *gameclient.GameSession
+	input       gameclient.DestinationInput
+	flights     map[string]*gameclient.Flight
+	asteroids   map[string]asteroidView
+	content     sessionContent
+	credits     uint64
+	personalMap exploration.Map
+	travel      gameclient.TravelPresentation
 }
 
 type sessionContent struct {
@@ -85,7 +88,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	}
 	return ebiten.RunGame(&game{
 		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
-		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, biomes: session.Initial.Content.Biomes, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits,
+		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, biomes: session.Initial.Content.Biomes, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(),
 	})
 }
 
@@ -122,6 +125,10 @@ func (g *game) Update() error {
 				g.credits = event.Progression.Credits
 				continue
 			}
+			if event.PersonalMap != nil {
+				g.personalMap = personalMapFromWire(event.PersonalMap)
+				continue
+			}
 			update := event.Movement
 			if update == nil {
 				continue
@@ -134,16 +141,34 @@ func (g *game) Update() error {
 				g.flights[update.ShipId] = flight
 			}
 			flight.Correct(state, now)
+			if update.ShipId == g.session.Initial.World.PlayerShipID {
+				g.travel.ApplyAuthoritative(update)
+			}
 		default:
 			goto input
 		}
 	}
 input:
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) && g.travel.ActiveAutopilot != nil {
+		if err := g.session.StopAutopilot(context.Background()); err != nil {
+			return err
+		}
+	}
 	x, y := ebiten.CursorPosition()
 	camera := g.camera(now)
 	world := camera.ScreenToWorld(presentation.Point{X: float32(x), Y: float32(y)})
 	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	overInteractive := interactiveAt(float32(x), float32(y), g.scene)
+	if pressed && !overInteractive {
+		if savedID, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
+			if g.travel.SelectSaved(g.personalMap, savedID) {
+				if err := g.session.StartAutopilot(context.Background(), savedID); err != nil {
+					return err
+				}
+			}
+			overInteractive = true
+		}
+	}
 	if pressed && !overInteractive {
 		if asteroidID, hit := asteroidAt(world, g.asteroids, now, 28); hit {
 			if err := g.session.SelectTarget(context.Background(), asteroidID); err != nil {
@@ -154,6 +179,9 @@ input:
 	}
 	point, send := g.input.Update(pressed, ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft), world, overInteractive, now)
 	if send {
+		g.travel.ActiveAutopilot = nil
+		ordinary := point
+		g.travel.OrdinaryDestination = &ordinary
 		flight := g.flights[g.session.Initial.World.PlayerShipID]
 		if flight == nil {
 			flight = &gameclient.Flight{}
@@ -185,6 +213,38 @@ func asteroidAt(world movement.Point, asteroids map[string]asteroidView, now tim
 		}
 	}
 	return closest, closest != ""
+}
+
+func savedDestinationAt(world movement.Point, destinations map[string]exploration.SavedCoordinate, radius float64) (string, bool) {
+	closest, closestDistance := "", radius
+	for id, saved := range destinations {
+		distance := math.Hypot(world.X-saved.Point.X, world.Y-saved.Point.Y)
+		if distance <= closestDistance {
+			closest, closestDistance = id, distance
+		}
+	}
+	return closest, closest != ""
+}
+
+func personalMapFromWire(value *spaceminerpb.PersonalMap) exploration.Map {
+	result := exploration.NewMap()
+	for _, tile := range value.RevealedTiles {
+		result.Tiles[exploration.Tile{X: tile.X, Y: tile.Y}] = struct{}{}
+	}
+	for _, id := range value.DiscoveredBiomeIds {
+		result.Biomes[id] = struct{}{}
+	}
+	for _, saved := range value.Destinations {
+		if saved.Coordinate != nil {
+			result.Destinations[saved.Id] = exploration.SavedCoordinate{ID: saved.Id, Label: saved.Label, Point: movement.Dequantize(saved.Coordinate.X, saved.Coordinate.Y)}
+		}
+	}
+	for _, saved := range value.Markers {
+		if saved.Coordinate != nil {
+			result.Markers[saved.Id] = exploration.SavedCoordinate{ID: saved.Id, Label: saved.Label, Point: movement.Dequantize(saved.Coordinate.X, saved.Coordinate.Y)}
+		}
+	}
+	return result
 }
 
 func interactiveAt(x, y float32, scene presentation.Scene) bool {
@@ -263,6 +323,19 @@ func (g *game) Draw(screen *ebiten.Image) {
 			label = "ASTEROID"
 		}
 		drawMissingEntity(screen, camera.WorldToScreen(position), 44, label, palette.amber, palette.panel, palette.text)
+	}
+	for id, saved := range g.personalMap.Destinations {
+		label := "SAVED " + id
+		accent := palette.muted
+		if g.travel.SelectedSaved != nil && g.travel.SelectedSaved.ID == id {
+			accent = palette.amber
+		}
+		drawMissingEntity(screen, camera.WorldToScreen(saved.Point), 26, label, accent, palette.panel, palette.text)
+	}
+	if g.travel.ActiveAutopilot != nil {
+		drawMissingEntity(screen, camera.WorldToScreen(*g.travel.ActiveAutopilot), 34, "AUTOPILOT", palette.cyan, palette.panel, palette.text)
+	} else if g.travel.OrdinaryDestination != nil {
+		drawMissingEntity(screen, camera.WorldToScreen(*g.travel.OrdinaryDestination), 30, "DESTINATION", palette.amber, palette.panel, palette.text)
 	}
 
 	// Authoritative HUD values remain in screen space.
