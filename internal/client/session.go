@@ -17,12 +17,14 @@ import (
 )
 
 type GameSession struct {
-	Initial      session.InitialState
-	connection   *websocket.Conn
-	Events       chan EntityEvent
-	cancelRTT    context.CancelFunc
-	rttNanos     atomic.Int64
-	inputEnabled atomic.Bool
+	Initial         session.InitialState
+	connection      *websocket.Conn
+	Events          chan EntityEvent
+	cancelRTT       context.CancelFunc
+	rttNanos        atomic.Int64
+	inboundBytes    atomic.Uint64
+	inboundMessages atomic.Uint64
+	inputEnabled    atomic.Bool
 }
 
 type EntityEvent struct {
@@ -335,7 +337,10 @@ func (s *GameSession) Close() {
 	_ = s.connection.Close(websocket.StatusNormalClosure, "client closed")
 }
 
-func (s *GameSession) RTT() time.Duration   { return time.Duration(s.rttNanos.Load()) }
+func (s *GameSession) RTT() time.Duration { return time.Duration(s.rttNanos.Load()) }
+func (s *GameSession) InboundTraffic() (messages, bytes uint64) {
+	return s.inboundMessages.Load(), s.inboundBytes.Load()
+}
 func (s *GameSession) InputEnabled() bool   { return s.inputEnabled.Load() }
 func (s *GameSession) AcknowledgeRecovery() { s.inputEnabled.Store(true) }
 
@@ -369,6 +374,8 @@ func (s *GameSession) readEvents() {
 		if messageType != websocket.MessageBinary {
 			return
 		}
+		s.inboundMessages.Add(1)
+		s.inboundBytes.Add(uint64(len(data)))
 		envelope, err := protocol.UnmarshalServer(data)
 		if err != nil {
 			return

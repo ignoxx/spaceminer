@@ -61,6 +61,21 @@ func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
 		t.Fatal("leaderboard leaked account key")
 	}
 }
+
+func TestPlayerMiningCarriesAuthoritativeExpeditionVitals(t *testing.T) {
+	payload, err := MarshalPlayerMining(PlayerMiningState{TargetID: "asteroid-1", MiningIntent: true, MiningActive: true, Energy: 44, Hull: 75, MaxHull: 100, MaxEnergy: 80, Radiation: 2.5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := UnmarshalServer(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := envelope.GetPlayerMining()
+	if got == nil || got.Hull != 75 || got.MaxHull != 100 || got.MaxEnergy != 80 || got.RadiationExposure != 2.5 {
+		t.Fatalf("player mining = %+v", got)
+	}
+}
 func TestProtocolRoundTrip(t *testing.T) {
 	helloBytes, err := MarshalClientHello(CurrentCompatibilityVersion)
 	if err != nil {

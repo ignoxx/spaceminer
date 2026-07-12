@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
@@ -25,6 +26,39 @@ func TestAsteroidHitTestingUsesWorldCoordinates(t *testing.T) {
 	}
 	if _, hit := asteroidAt(movement.Point{X: 0, Y: 0}, asteroids, now, 28); hit {
 		t.Fatal("hit asteroid outside world-space radius")
+	}
+}
+
+func TestUIOwnsPanelAndModalInput(t *testing.T) {
+	g := &game{settings: DefaultSettings()}
+	layout := layoutFor(2560, 1440, 1)
+	if !g.uiAt(layout.Status.x+1, layout.Status.y+1, layout) {
+		t.Fatal("status click leaked to world")
+	}
+	if g.uiAt(1200, 700, layout) {
+		t.Fatal("uncovered world point treated as UI")
+	}
+	g.worldMapOpen = true
+	if !g.uiAt(10, 10, layout) {
+		t.Fatal("world-map modal allowed world movement")
+	}
+}
+
+func TestWorldMapSavedRowsSelectAuthoritativePersonalDestination(t *testing.T) {
+	g := &game{personalMap: exploration.NewMap()}
+	g.personalMap.Destinations["alpha"] = exploration.SavedCoordinate{ID: "alpha", Label: "Alpha", Point: movement.Point{X: 10}}
+	layout := layoutFor(2560, 1440, 1)
+	id, ok := g.worldMapDestinationAt(layout.Map.x+layout.Map.width*.75, layout.Map.y+125, layout)
+	if !ok || id != "alpha" {
+		t.Fatalf("destination = %q, %v", id, ok)
+	}
+}
+
+func TestFrameStatsUseElapsedTimeAtHighRefresh(t *testing.T) {
+	stats := frameStats{Last: time.Unix(10, 0)}
+	stats.finish(stats.Last.Add(time.Second / 144))
+	if stats.FPS < 143 || stats.FPS > 145 {
+		t.Fatalf("FPS = %v", stats.FPS)
 	}
 }
 

@@ -554,6 +554,10 @@ type PlayerMiningUpdate struct {
 	MiningIntent bool
 	MiningActive bool
 	Energy       float64
+	Hull         float64
+	MaxHull      float64
+	MaxEnergy    float64
+	Radiation    float64
 }
 type MiningStateUpdate struct {
 	ShipID, AsteroidID string
@@ -1311,7 +1315,17 @@ func (w *worldActor) stepRadiation(ctx *actor.Context, now time.Time, elapsed ti
 		if !known || !authored {
 			continue
 		}
+		oldHull, oldRadiation := player.Hull, player.RadiationExposure
+		player.RadiationExposure = biome.Radiation
 		player.Hull = radiationHull(player.Hull, biome.Radiation, definition.RadiationResistance, biome.RadiationDamagePerSecond, w.cells.IsSafe(state.Position), elapsed.Seconds())
+		if oldHull != player.Hull || oldRadiation != player.RadiationExposure {
+			for _, connected := range w.sessions {
+				if connected.shipID == shipID {
+					ctx.Send(connected.actor, playerMiningUpdate(player))
+					break
+				}
+			}
+		}
 		if player.Hull == 0 {
 			w.destroyShip(ctx, shipID, now, definition)
 		}

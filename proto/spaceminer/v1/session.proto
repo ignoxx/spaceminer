@@ -268,6 +268,10 @@ message PlayerMiningState {
   bool mining_intent = 2;
   bool mining_active = 3;
   double energy = 4;
+  double hull = 5;
+  double max_hull = 6;
+  double max_energy = 7;
+  double radiation_exposure = 8;
 }
 
 message MiningUpdate {
