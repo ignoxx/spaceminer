@@ -51,15 +51,17 @@ func TestMapPersistenceOutageSaturationRecoversEveryAcceptedFact(t *testing.T) {
 		actor.enqueueExploration(persistence.ExplorationUpdate{AccountID: "account", Tile: exploration.Tile{X: int64(i)}, BiomeID: "biome"})
 		actor.enqueueCoordinate(persistCoordinate{accountID: "account", kind: persistence.Destination, value: exploration.SavedCoordinate{ID: fmt.Sprintf("destination-%d", i), Label: "saved"}})
 	}
-	if err := actor.flushMap("account"); err == nil {
+	if _, err := actor.flushMap("account", persistenceRetryBatch); err == nil {
 		t.Fatal("outage unexpectedly persisted map")
 	}
 	pending := actor.pendingMaps["account"]
-	if len(pending.exploration) != accepted || len(pending.coordinates) != accepted {
-		t.Fatalf("accepted facts were shed at saturation: %d/%d", len(pending.exploration), len(pending.coordinates))
+	if len(pending.tiles) != accepted || len(pending.coordinates) != accepted {
+		t.Fatalf("accepted facts were shed at saturation: %d/%d", len(pending.tiles), len(pending.coordinates))
 	}
 	repository.failing = false
-	actor.retryPending()
+	for len(actor.pendingMaps) != 0 {
+		actor.retryPending()
+	}
 	account, err := repository.LoadAccount(context.Background(), "account")
 	if err != nil {
 		t.Fatal(err)
@@ -75,12 +77,12 @@ func TestMapPersistenceNewestCoordinateWinsAcrossRecovery(t *testing.T) {
 	old := persistCoordinate{accountID: "account", kind: persistence.Marker, value: exploration.SavedCoordinate{ID: "marker", Label: "old"}}
 	latest := persistCoordinate{accountID: "account", kind: persistence.Marker, value: exploration.SavedCoordinate{ID: "marker", Label: "latest"}}
 	actor.enqueueCoordinate(old)
-	if err := actor.flushMap("account"); err == nil {
+	if _, err := actor.flushMap("account", persistenceRetryBatch); err == nil {
 		t.Fatal("old coordinate unexpectedly persisted during outage")
 	}
 	repository.failing = false
 	actor.enqueueCoordinate(latest)
-	if err := actor.flushMap("account"); err != nil {
+	if _, err := actor.flushMap("account", persistenceRetryBatch); err != nil {
 		t.Fatal(err)
 	}
 	actor.retryPending()
@@ -93,20 +95,82 @@ func TestMapPersistenceNewestCoordinateWinsAcrossRecovery(t *testing.T) {
 	}
 }
 
+func TestMapPersistenceRetainsDistinctBiomesWithinOneTile(t *testing.T) {
+	repository := &recoveringMapRepository{MemoryRepository: persistence.NewMemoryRepository(), failing: true}
+	actor := persistenceActor{repository: repository, logger: slog.New(slog.NewTextHandler(io.Discard, nil)), pendingMaps: make(map[string]*pendingMapPersistence)}
+	tile := exploration.Tile{X: 7, Y: -3}
+	actor.enqueueExploration(persistence.ExplorationUpdate{AccountID: "account", Tile: tile, BiomeID: "biome-a"})
+	actor.enqueueExploration(persistence.ExplorationUpdate{AccountID: "account", Tile: tile, BiomeID: "biome-b"})
+	if _, err := actor.flushMap("account", persistenceRetryBatch); err == nil {
+		t.Fatal("boundary discoveries unexpectedly persisted during outage")
+	}
+	pending := actor.pendingMaps["account"]
+	if len(pending.tiles) != 1 || len(pending.biomes) != 2 {
+		t.Fatalf("boundary facts coalesced incorrectly: tiles=%d biomes=%d", len(pending.tiles), len(pending.biomes))
+	}
+	repository.failing = false
+	for len(actor.pendingMaps) != 0 {
+		actor.retryPending()
+	}
+	restored, err := repository.LoadAccount(context.Background(), "account")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(restored.PersonalMap.Tiles) != 1 || len(restored.PersonalMap.Biomes) != 2 {
+		t.Fatalf("boundary discoveries after recovery/restart = %+v", restored.PersonalMap)
+	}
+}
+
+func TestMapPersistenceFlushIsChunkedFairAndProgressive(t *testing.T) {
+	repository := &recoveringMapRepository{MemoryRepository: persistence.NewMemoryRepository(), failAt: 8}
+	actor := persistenceActor{repository: repository, logger: slog.New(slog.NewTextHandler(io.Discard, nil)), pendingMaps: make(map[string]*pendingMapPersistence)}
+	for i := 0; i < persistencePendingLimit; i++ {
+		actor.enqueueExploration(persistence.ExplorationUpdate{AccountID: "large", Tile: exploration.Tile{X: int64(i)}})
+	}
+	actor.enqueueExploration(persistence.ExplorationUpdate{AccountID: "other", Tile: exploration.Tile{X: 1}})
+	actor.retryPending()
+	if repository.calls > persistenceRetryBatch {
+		t.Fatalf("one actor turn attempted %d map writes, limit %d", repository.calls, persistenceRetryBatch)
+	}
+	large := actor.pendingMaps["large"]
+	if large != nil && len(large.tiles) >= persistencePendingLimit {
+		t.Fatal("successful writes before late failure were not removed")
+	}
+	for len(actor.pendingMaps) != 0 {
+		actor.retryPending()
+	}
+	other, err := repository.LoadAccount(context.Background(), "other")
+	if err != nil || len(other.PersonalMap.Tiles) != 1 {
+		t.Fatalf("other account made no progress: map=%+v err=%v", other.PersonalMap, err)
+	}
+}
+
 type recoveringMapRepository struct {
 	*persistence.MemoryRepository
 	failing bool
+	calls   int
+	failAt  int
+	failed  bool
+}
+
+func (r *recoveringMapRepository) shouldFail() bool {
+	r.calls++
+	if r.failing || (!r.failed && r.failAt > 0 && r.calls == r.failAt) {
+		r.failed = true
+		return true
+	}
+	return false
 }
 
 func (r *recoveringMapRepository) SaveExploration(ctx context.Context, update persistence.ExplorationUpdate) error {
-	if r.failing {
+	if r.shouldFail() {
 		return fmt.Errorf("persistence outage")
 	}
 	return r.MemoryRepository.SaveExploration(ctx, update)
 }
 
 func (r *recoveringMapRepository) SaveCoordinate(ctx context.Context, accountID string, kind persistence.CoordinateKind, value exploration.SavedCoordinate) error {
-	if r.failing {
+	if r.shouldFail() {
 		return fmt.Errorf("persistence outage")
 	}
 	return r.MemoryRepository.SaveCoordinate(ctx, accountID, kind, value)

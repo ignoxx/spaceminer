@@ -43,7 +43,8 @@ type coordinateRetryKey struct {
 }
 
 type pendingMapPersistence struct {
-	exploration map[exploration.Tile]persistence.ExplorationUpdate
+	tiles       map[exploration.Tile]persistence.ExplorationUpdate
+	biomes      map[string]persistence.ExplorationUpdate
 	coordinates map[coordinateRetryKey]persistCoordinate
 }
 
@@ -77,12 +78,12 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 		}
 	case persistExploration:
 		a.enqueueExploration(message.update)
-		if err := a.flushMap(message.update.AccountID); err != nil {
+		if _, err := a.flushMap(message.update.AccountID, persistenceRetryBatch); err != nil {
 			a.logger.Error("persist exploration failed", "account_id", message.update.AccountID, "err", err)
 		}
 	case persistCoordinate:
 		a.enqueueCoordinate(message)
-		if err := a.flushMap(message.accountID); err != nil {
+		if _, err := a.flushMap(message.accountID, persistenceRetryBatch); err != nil {
 			a.logger.Error("persist coordinate failed", "account_id", message.accountID, "err", err)
 		}
 	case retryPersistence:
@@ -92,10 +93,10 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 
 func (a *persistenceActor) enqueueExploration(update persistence.ExplorationUpdate) {
 	pending := a.pendingMap(update.AccountID)
-	if previous, exists := pending.exploration[update.Tile]; exists && update.BiomeID == "" {
-		update.BiomeID = previous.BiomeID
+	pending.tiles[update.Tile] = persistence.ExplorationUpdate{AccountID: update.AccountID, Tile: update.Tile}
+	if update.BiomeID != "" {
+		pending.biomes[update.BiomeID] = update
 	}
-	pending.exploration[update.Tile] = update
 }
 
 func (a *persistenceActor) enqueueCoordinate(update persistCoordinate) {
@@ -109,29 +110,50 @@ func (a *persistenceActor) pendingMap(accountID string) *pendingMapPersistence {
 	}
 	pending := a.pendingMaps[accountID]
 	if pending == nil {
-		pending = &pendingMapPersistence{exploration: make(map[exploration.Tile]persistence.ExplorationUpdate), coordinates: make(map[coordinateRetryKey]persistCoordinate)}
+		pending = &pendingMapPersistence{tiles: make(map[exploration.Tile]persistence.ExplorationUpdate), biomes: make(map[string]persistence.ExplorationUpdate), coordinates: make(map[coordinateRetryKey]persistCoordinate)}
 		a.pendingMaps[accountID] = pending
 	}
 	return pending
 }
 
-func (a *persistenceActor) flushMap(accountID string) error {
+func (a *persistenceActor) flushMap(accountID string, limit int) (int, error) {
 	pending := a.pendingMaps[accountID]
 	if pending == nil {
-		return nil
+		return 0, nil
 	}
-	for _, update := range pending.exploration {
+	attempted := 0
+	for tile, update := range pending.tiles {
+		if attempted == limit {
+			return attempted, nil
+		}
+		attempted++
 		if err := a.repository.SaveExploration(context.Background(), update); err != nil {
-			return err
+			return attempted, err
 		}
+		delete(pending.tiles, tile)
 	}
-	for _, update := range pending.coordinates {
-		if err := a.repository.SaveCoordinate(context.Background(), update.accountID, update.kind, update.value); err != nil {
-			return err
+	for biomeID, update := range pending.biomes {
+		if attempted == limit {
+			return attempted, nil
 		}
+		attempted++
+		if err := a.repository.SaveExploration(context.Background(), update); err != nil {
+			return attempted, err
+		}
+		delete(pending.biomes, biomeID)
+	}
+	for key, update := range pending.coordinates {
+		if attempted == limit {
+			return attempted, nil
+		}
+		attempted++
+		if err := a.repository.SaveCoordinate(context.Background(), update.accountID, update.kind, update.value); err != nil {
+			return attempted, err
+		}
+		delete(pending.coordinates, key)
 	}
 	delete(a.pendingMaps, accountID)
-	return nil
+	return attempted, nil
 }
 
 func (a *persistenceActor) enqueuePending(sale persistence.Sale) {
@@ -159,8 +181,9 @@ func (a *persistenceActor) retryPending() {
 		if mapAttempts == 0 {
 			break
 		}
-		mapAttempts--
-		if err := a.flushMap(accountID); err != nil {
+		attempted, err := a.flushMap(accountID, mapAttempts)
+		mapAttempts -= attempted
+		if err != nil {
 			a.logger.Debug("persist personal map retry failed", "account_id", accountID, "err", err)
 		}
 	}
