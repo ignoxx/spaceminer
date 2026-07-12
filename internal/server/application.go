@@ -569,7 +569,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		}
 		w.progression[connected.accountID] = account
 		ctx.Send(w.persistence, persistCoordinate{accountID: connected.accountID, kind: request.kind, value: request.value})
-		ctx.Send(connected.actor, PersonalMapUpdate{Map: account.PersonalMap})
+		ctx.Send(connected.actor, PersonalMapUpdate{Map: account.PersonalMap.Clone()})
 	case leaveUniverse:
 		request := ctx.Message().(leaveUniverse)
 		w.metrics.worldMessageHandled(request.queuedAt)
@@ -687,7 +687,7 @@ func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniv
 			ID: world.ID, StationID: world.StationID, StationName: world.StationName, StationVisual: world.StationVisual, StationX: world.Station.X, StationY: world.Station.Y, SafeZoneRadius: world.SafeZoneRadius,
 		}},
 		Progression: session.AccountProgression{Credits: account.Credits, LifetimeScore: account.LifetimeScore},
-	}, movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[shipID]), cargo: cargoUpdate(w.miners[shipID]), progression: ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore}, activeMining: activeMining, personalMap: account.PersonalMap})
+	}, movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[shipID]), cargo: cargoUpdate(w.miners[shipID]), progression: ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore}, activeMining: activeMining, personalMap: account.PersonalMap.Clone()})
 }
 
 func (w *worldActor) reveal(ctx *actor.Context, accountID string, position movement.Point, notify bool) {
@@ -710,7 +710,7 @@ func (w *worldActor) reveal(ctx *actor.Context, accountID string, position movem
 	if notify {
 		if sessionID, ok := w.accounts[accountID]; ok {
 			if connected, live := w.sessions[sessionID]; live {
-				ctx.Send(connected.actor, PersonalMapUpdate{Map: account.PersonalMap})
+				ctx.Send(connected.actor, PersonalMapUpdate{Map: account.PersonalMap.Clone()})
 			}
 		}
 	}

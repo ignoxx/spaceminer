@@ -67,16 +67,50 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 	case persistExploration:
 		if err := a.repository.SaveExploration(context.Background(), message.update); err != nil {
 			a.logger.Error("persist exploration failed", "account_id", message.update.AccountID, "err", err)
-			a.pendingExploration = append(a.pendingExploration, message.update)
+			a.enqueueExploration(message.update)
 		}
 	case persistCoordinate:
 		if err := a.repository.SaveCoordinate(context.Background(), message.accountID, message.kind, message.value); err != nil {
 			a.logger.Error("persist coordinate failed", "account_id", message.accountID, "err", err)
-			a.pendingCoordinates = append(a.pendingCoordinates, message)
+			a.enqueueCoordinate(message)
 		}
 	case retryPersistence:
 		a.retryPending()
 	}
+}
+
+func (a *persistenceActor) enqueueExploration(update persistence.ExplorationUpdate) {
+	for i := range a.pendingExploration {
+		pending := &a.pendingExploration[i]
+		if pending.AccountID == update.AccountID && pending.Tile == update.Tile {
+			if pending.BiomeID == "" {
+				pending.BiomeID = update.BiomeID
+			}
+			return
+		}
+	}
+	if len(a.pendingExploration) == persistencePendingLimit {
+		dropped := a.pendingExploration[0]
+		a.pendingExploration = a.pendingExploration[1:]
+		a.logger.Error("exploration retry queue full; shedding oldest update", "account_id", dropped.AccountID, "tile_x", dropped.Tile.X, "tile_y", dropped.Tile.Y, "pending_limit", persistencePendingLimit)
+	}
+	a.pendingExploration = append(a.pendingExploration, update)
+}
+
+func (a *persistenceActor) enqueueCoordinate(update persistCoordinate) {
+	for i := range a.pendingCoordinates {
+		pending := &a.pendingCoordinates[i]
+		if pending.accountID == update.accountID && pending.kind == update.kind && pending.value.ID == update.value.ID {
+			*pending = update
+			return
+		}
+	}
+	if len(a.pendingCoordinates) == persistencePendingLimit {
+		dropped := a.pendingCoordinates[0]
+		a.pendingCoordinates = a.pendingCoordinates[1:]
+		a.logger.Error("coordinate retry queue full; shedding oldest update", "account_id", dropped.accountID, "coordinate_id", dropped.value.ID, "pending_limit", persistencePendingLimit)
+	}
+	a.pendingCoordinates = append(a.pendingCoordinates, update)
 }
 
 func (a *persistenceActor) enqueuePending(sale persistence.Sale) {
@@ -104,7 +138,7 @@ func (a *persistenceActor) retryPending() {
 		update := a.pendingExploration[0]
 		a.pendingExploration = a.pendingExploration[1:]
 		if err := a.repository.SaveExploration(context.Background(), update); err != nil {
-			a.pendingExploration = append(a.pendingExploration, update)
+			a.enqueueExploration(update)
 		}
 	}
 	coordinateAttempts := min(persistenceRetryBatch, len(a.pendingCoordinates))
@@ -112,7 +146,7 @@ func (a *persistenceActor) retryPending() {
 		update := a.pendingCoordinates[0]
 		a.pendingCoordinates = a.pendingCoordinates[1:]
 		if err := a.repository.SaveCoordinate(context.Background(), update.accountID, update.kind, update.value); err != nil {
-			a.pendingCoordinates = append(a.pendingCoordinates, update)
+			a.enqueueCoordinate(update)
 		}
 	}
 }

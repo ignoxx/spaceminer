@@ -35,3 +35,21 @@ func TestSavedCoordinatesRequireKnownTileAndIdentity(t *testing.T) {
 		t.Fatal("empty identity was accepted")
 	}
 }
+
+func TestCloneDoesNotAliasMutableMapState(t *testing.T) {
+	original := NewMap()
+	original.Tiles[Tile{X: 1}] = struct{}{}
+	original.Biomes["safe"] = struct{}{}
+	original.Destinations["home"] = SavedCoordinate{ID: "home"}
+	original.Markers["ore"] = SavedCoordinate{ID: "ore"}
+
+	snapshot := original.Clone()
+	delete(original.Tiles, Tile{X: 1})
+	delete(original.Biomes, "safe")
+	delete(original.Destinations, "home")
+	delete(original.Markers, "ore")
+
+	if len(snapshot.Tiles) != 1 || len(snapshot.Biomes) != 1 || len(snapshot.Destinations) != 1 || len(snapshot.Markers) != 1 {
+		t.Fatalf("snapshot changed with source: %+v", snapshot)
+	}
+}

@@ -30,6 +30,24 @@ func NewMap() Map {
 	return Map{Tiles: map[Tile]struct{}{}, Biomes: map[string]struct{}{}, Destinations: map[string]SavedCoordinate{}, Markers: map[string]SavedCoordinate{}}
 }
 
+// Clone returns a snapshot whose mutable maps do not alias the source.
+func (m Map) Clone() Map {
+	clone := NewMap()
+	for tile := range m.Tiles {
+		clone.Tiles[tile] = struct{}{}
+	}
+	for biome := range m.Biomes {
+		clone.Biomes[biome] = struct{}{}
+	}
+	for id, value := range m.Destinations {
+		clone.Destinations[id] = value
+	}
+	for id, value := range m.Markers {
+		clone.Markers[id] = value
+	}
+	return clone
+}
+
 func (m Map) Knows(point movement.Point, tileSize float64) bool {
 	_, ok := m.Tiles[TileAt(point, tileSize)]
 	return ok
