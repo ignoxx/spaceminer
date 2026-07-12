@@ -94,6 +94,8 @@ message ShipDefinition {
   double radiation_resistance = 13;
   double mining_energy_per_second = 14;
   double max_hull = 15;
+  uint64 credit_cost = 16;
+  string required_achievement_id = 17;
 }
 
 message BiomeDefinition {
@@ -153,6 +155,9 @@ message AchievementDefinition {
   string name = 2;
   string description = 3;
   string icon = 4;
+  string condition = 5;
+  uint64 threshold = 6;
+  string title = 7;
 }
 
 message WorldSnapshot {

@@ -242,6 +242,21 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 			problems = append(problems, fmt.Sprintf("achievement %q: name and description are required", value.ID))
 		}
 		problems = append(problems, validateVisual("achievement", value.ID, value.Icon)...)
+		switch value.Condition {
+		case "discoveries", "expeditions", "credits_earned", "ships_collected", "deaths":
+		default:
+			problems = append(problems, fmt.Sprintf("achievement %q: unsupported condition %q", value.ID, value.Condition))
+		}
+		if value.Threshold == 0 {
+			problems = append(problems, fmt.Sprintf("achievement %q: threshold must be positive", value.ID))
+		}
+	}
+	for _, value := range public.Ships {
+		if value.RequiredAchievementID != "" {
+			if _, ok := achievements[value.RequiredAchievementID]; !ok {
+				problems = append(problems, fmt.Sprintf("ship %q: unknown required_achievement_id %q", value.ID, value.RequiredAchievementID))
+			}
+		}
 	}
 	if len(ships) == 0 || len(biomes) == 0 || len(families) == 0 || len(asteroids) == 0 || len(resources) == 0 || len(achievements) == 0 {
 		problems = append(problems, "public content must define at least one ship, biome, asteroid family, asteroid, resource, and achievement")

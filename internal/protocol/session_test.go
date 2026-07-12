@@ -34,7 +34,7 @@ func TestProtocolRoundTrip(t *testing.T) {
 			Biomes:           []session.BiomeDefinition{{ID: "safe", Name: "Safe", Background: "biomes/safe.png", ExplorationSignificance: "First", MinDistance: 0, MaxDistance: 100, ArcDegrees: 360, AsteroidFamilies: []session.AsteroidFamilyWeight{{FamilyID: "foundation", Weight: 1}}}},
 			AsteroidFamilies: []session.AsteroidFamilyDefinition{{ID: "foundation", Name: "Foundation", Visual: "asteroids/foundation.png"}},
 			Resources:        []session.ResourceDefinition{{ID: "ferrite", Name: "Ferrite", Icon: "resources/ferrite.png", CreditValue: 5}},
-			Achievements:     []session.AchievementDefinition{{ID: "first", Name: "First", Description: "First haul", Icon: "achievements/first.png"}},
+			Achievements:     []session.AchievementDefinition{{ID: "first", Name: "First", Description: "First haul", Icon: "achievements/first.png", Condition: "credits_earned", Threshold: 1, Title: "Prospector"}},
 			World:            session.WorldDefinition{ID: "shared-universe", StationID: "central", StationName: "Central", StationVisual: "stations/central.png", SafeZoneRadius: 100},
 		},
 		World: session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: "ship:dev:miner", X: 12, Y: -8, CurrentBiomeID: "safe", InSafeZone: true, World: session.WorldDefinition{ID: "shared-universe", StationID: "central", StationName: "Central", StationVisual: "stations/central.png", SafeZoneRadius: 100}},

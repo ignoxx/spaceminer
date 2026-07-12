@@ -189,6 +189,9 @@ func (r *selectiveFailureRepository) ApplySale(_ context.Context, sale persisten
 	}
 	return persistence.SaleResult{OperationID: sale.OperationID}, nil
 }
+func (r *selectiveFailureRepository) ApplyPurchase(context.Context, persistence.Purchase) (persistence.PurchaseResult, error) {
+	return persistence.PurchaseResult{}, nil
+}
 
 func (r *selectiveFailureRepository) SaveExploration(context.Context, persistence.ExplorationUpdate) error {
 	return nil

@@ -159,7 +159,7 @@ func writeFixture(t *testing.T, shipID string) (string, string) {
 		"public/asteroid_families/foundation.toml": "id = \"foundation\"\nname = \"Foundation\"\nvisual = \"asteroids/foundation.png\"\n",
 		"public/asteroids/foundation.toml":         "id = \"foundation-static\"\nfamily_id = \"foundation\"\nx = 1\ny = 0\nmax_hp = 10\nresistance = 1\nrespawn_seconds = 5\n",
 		"public/resources/ferrite.toml":            "id = \"ferrite\"\nname = \"Ferrite\"\nicon = \"resources/ferrite.png\"\ncredit_value = 1\n",
-		"public/achievements/first.toml":           "id = \"first\"\nname = \"First\"\ndescription = \"First\"\nicon = \"achievements/first.png\"\n",
+		"public/achievements/first.toml":           "id = \"first\"\nname = \"First\"\ndescription = \"First\"\nicon = \"achievements/first.png\"\ncondition = \"discoveries\"\nthreshold = 1\n",
 		"server/loot_tables/foundation.toml":       "id = \"foundation\"\nasteroid_family_id = \"foundation\"\n[[entry]]\nresource_id = \"ferrite\"\nweight = 7\n",
 	}
 	for path, value := range files {

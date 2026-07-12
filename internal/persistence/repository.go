@@ -8,7 +8,8 @@ import (
 	"maps"
 )
 
-var ErrOperationConflict = errors.New("operation ID belongs to a different sale")
+var ErrOperationConflict = errors.New("operation ID belongs to a different operation")
+var ErrInsufficientCredits = errors.New("insufficient credits")
 
 type Account struct {
 	AccountID      string
@@ -19,6 +20,9 @@ type Account struct {
 	Ships          map[string]Ship
 	Discoveries    map[string]struct{}
 	Statistics     Statistics
+	Achievements   map[string]struct{}
+	Titles         map[string]struct{}
+	SelectedTitle  string
 }
 
 type Ship struct {
@@ -29,6 +33,7 @@ type Ship struct {
 }
 type Statistics struct {
 	Expeditions, DurationMillis, CargoUnits, CreditsEarned uint64
+	Deaths                                                 uint64
 	Distance, FurthestPoint                                float64
 }
 
@@ -41,6 +46,8 @@ func (a Account) Clone() Account {
 	}
 	a.Ships = ships
 	a.Discoveries = maps.Clone(a.Discoveries)
+	a.Achievements = maps.Clone(a.Achievements)
+	a.Titles = maps.Clone(a.Titles)
 	return a
 }
 
@@ -58,10 +65,20 @@ type SaleResult struct {
 	LifetimeScore uint64
 }
 
+type Purchase struct {
+	OperationID, AccountID, ShipID string
+	Cost                           uint64
+}
+type PurchaseResult struct {
+	OperationID, AccountID, ShipID string
+	Cost, Credits                  uint64
+}
+
 // Repository keeps game logic independent from the concrete durable store.
 type Repository interface {
 	LoadAccount(context.Context, string) (Account, error)
 	ApplySale(context.Context, Sale) (SaleResult, error)
+	ApplyPurchase(context.Context, Purchase) (PurchaseResult, error)
 	SaveExploration(context.Context, ExplorationUpdate) error
 	SaveCoordinate(context.Context, string, CoordinateKind, exploration.SavedCoordinate) error
 	SaveAccountFacts(context.Context, Account) error

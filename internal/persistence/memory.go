@@ -8,10 +8,11 @@ import "github.com/ignoxx/spaceminer/internal/exploration"
 type MemoryRepository struct {
 	accounts   map[string]Account
 	operations map[string]SaleResult
+	purchases  map[string]PurchaseResult
 }
 
 func NewMemoryRepository() *MemoryRepository {
-	return &MemoryRepository{accounts: make(map[string]Account), operations: make(map[string]SaleResult)}
+	return &MemoryRepository{accounts: make(map[string]Account), operations: make(map[string]SaleResult), purchases: make(map[string]PurchaseResult)}
 }
 
 func (r *MemoryRepository) LoadAccount(_ context.Context, accountID string) (Account, error) {
@@ -26,7 +27,31 @@ func (r *MemoryRepository) LoadAccount(_ context.Context, accountID string) (Acc
 }
 
 func newAccount(id string) Account {
-	return Account{AccountID: id, PersonalMap: exploration.NewMap(), SelectedShipID: "starter", Ships: map[string]Ship{"starter": {Usable: true, Discoveries: make(map[string]struct{})}}, Discoveries: make(map[string]struct{})}
+	return Account{AccountID: id, PersonalMap: exploration.NewMap(), SelectedShipID: "starter", Ships: map[string]Ship{"starter": {Usable: true, Discoveries: make(map[string]struct{})}}, Discoveries: make(map[string]struct{}), Achievements: make(map[string]struct{}), Titles: make(map[string]struct{})}
+}
+
+func (r *MemoryRepository) ApplyPurchase(_ context.Context, p Purchase) (PurchaseResult, error) {
+	if old, ok := r.purchases[p.OperationID]; ok {
+		if old.AccountID != p.AccountID || old.ShipID != p.ShipID || old.Cost != p.Cost {
+			return PurchaseResult{}, ErrOperationConflict
+		}
+		return old, nil
+	}
+	a, _ := r.LoadAccount(context.Background(), p.AccountID)
+	if a.Credits < p.Cost {
+		return PurchaseResult{}, ErrInsufficientCredits
+	}
+	a.Credits -= p.Cost
+	s := a.Ships[p.ShipID]
+	s.Usable = true
+	if s.Discoveries == nil {
+		s.Discoveries = map[string]struct{}{}
+	}
+	a.Ships[p.ShipID] = s
+	r.accounts[p.AccountID] = a
+	result := PurchaseResult{OperationID: p.OperationID, AccountID: p.AccountID, ShipID: p.ShipID, Cost: p.Cost, Credits: a.Credits}
+	r.purchases[p.OperationID] = result
+	return result, nil
 }
 
 func (r *MemoryRepository) SaveAccountFacts(_ context.Context, account Account) error {

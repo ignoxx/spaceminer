@@ -15,6 +15,8 @@ type ShipDefinition struct {
 	MiningSpeed, MiningRange, DrillStrength, RadiationResistance float64
 	MiningEnergyPerSecond                                        float64
 	CargoCapacity                                                uint32
+	CreditCost                                                   uint64
+	RequiredAchievementID                                        string
 }
 
 type BiomeDefinition struct {
@@ -42,7 +44,10 @@ type ResourceDefinition struct {
 	ID, Name, Icon string
 	CreditValue    uint32
 }
-type AchievementDefinition struct{ ID, Name, Description, Icon string }
+type AchievementDefinition struct {
+	ID, Name, Description, Icon, Condition, Title string
+	Threshold                                     uint64
+}
 
 type PublicContent struct {
 	Version          string

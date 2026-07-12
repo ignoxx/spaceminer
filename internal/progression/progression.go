@@ -1,0 +1,155 @@
+// Package progression evaluates authored permanent progression and produces
+// privacy-safe social projections. Callers retain ownership of Account state.
+package progression
+
+import (
+	"errors"
+	"sort"
+
+	"github.com/ignoxx/spaceminer/internal/content"
+	"github.com/ignoxx/spaceminer/internal/persistence"
+)
+
+var ErrLocked = errors.New("ship is locked")
+var ErrNotOwned = errors.New("ship is not owned")
+
+func RecordDiscovery(a *persistence.Account, resourceID string) bool {
+	if a.Discoveries == nil {
+		a.Discoveries = map[string]struct{}{}
+	}
+	if _, exists := a.Discoveries[resourceID]; exists {
+		return false
+	}
+	a.Discoveries[resourceID] = struct{}{}
+	return true
+}
+
+// Evaluate grants every currently satisfied achievement and its authored title.
+// Repeated or overlapping triggers are harmless because both sets are keyed.
+func Evaluate(a *persistence.Account, definitions []content.Achievement) []string {
+	if a.Achievements == nil {
+		a.Achievements = map[string]struct{}{}
+	}
+	if a.Titles == nil {
+		a.Titles = map[string]struct{}{}
+	}
+	granted := []string{}
+	for _, d := range definitions {
+		if _, ok := a.Achievements[d.ID]; ok {
+			continue
+		}
+		var value uint64
+		switch d.Condition {
+		case "discoveries":
+			value = uint64(len(a.Discoveries))
+		case "expeditions":
+			value = a.Statistics.Expeditions
+		case "credits_earned":
+			value = a.Statistics.CreditsEarned
+		case "ships_collected":
+			value = uint64(len(a.Ships))
+		case "deaths":
+			value = a.Statistics.Deaths
+		}
+		if value < d.Threshold {
+			continue
+		}
+		a.Achievements[d.ID] = struct{}{}
+		granted = append(granted, d.ID)
+		if d.Title != "" {
+			a.Titles[d.Title] = struct{}{}
+			if a.SelectedTitle == "" {
+				a.SelectedTitle = d.Title
+			}
+		}
+	}
+	sort.Strings(granted)
+	return granted
+}
+
+func Unlocked(a persistence.Account, ship content.Ship) bool {
+	_, ok := a.Achievements[ship.RequiredAchievementID]
+	return ship.RequiredAchievementID == "" || ok
+}
+
+func SelectShip(a *persistence.Account, shipID string) error {
+	s, ok := a.Ships[shipID]
+	if !ok || !s.Usable {
+		return ErrNotOwned
+	}
+	a.SelectedShipID = shipID
+	return nil
+}
+
+type Profile struct {
+	DisplayName, CurrentShipID, Title, LatestAchievementID string
+	LifetimeScore                                          uint64
+	ShipsCollected, DiscoveriesCollected                   uint64
+	FurthestExpedition                                     float64
+}
+
+func PublicProfile(a persistence.Account, displayName, latestAchievement string) Profile {
+	return Profile{DisplayName: displayName, CurrentShipID: a.SelectedShipID, Title: a.SelectedTitle, LatestAchievementID: latestAchievement, LifetimeScore: a.LifetimeScore, ShipsCollected: uint64(len(a.Ships)), DiscoveriesCollected: uint64(len(a.Discoveries)), FurthestExpedition: a.Statistics.FurthestPoint}
+}
+
+type Category string
+
+const (
+	LifetimeScore        Category = "lifetime_score"
+	ShipsCollected       Category = "ships_collected"
+	DiscoveriesCollected Category = "discoveries_collected"
+	FurthestExpedition   Category = "furthest_expedition"
+)
+
+type Rank struct {
+	Rank                   uint64
+	AccountID, DisplayName string
+	Value                  float64
+}
+
+type LeaderboardEntry struct {
+	AccountID string
+	Profile   Profile
+}
+
+func Leaderboard(category Category, entries []LeaderboardEntry) []Rank {
+	r := make([]Rank, len(entries))
+	for i, entry := range entries {
+		p := entry.Profile
+		v := float64(p.LifetimeScore)
+		switch category {
+		case ShipsCollected:
+			v = float64(p.ShipsCollected)
+		case DiscoveriesCollected:
+			v = float64(p.DiscoveriesCollected)
+		case FurthestExpedition:
+			v = p.FurthestExpedition
+		}
+		r[i] = Rank{AccountID: entry.AccountID, DisplayName: p.DisplayName, Value: v}
+	}
+	sort.Slice(r, func(i, j int) bool {
+		if r[i].Value != r[j].Value {
+			return r[i].Value > r[j].Value
+		}
+		return r[i].AccountID < r[j].AccountID
+	})
+	for i := range r {
+		r[i].Rank = uint64(i + 1)
+	}
+	return r
+}
+func Nearby(ranks []Rank, accountID string, radius int) []Rank {
+	idx := -1
+	for i, r := range ranks {
+		if r.AccountID == accountID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return nil
+	}
+	lo := max(0, idx-radius)
+	hi := min(len(ranks), idx+radius+1)
+	return append([]Rank(nil), ranks[lo:hi]...)
+}

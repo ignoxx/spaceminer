@@ -29,6 +29,7 @@ type accountLoaded struct {
 }
 
 type persistSale struct{ sale persistence.Sale }
+type persistPurchase struct{ purchase persistence.Purchase }
 type persistAccountFacts struct{ account persistence.Account }
 type persistExploration struct{ update persistence.ExplorationUpdate }
 type persistCoordinate struct {
@@ -50,12 +51,13 @@ type pendingMapPersistence struct {
 }
 
 type persistenceActor struct {
-	repository   persistence.Repository
-	logger       *slog.Logger
-	pending      []persistence.Sale
-	pendingMaps  map[string]*pendingMapPersistence
-	pendingFacts map[string]persistence.Account
-	retry        actor.SendRepeater
+	repository       persistence.Repository
+	logger           *slog.Logger
+	pending          []persistence.Sale
+	pendingPurchases []persistence.Purchase
+	pendingMaps      map[string]*pendingMapPersistence
+	pendingFacts     map[string]persistence.Account
+	retry            actor.SendRepeater
 }
 
 func newPersistenceActor(repository persistence.Repository, logger *slog.Logger) actor.Producer {
@@ -77,6 +79,11 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 		if _, err := a.repository.ApplySale(context.Background(), message.sale); err != nil {
 			a.logger.Error("persist sale failed; retrying asynchronously", "operation_id", message.sale.OperationID, "account_id", message.sale.AccountID, "err", err)
 			a.enqueuePending(message.sale)
+		}
+	case persistPurchase:
+		if _, err := a.repository.ApplyPurchase(context.Background(), message.purchase); err != nil {
+			a.logger.Error("persist purchase failed; retrying asynchronously", "operation_id", message.purchase.OperationID, "account_id", message.purchase.AccountID, "err", err)
+			a.enqueuePurchase(message.purchase)
 		}
 	case persistAccountFacts:
 		a.pendingFacts[message.account.AccountID] = message.account
@@ -175,6 +182,13 @@ func (a *persistenceActor) enqueuePending(sale persistence.Sale) {
 	a.pending = append(a.pending, sale)
 }
 
+func (a *persistenceActor) enqueuePurchase(p persistence.Purchase) {
+	if len(a.pendingPurchases) == persistencePendingLimit {
+		a.pendingPurchases = append(a.pendingPurchases[:0], a.pendingPurchases[1:]...)
+	}
+	a.pendingPurchases = append(a.pendingPurchases, p)
+}
+
 func (a *persistenceActor) retryPending() {
 	attempts := min(persistenceRetryBatch, len(a.pending))
 	for range attempts {
@@ -183,6 +197,14 @@ func (a *persistenceActor) retryPending() {
 		if _, err := a.repository.ApplySale(context.Background(), sale); err != nil {
 			a.logger.Debug("persist sale retry failed", "operation_id", sale.OperationID, "account_id", sale.AccountID, "err", err)
 			a.pending = append(a.pending, sale)
+		}
+	}
+	purchaseAttempts := min(persistenceRetryBatch, len(a.pendingPurchases))
+	for range purchaseAttempts {
+		p := a.pendingPurchases[0]
+		a.pendingPurchases = a.pendingPurchases[1:]
+		if _, err := a.repository.ApplyPurchase(context.Background(), p); err != nil {
+			a.pendingPurchases = append(a.pendingPurchases, p)
 		}
 	}
 	mapAttempts := persistenceRetryBatch

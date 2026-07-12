@@ -23,6 +23,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/persistence"
+	"github.com/ignoxx/spaceminer/internal/progression"
 	"github.com/ignoxx/spaceminer/internal/protocol"
 	"github.com/ignoxx/spaceminer/internal/session"
 	"github.com/ignoxx/spaceminer/internal/worldcells"
@@ -448,6 +449,14 @@ type inspectExpedition struct {
 	accountID string
 	reply     chan expeditionSnapshot
 }
+type purchaseShip struct {
+	accountID, shipID string
+	reply             chan PurchaseResult
+}
+type selectHangarShip struct {
+	accountID, shipID string
+	reply             chan error
+}
 type expeditionSnapshot struct {
 	Docked                           bool
 	ShipID                           string
@@ -482,6 +491,11 @@ type SaleResult struct {
 	CreditsEarned uint64
 	Credits       uint64
 	LifetimeScore uint64
+}
+type PurchaseResult struct {
+	Accepted                    bool
+	Reason, OperationID, ShipID string
+	Cost, Credits               uint64
 }
 
 const worldTickInterval = 100 * time.Millisecond
@@ -541,6 +555,27 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.ensureUsableSelectedShip(&loaded.account)
 		w.progression[loaded.account.AccountID] = loaded.account
 		w.finishUniverseEntry(ctx, loaded.request, loaded.account)
+	case purchaseShip:
+		r := ctx.Message().(purchaseShip)
+		r.reply <- w.purchaseShip(ctx, r.accountID, r.shipID)
+	case selectHangarShip:
+		r := ctx.Message().(selectHangarShip)
+		if !w.accountDocked(r.accountID) {
+			r.reply <- fmt.Errorf("ship is not docked at the station")
+			break
+		}
+		a, ok := w.progression[r.accountID]
+		if !ok {
+			r.reply <- fmt.Errorf("account is not loaded")
+			break
+		}
+		if err := progression.SelectShip(&a, r.shipID); err != nil {
+			r.reply <- err
+			break
+		}
+		w.progression[r.accountID] = a
+		ctx.Send(w.persistence, persistAccountFacts{account: a.Clone()})
+		r.reply <- nil
 	case moveTo:
 		request := ctx.Message().(moveTo)
 		w.metrics.worldMessageHandled(request.queuedAt)
@@ -712,6 +747,59 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 	}
 }
 
+func (w *worldActor) purchaseShip(ctx *actor.Context, accountID, shipID string) PurchaseResult {
+	if !w.accountDocked(accountID) {
+		return PurchaseResult{Reason: "ship is not docked at the station"}
+	}
+	a, ok := w.progression[accountID]
+	if !ok {
+		return PurchaseResult{Reason: "account is not loaded"}
+	}
+	definition, ok := w.content.Active().Ship(shipID)
+	if !ok {
+		return PurchaseResult{Reason: "unknown ship"}
+	}
+	if !progression.Unlocked(a, definition) {
+		return PurchaseResult{Reason: "ship is locked"}
+	}
+	if owned, ok := a.Ships[shipID]; ok && owned.Usable {
+		return PurchaseResult{Reason: "ship is already owned"}
+	}
+	if a.Credits < definition.CreditCost {
+		return PurchaseResult{Reason: "insufficient credits"}
+	}
+	b := [16]byte{}
+	if _, err := cryptorand.Read(b[:]); err != nil {
+		return PurchaseResult{Reason: "could not create purchase operation"}
+	}
+	operationID := fmt.Sprintf("%x", b)
+	a.Credits -= definition.CreditCost
+	s := a.Ships[shipID]
+	s.Usable = true
+	if s.Discoveries == nil {
+		s.Discoveries = map[string]struct{}{}
+	}
+	a.Ships[shipID] = s
+	progression.Evaluate(&a, w.content.Active().Public().Achievements)
+	w.progression[accountID] = a
+	ctx.Send(w.persistence, persistPurchase{purchase: persistence.Purchase{OperationID: operationID, AccountID: accountID, ShipID: shipID, Cost: definition.CreditCost}})
+	ctx.Send(w.persistence, persistAccountFacts{account: a.Clone()})
+	return PurchaseResult{Accepted: true, OperationID: operationID, ShipID: shipID, Cost: definition.CreditCost, Credits: a.Credits}
+}
+
+func (w *worldActor) accountDocked(accountID string) bool {
+	sessionID, ok := w.accounts[accountID]
+	if !ok {
+		return false
+	}
+	connected, ok := w.sessions[sessionID]
+	if !ok {
+		return false
+	}
+	state, ok := w.ships[connected.shipID]
+	return ok && state.Speed == 0 && state.Position == w.cells.World().Station && w.expeditions[connected.shipID] == nil
+}
+
 func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniverseEntry, account persistence.Account) {
 	identity := request.identity
 	w.ensureUsableSelectedShip(&account)
@@ -811,6 +899,7 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 	ship.Distance += journey.Distance
 	ship.CargoUnits += extracted
 	account.Ships[journey.ShipDefinitionID] = ship
+	progression.Evaluate(&account, w.content.Active().Public().Achievements)
 	w.progression[accountID] = account
 	player.StopMining()
 	player.SelectTarget("")
@@ -912,6 +1001,7 @@ func (w *worldActor) sellCargo(ctx *actor.Context, sessionID string, now time.Ti
 	account.Credits += earned
 	account.LifetimeScore += earned
 	account.Statistics.CreditsEarned += earned
+	progression.Evaluate(&account, w.content.Active().Public().Achievements)
 	for definitionID, resources := range w.cargoOrigins[connected.shipID] {
 		ship := account.Ships[definitionID]
 		for resourceID, quantity := range resources {
@@ -960,7 +1050,7 @@ func (w *worldActor) applyActiveShipBalance(now time.Time) {
 func sessionContent(value gamecontent.Public) session.PublicContent {
 	result := session.PublicContent{Version: value.Version, World: session.WorldDefinition{ID: value.World.ID, StationID: value.World.StationID, StationName: value.World.StationName, StationVisual: value.World.StationVisual, StationX: value.World.StationX, StationY: value.World.StationY, SafeZoneRadius: value.World.SafeZoneRadius}}
 	for _, v := range value.Ships {
-		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond})
+		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementID})
 	}
 	for _, v := range value.Biomes {
 		biome := session.BiomeDefinition{ID: v.ID, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}
@@ -979,7 +1069,7 @@ func sessionContent(value gamecontent.Public) session.PublicContent {
 		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.ID, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})
 	}
 	for _, v := range value.Achievements {
-		result.Achievements = append(result.Achievements, session.AchievementDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon})
+		result.Achievements = append(result.Achievements, session.AchievementDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon, Condition: v.Condition, Threshold: v.Threshold, Title: v.Title})
 	}
 	return result
 }

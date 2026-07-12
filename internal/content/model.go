@@ -23,6 +23,8 @@ type Ship struct {
 	MiningRange           float64 `toml:"mining_range"`
 	DrillStrength         float64 `toml:"drill_strength"`
 	RadiationResistance   float64 `toml:"radiation_resistance"`
+	CreditCost            uint64  `toml:"credit_cost"`
+	RequiredAchievementID string  `toml:"required_achievement_id"`
 }
 
 type Biome struct {
@@ -86,6 +88,9 @@ type Achievement struct {
 	Name        string `toml:"name"`
 	Description string `toml:"description"`
 	Icon        string `toml:"icon"`
+	Condition   string `toml:"condition"`
+	Threshold   uint64 `toml:"threshold"`
+	Title       string `toml:"title"`
 }
 
 type LootEntry struct {

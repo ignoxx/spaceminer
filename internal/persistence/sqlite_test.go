@@ -30,6 +30,36 @@ func TestSQLiteSaleOperationIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestSQLitePurchaseIsAtomicAndIdempotent(t *testing.T) {
+	r := openTestSQLite(t, filepath.Join(t.TempDir(), "purchase.db"))
+	ctx := context.Background()
+	if _, err := r.ApplySale(ctx, Sale{OperationID: "fund", AccountID: "captain", CreditsEarned: 100}); err != nil {
+		t.Fatal(err)
+	}
+	p := Purchase{OperationID: "buy-1", AccountID: "captain", ShipID: "scout", Cost: 60}
+	first, err := r.ApplyPurchase(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := r.ApplyPurchase(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != again || again.Credits != 40 {
+		t.Fatalf("results: first=%+v again=%+v", first, again)
+	}
+	a, err := r.LoadAccount(ctx, "captain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Ships["scout"].Usable || a.Credits != 40 {
+		t.Fatalf("account=%+v", a)
+	}
+	if _, err = r.ApplyPurchase(ctx, Purchase{OperationID: "buy-2", AccountID: "captain", ShipID: "whale", Cost: 50}); !errors.Is(err, ErrInsufficientCredits) {
+		t.Fatalf("insufficient error=%v", err)
+	}
+}
+
 func TestSQLiteProgressionSurvivesProcessRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "progression.db")
 	first := openTestSQLite(t, path)
@@ -62,8 +92,8 @@ func TestSQLiteProgressionSurvivesProcessRestart(t *testing.T) {
 	if err := second.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&migrations); err != nil {
 		t.Fatal(err)
 	}
-	if migrations != 3 {
-		t.Fatalf("applied migrations = %d, want 3", migrations)
+	if migrations != 4 {
+		t.Fatalf("applied migrations = %d, want 4", migrations)
 	}
 }
 
