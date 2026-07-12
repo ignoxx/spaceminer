@@ -238,6 +238,47 @@ func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
 	wantAsteroid(t, probe.asteroidUpdates, func(update AsteroidUpdate) bool { return update.Asteroid.HP == update.Asteroid.MaxHP }, "respawn")
 }
 
+func TestCellUnloadNotifiesMinerThatActiveExtractionPaused(t *testing.T) {
+	config := DefaultConfig()
+	config.Interest.NearRadius = 10
+	config.Interest.FarRadius = 10
+	config.World.CellSize = 100
+	config.World.PrefetchMargin = 0
+	config.World.UnloadCooldown = 100 * time.Millisecond
+	app := NewWithConfig(config)
+	startTestApplication(t, app)
+	probe := connectWorldProbe(t, app, "cell-unload-miner", "cell-unload-miner")
+	sessionID := probe.entered.state.Identity.SessionID
+
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 100}, at: time.Now().Add(-2 * time.Second)})
+	var asteroidID string
+	deadline := time.After(2 * time.Second)
+	for asteroidID == "" {
+		select {
+		case update := <-probe.asteroidUpdates:
+			if update.Asteroid.TemplateID == "foundation-static" {
+				asteroidID = update.Asteroid.ID
+			}
+		case <-deadline:
+			t.Fatal("static asteroid did not enter interest")
+		}
+	}
+	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
+	app.engine.Send(app.world, startMining{sessionID: sessionID})
+	wantPlayerMining(t, probe.mining, func(update PlayerMiningUpdate) bool {
+		return update.TargetID == asteroidID && update.MiningIntent && update.MiningActive
+	}, "mining before cell unload")
+
+	// The generated asteroid remains within mining range and leave hysteresis,
+	// but its owning cell no longer intersects the deliberately smaller cell
+	// demand radius. This isolates the unload transition from ordinary range
+	// pausing.
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 111}, at: time.Now().Add(-time.Second)})
+	wantPlayerMining(t, probe.mining, func(update PlayerMiningUpdate) bool {
+		return update.TargetID == asteroidID && update.MiningIntent && !update.MiningActive
+	}, "mining pause on cell unload")
+}
+
 func asteroidIDForTemplate(t *testing.T, asteroids []mining.Asteroid, templateID string) string {
 	t.Helper()
 	for _, asteroid := range asteroids {

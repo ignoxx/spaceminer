@@ -92,6 +92,12 @@ func (w *worldActor) syncWorldCells(ctx *actor.Context, now time.Time) {
 		for shipID, player := range w.miners {
 			if player.TargetID == asteroid.ID && player.MiningActive {
 				player.MiningActive = false
+				for _, connected := range w.sessions {
+					if connected.shipID == shipID {
+						ctx.Send(connected.actor, playerMiningUpdate(player))
+						break
+					}
+				}
 				w.publishMining(ctx, MiningStateUpdate{ShipID: shipID, AsteroidID: asteroid.ID})
 			}
 		}

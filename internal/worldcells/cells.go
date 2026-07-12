@@ -64,6 +64,11 @@ func New(config Config, templates []Template) *Manager {
 // Reconcile materializes exactly the cells demanded by connected player
 // interest plus prefetch, retaining cells through the configured cooldown.
 func (m *Manager) Reconcile(players []movement.Point, now time.Time) Change {
+	for id, override := range m.overrides {
+		if override.HP == 0 && !override.RespawnAt.IsZero() && !now.Before(override.RespawnAt) {
+			delete(m.overrides, id)
+		}
+	}
 	demanded := make(map[Coordinate]struct{})
 	radius := m.config.InterestRadius + m.config.PrefetchMargin
 	for _, player := range players {
@@ -96,7 +101,11 @@ func (m *Manager) Reconcile(players []movement.Point, now time.Time) Change {
 			continue
 		}
 		for id, asteroid := range state.asteroids {
-			m.overrides[id] = Override{HP: asteroid.HP, RespawnAt: asteroid.RespawnAt}
+			if asteroid.HP == asteroid.MaxHP && asteroid.RespawnAt.IsZero() {
+				delete(m.overrides, id)
+			} else {
+				m.overrides[id] = Override{HP: asteroid.HP, RespawnAt: asteroid.RespawnAt}
+			}
 			delete(m.asteroids, id)
 			change.Unloaded = append(change.Unloaded, asteroid)
 		}

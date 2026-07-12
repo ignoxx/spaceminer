@@ -54,6 +54,32 @@ func TestUnloadCooldownAndReloadApplyOverride(t *testing.T) {
 	}
 }
 
+func TestUnloadingPristineCellsDoesNotRetainOverrides(t *testing.T) {
+	manager := New(Config{Seed: 7, CellSize: 100, InterestRadius: 1}, []Template{{ID: "static", MaxHP: 10}})
+	now := time.Unix(100, 0)
+	manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now)
+	manager.Reconcile(nil, now)
+	if len(manager.overrides) != 0 {
+		t.Fatalf("pristine cell retained %d overrides", len(manager.overrides))
+	}
+}
+
+func TestExpiredDepletionOverrideIsPrunedWithoutReload(t *testing.T) {
+	manager := New(Config{Seed: 7, CellSize: 100, InterestRadius: 1}, []Template{{ID: "static", MaxHP: 10}})
+	now := time.Unix(100, 0)
+	loaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now)
+	loaded.Loaded[0].HP = 0
+	loaded.Loaded[0].RespawnAt = now.Add(time.Second)
+	manager.Reconcile(nil, now)
+	if len(manager.overrides) != 1 {
+		t.Fatalf("live depletion retained %d overrides, want 1", len(manager.overrides))
+	}
+	manager.Reconcile(nil, now.Add(time.Second))
+	if len(manager.overrides) != 0 {
+		t.Fatalf("expired depletion retained %d overrides", len(manager.overrides))
+	}
+}
+
 func TestAbsoluteTimeOrbitPositionDoesNotDependOnMaterializationHistory(t *testing.T) {
 	orbit := &mining.Orbit{Center: movement.Point{X: 20, Y: 30}, SemiMajorAxis: 10, SemiMinorAxis: 5, Period: 40 * time.Second, PhaseRadians: .25}
 	config := Config{Seed: 1, CellSize: 100, InterestRadius: 1, UnloadCooldown: 0}
