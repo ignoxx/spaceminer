@@ -13,6 +13,7 @@ import (
 	"time"
 
 	gamecontent "github.com/ignoxx/spaceminer/internal/content"
+	"github.com/ignoxx/spaceminer/internal/interest"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/persistence"
@@ -580,6 +581,26 @@ func TestManyColocatedPlayersHaveNoVisibilityCap(t *testing.T) {
 	observer := connectWorldProbe(t, app, "many-observer", "many-observer")
 	if got := len(observer.entered.movement); got != existing+1 {
 		t.Fatalf("colocated relevant snapshots = %d, want %d", got, existing+1)
+	}
+}
+
+func TestExpiredDisconnectedShipEvictsProgressionCache(t *testing.T) {
+	const accountID = "dev:expired"
+	const shipID = "ship:" + accountID
+	world := worldActor{
+		disconnected:    map[string]time.Time{shipID: time.Now().Add(-time.Second)},
+		ships:           map[string]movement.State{shipID: {}},
+		shipDefinitions: map[string]string{shipID: "starter"},
+		miners:          map[string]*mining.Player{shipID: {}},
+		versions:        map[string]uint64{shipID: 1},
+		progression:     map[string]persistence.Account{accountID: {AccountID: accountID, Credits: 10}},
+		grid:            interest.NewGrid(100),
+		sessions:        make(map[string]worldSession),
+	}
+	world.grid.Upsert(shipID, movement.Point{})
+	world.expireDisconnected(nil, time.Now())
+	if _, exists := world.progression[accountID]; exists {
+		t.Fatal("expired account progression remained cached")
 	}
 }
 

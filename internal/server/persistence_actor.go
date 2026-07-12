@@ -9,7 +9,11 @@ import (
 	"github.com/ignoxx/spaceminer/internal/persistence"
 )
 
-const persistenceRetryInterval = 20 * time.Millisecond
+const (
+	persistenceRetryInterval = 20 * time.Millisecond
+	persistenceRetryBatch    = 16
+	persistencePendingLimit  = 1024
+)
 
 type loadAccount struct {
 	accountID string
@@ -49,17 +53,31 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 	case persistSale:
 		if _, err := a.repository.ApplySale(context.Background(), message.sale); err != nil {
 			a.logger.Error("persist sale failed; retrying asynchronously", "operation_id", message.sale.OperationID, "account_id", message.sale.AccountID, "err", err)
-			a.pending = append(a.pending, message.sale)
+			a.enqueuePending(message.sale)
 		}
 	case retryPersistence:
-		if len(a.pending) == 0 {
-			return
-		}
+		a.retryPending()
+	}
+}
+
+func (a *persistenceActor) enqueuePending(sale persistence.Sale) {
+	if len(a.pending) == persistencePendingLimit {
+		dropped := a.pending[0]
+		copy(a.pending, a.pending[1:])
+		a.pending = a.pending[:len(a.pending)-1]
+		a.logger.Error("persistence retry queue full; shedding oldest sale", "operation_id", dropped.OperationID, "account_id", dropped.AccountID, "pending_limit", persistencePendingLimit)
+	}
+	a.pending = append(a.pending, sale)
+}
+
+func (a *persistenceActor) retryPending() {
+	attempts := min(persistenceRetryBatch, len(a.pending))
+	for range attempts {
 		sale := a.pending[0]
+		a.pending = a.pending[1:]
 		if _, err := a.repository.ApplySale(context.Background(), sale); err != nil {
 			a.logger.Debug("persist sale retry failed", "operation_id", sale.OperationID, "account_id", sale.AccountID, "err", err)
-			return
+			a.pending = append(a.pending, sale)
 		}
-		a.pending = a.pending[1:]
 	}
 }

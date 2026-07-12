@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -846,6 +847,9 @@ func (w *worldActor) expireDisconnected(ctx *actor.Context, now time.Time) {
 		delete(w.shipDefinitions, shipID)
 		delete(w.miners, shipID)
 		delete(w.versions, shipID)
+		if accountID, ok := strings.CutPrefix(shipID, "ship:"); ok {
+			delete(w.progression, accountID)
+		}
 		w.grid.Remove(shipID)
 		for sessionID, connected := range w.sessions {
 			if _, exists := connected.interest[shipID]; exists {

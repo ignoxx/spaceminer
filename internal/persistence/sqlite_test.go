@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 )
 
 func TestSQLiteSaleOperationIsIdempotent(t *testing.T) {
@@ -74,6 +75,27 @@ func TestSQLiteMigrationFailurePreventsRepositoryStartup(t *testing.T) {
 	if repository, err := OpenSQLite(context.Background(), path); err == nil {
 		_ = repository.Close()
 		t.Fatal("corrupt database unexpectedly opened")
+	}
+}
+
+func TestMigrationPlanSortsNumericVersions(t *testing.T) {
+	entries, err := fstest.MapFS{
+		"10_tenth.sql": &fstest.MapFile{},
+		"2_second.sql": &fstest.MapFile{},
+		"1_first.sql":  &fstest.MapFile{},
+	}.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	planned, err := planMigrations(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []int{1, 2, 10}
+	for i, migration := range planned {
+		if migration.version != want[i] {
+			t.Fatalf("migration %d version = %d, want %d", i, migration.version, want[i])
+		}
 	}
 }
 

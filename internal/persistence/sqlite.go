@@ -53,17 +53,12 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
-	for _, entry := range entries {
-		name := entry.Name()
-		prefix, _, ok := strings.Cut(name, "_")
-		if entry.IsDir() || !ok || !strings.HasSuffix(name, ".sql") {
-			return fmt.Errorf("invalid migration filename %q", name)
-		}
-		version, err := strconv.Atoi(prefix)
-		if err != nil || version <= 0 {
-			return fmt.Errorf("invalid migration version in %q", name)
-		}
+	migrations, err := planMigrations(entries)
+	if err != nil {
+		return err
+	}
+	for _, migration := range migrations {
+		name, version := migration.name, migration.version
 		var appliedName string
 		err = db.QueryRowContext(ctx, "SELECT name FROM schema_migrations WHERE version = ?", version).Scan(&appliedName)
 		if err == nil {
@@ -95,6 +90,34 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+type plannedMigration struct {
+	name    string
+	version int
+}
+
+func planMigrations(entries []fs.DirEntry) ([]plannedMigration, error) {
+	planned := make([]plannedMigration, 0, len(entries))
+	for _, entry := range entries {
+		name := entry.Name()
+		prefix, _, ok := strings.Cut(name, "_")
+		if entry.IsDir() || !ok || !strings.HasSuffix(name, ".sql") {
+			return nil, fmt.Errorf("invalid migration filename %q", name)
+		}
+		version, err := strconv.Atoi(prefix)
+		if err != nil || version <= 0 {
+			return nil, fmt.Errorf("invalid migration version in %q", name)
+		}
+		planned = append(planned, plannedMigration{name: name, version: version})
+	}
+	sort.Slice(planned, func(i, j int) bool { return planned[i].version < planned[j].version })
+	for i := 1; i < len(planned); i++ {
+		if planned[i-1].version == planned[i].version {
+			return nil, fmt.Errorf("duplicate migration version %d in %q and %q", planned[i].version, planned[i-1].name, planned[i].name)
+		}
+	}
+	return planned, nil
 }
 
 func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (Account, error) {
