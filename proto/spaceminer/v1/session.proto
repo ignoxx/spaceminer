@@ -20,6 +20,10 @@ message ClientEnvelope {
     GetLeaderboard get_leaderboard = 12;
     StartAutopilot start_autopilot = 13;
     StopAutopilot stop_autopilot = 14;
+    PublishChat publish_chat = 15;
+    MuteAccount mute_account = 16;
+    ListActiveMutes list_active_mutes = 17;
+    UnmuteAccount unmute_account = 18;
   }
 }
 
@@ -32,6 +36,10 @@ message QuantizedPoint { sint32 x = 1; sint32 y = 2; }
 message MoveTo { QuantizedPoint destination = 1; }
 message StartAutopilot { string saved_destination_id = 1; }
 message StopAutopilot {}
+message PublishChat { string text = 1; }
+message MuteAccount { string account_id = 1; uint32 duration_seconds = 2; }
+message ListActiveMutes {}
+message UnmuteAccount { string account_id = 1; }
 message SaveCoordinate {
   string id = 1;
   string label = 2;
@@ -69,6 +77,10 @@ message ServerEnvelope {
     ShipSelectionResult ship_selection_result = 18;
     PublicProfile profile = 19;
     Leaderboard leaderboard = 20;
+    ChatHistory chat_history = 21;
+    ChatMessage chat_message = 22;
+    ChatRejected chat_rejected = 23;
+    ActiveMutes active_mutes = 24;
   }
 }
 
@@ -272,6 +284,11 @@ message ShipSelectionResult { bool accepted = 1; string reason = 2; string ship_
 message PublicProfile { string display_name = 1; string current_ship_id = 2; string title = 3; string latest_achievement_id = 4; uint64 lifetime_score = 5; uint64 ships_collected = 6; uint64 discoveries_collected = 7; double furthest_expedition = 8; }
 message LeaderboardRank { uint64 rank = 1; string display_name = 2; double value = 3; bool is_requester = 4; }
 message Leaderboard { string category = 1; repeated LeaderboardRank ranks = 2; }
+message ChatMessage { uint64 id = 1; int64 timestamp_millis = 2; string display_name = 3; string account_id = 4; string text = 5; }
+message ChatHistory { repeated ChatMessage messages = 1; }
+message ChatRejected { string reason = 1; }
+message ActiveMute { string account_id = 1; string display_name = 2; int64 expires_at_millis = 3; }
+message ActiveMutes { repeated ActiveMute mutes = 1; }
 message ExplorationTile { sint64 x = 1; sint64 y = 2; }
 message SavedCoordinate {
   string id = 1;

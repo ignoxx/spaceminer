@@ -28,21 +28,22 @@ type spawnSession struct {
 
 type sessionSupervisor struct {
 	world               *actor.PID
+	chat                *actor.PID
 	nextSession         uint64
 	metrics             *serverMetrics
 	explorationTileSize float64
 }
 
-func newSessionSupervisor(world *actor.PID, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
+func newSessionSupervisor(world, chat *actor.PID, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
 	return func() actor.Receiver {
-		return &sessionSupervisor{world: world, metrics: metrics, explorationTileSize: explorationTileSize}
+		return &sessionSupervisor{world: world, chat: chat, metrics: metrics, explorationTileSize: explorationTileSize}
 	}
 }
 
 func (s *sessionSupervisor) Receive(ctx *actor.Context) {
 	if request, ok := ctx.Message().(spawnSession); ok {
 		s.nextSession++
-		ctx.SpawnChild(newSessionActor(request.connection, s.world, request.compatibilityVersion, request.logger, s.metrics, s.explorationTileSize), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
+		ctx.SpawnChild(newSessionActor(request.connection, s.world, s.chat, request.compatibilityVersion, request.logger, s.metrics, s.explorationTileSize), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
 	}
 }
 
@@ -52,6 +53,7 @@ const (
 	sessionAwaitingHello sessionPhase = iota
 	sessionAwaitingAuth
 	sessionAwaitingWorld
+	sessionAwaitingChat
 	sessionLive
 )
 
@@ -63,6 +65,7 @@ type outboundWritten struct{}
 type sessionActor struct {
 	connection           *websocket.Conn
 	world                *actor.PID
+	chat                 *actor.PID
 	compatibilityVersion uint64
 	logger               *slog.Logger
 	phase                sessionPhase
@@ -74,12 +77,13 @@ type sessionActor struct {
 	cancelIO             context.CancelFunc
 	metrics              *serverMetrics
 	explorationTileSize  float64
+	inputEnabled         []byte
 }
 
-func newSessionActor(connection *websocket.Conn, world *actor.PID, compatibilityVersion uint64, logger *slog.Logger, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
+func newSessionActor(connection *websocket.Conn, world, chat *actor.PID, compatibilityVersion uint64, logger *slog.Logger, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
 	return func() actor.Receiver {
 		return &sessionActor{
-			connection: connection, world: world, compatibilityVersion: compatibilityVersion, logger: logger,
+			connection: connection, world: world, chat: chat, compatibilityVersion: compatibilityVersion, logger: logger,
 			outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), metrics: metrics, explorationTileSize: explorationTileSize,
 		}
 	}
@@ -98,7 +102,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		s.handleInbound(ctx, message.data)
 	case universeEntered:
 		s.sessionID = message.state.Identity.SessionID
-		s.phase = sessionLive
+		s.phase = sessionAwaitingChat
 		initial, err := protocol.MarshalInitialState(message.state)
 		entities := make([]protocol.EntityMovement, len(message.movement))
 		for i, update := range message.movement {
@@ -117,13 +121,38 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
 			return
 		}
-		ordered := append(initial[:len(initial)-1:len(initial)-1], snapshot, playerMining, cargo, progression, personalMap, initial[len(initial)-1])
+		ordered := append(initial[:len(initial)-1:len(initial)-1], snapshot, playerMining, cargo, progression, personalMap)
 		if !s.enqueueEssential(ordered...) {
 			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
 			return
 		}
+		s.inputEnabled = initial[len(initial)-1]
+		ctx.Send(s.chat, joinChat{identity: message.state.Identity, session: ctx.PID()})
 		s.flushOutbound()
 		s.logger.Info("development player entered universe", "account_id", message.state.Identity.AccountID, "session_id", s.sessionID)
+	case chatJoined:
+		payload, err := protocol.MarshalChatHistory(message.history)
+		if err != nil || !s.enqueueEssential(payload, s.inputEnabled) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue chat history")
+			return
+		}
+		s.inputEnabled = nil
+		s.phase = sessionLive
+	case ChatMessageUpdate:
+		payload, err := protocol.MarshalChatMessage(message.Message)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue chat message")
+		}
+	case ChatRejected:
+		payload, err := protocol.MarshalChatRejected(message.Reason)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue chat rejection")
+		}
+	case ActiveMutesUpdate:
+		payload, err := protocol.MarshalActiveMutes(message.Mutes)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue active mutes")
+		}
 	case universeEntryRejected:
 		s.reject(ctx, "DevAuth rejected: "+message.reason)
 	case MovementUpdate:
@@ -218,6 +247,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		if s.sessionID != "" {
 			s.metrics.worldMessageQueued()
 			ctx.Send(s.world, leaveUniverse{sessionID: s.sessionID, queuedAt: time.Now()})
+			ctx.Send(s.chat, leaveChat{session: ctx.PID()})
 		}
 	}
 }
@@ -287,6 +317,14 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 			ctx.Send(s.world, socialQuery{sessionID: s.sessionID, profileAccountID: *message.ProfileAccountID})
 		case message.Leaderboard != nil:
 			ctx.Send(s.world, socialQuery{sessionID: s.sessionID, leaderboard: message.Leaderboard})
+		case message.PublishChat != nil:
+			ctx.Send(s.chat, publishChat{session: ctx.PID(), text: *message.PublishChat, at: now})
+		case message.MuteAccount != nil:
+			ctx.Send(s.chat, muteChatAccount{session: ctx.PID(), accountID: message.MuteAccount.AccountID, duration: time.Duration(message.MuteAccount.DurationSeconds) * time.Second, at: now})
+		case message.ListActiveMutes:
+			ctx.Send(s.chat, listChatMutes{session: ctx.PID(), at: now})
+		case message.UnmuteAccount != nil:
+			ctx.Send(s.chat, unmuteChatAccount{session: ctx.PID(), accountID: *message.UnmuteAccount, at: now})
 		default:
 			s.reject(ctx, "gameplay command required")
 		}

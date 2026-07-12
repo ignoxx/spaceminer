@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"maps"
+	"time"
 )
 
 var ErrOperationConflict = errors.New("operation ID belongs to a different operation")
@@ -84,6 +85,9 @@ type Repository interface {
 	SaveExploration(context.Context, ExplorationUpdate) error
 	SaveCoordinate(context.Context, string, CoordinateKind, exploration.SavedCoordinate) error
 	SaveAccountFacts(context.Context, Account) error
+	ListActiveMutes(context.Context, time.Time) ([]Mute, error)
+	UpsertMute(context.Context, Mute) error
+	DeleteMute(context.Context, string) error
 }
 
 type ExplorationUpdate struct {
