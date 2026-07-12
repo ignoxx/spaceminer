@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 10
+const CurrentCompatibilityVersion uint64 = 11
 
 type TravelMode uint8
 
@@ -43,6 +43,7 @@ type ClientMessage struct {
 	MuteAccount                                *MuteAccount
 	ListActiveMutes                            bool
 	UnmuteAccount                              *string
+	SafeLogout                                 bool
 }
 type MuteAccount struct {
 	AccountID       string
@@ -90,6 +91,10 @@ func MarshalStartMining() ([]byte, error) {
 
 func MarshalStopMining() ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_StopMining{StopMining: &spaceminerpb.StopMining{}}})
+}
+
+func MarshalSafeLogout() ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SafeLogout{SafeLogout: &spaceminerpb.SafeLogout{}}})
 }
 
 func MarshalSellCargo() ([]byte, error) {
@@ -173,6 +178,8 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		return ClientMessage{StartMining: true}, nil
 	case *spaceminerpb.ClientEnvelope_StopMining:
 		return ClientMessage{StopMining: true}, nil
+	case *spaceminerpb.ClientEnvelope_SafeLogout:
+		return ClientMessage{SafeLogout: true}, nil
 	case *spaceminerpb.ClientEnvelope_SellCargo:
 		return ClientMessage{SellCargo: true}, nil
 	case *spaceminerpb.ClientEnvelope_SaveCoordinate:
@@ -233,6 +240,10 @@ func MarshalActiveMutes(values []ActiveMute) ([]byte, error) {
 }
 
 func MarshalPersonalMap(value exploration.Map, tileSize float64) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PersonalMap{PersonalMap: personalMapMessage(value, tileSize)}})
+}
+
+func personalMapMessage(value exploration.Map, tileSize float64) *spaceminerpb.PersonalMap {
 	message := &spaceminerpb.PersonalMap{ExplorationTileSize: tileSize}
 	for tile := range value.Tiles {
 		message.RevealedTiles = append(message.RevealedTiles, &spaceminerpb.ExplorationTile{X: tile.X, Y: tile.Y})
@@ -257,7 +268,32 @@ func MarshalPersonalMap(value exploration.Map, tileSize float64) ([]byte, error)
 		return message.RevealedTiles[i].X < message.RevealedTiles[j].X
 	})
 	sort.Strings(message.DiscoveredBiomeIds)
-	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PersonalMap{PersonalMap: message}})
+	return message
+}
+
+func MarshalRecoveryStarted() ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_RecoveryStarted{RecoveryStarted: &spaceminerpb.RecoveryStarted{}}})
+}
+
+func MarshalRecoverySnapshot(entities []EntityMovement, asteroids []mining.Asteroid, miningUpdates []MiningUpdate, player PlayerMiningState, cargoUsed, cargoCapacity uint32, cargo map[string]uint32, credits, lifetime uint64, personalMap exploration.Map, tileSize float64) ([]byte, error) {
+	interest := &spaceminerpb.InterestSnapshot{}
+	for _, entity := range entities {
+		interest.Entities = append(interest.Entities, movementMessage(entity.EntityID, entity.State, entity.State.Speed > 0, entity.Mode, entity.SavedDestinationID))
+	}
+	for i := range asteroids {
+		interest.Asteroids = append(interest.Asteroids, asteroidMessage(&asteroids[i]))
+	}
+	for _, update := range miningUpdates {
+		interest.Mining = append(interest.Mining, miningMessage(update))
+	}
+	value := &spaceminerpb.RecoverySnapshot{Interest: interest, PlayerMining: &spaceminerpb.PlayerMiningState{TargetAsteroidId: player.TargetID, MiningIntent: player.MiningIntent, MiningActive: player.MiningActive, Energy: player.Energy}, Cargo: &spaceminerpb.CargoUpdate{Used: cargoUsed, Capacity: cargoCapacity, Items: cargoItems(cargo)}, Progression: &spaceminerpb.AccountProgression{Credits: credits, LifetimeScore: lifetime}, PersonalMap: personalMapMessage(personalMap, tileSize)}
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_RecoverySnapshot{RecoverySnapshot: value}})
+}
+
+type PlayerMiningState struct {
+	TargetID                   string
+	MiningIntent, MiningActive bool
+	Energy                     float64
 }
 
 func MarshalMovement(shipID string, state movement.State, moving bool, mode TravelMode, savedDestinationID string) ([]byte, error) {
@@ -360,6 +396,10 @@ func MarshalPurchaseResult(accepted bool, reason, operationID, shipID string, co
 }
 func MarshalShipSelectionResult(accepted bool, reason, shipID string) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ShipSelectionResult{ShipSelectionResult: &spaceminerpb.ShipSelectionResult{Accepted: accepted, Reason: reason, ShipId: shipID}}})
+}
+
+func MarshalSafeLogoutResult(accepted bool, reason string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_SafeLogoutResult{SafeLogoutResult: &spaceminerpb.SafeLogoutResult{Accepted: accepted, Reason: reason}}})
 }
 func MarshalProfile(p progression.Profile) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Profile{Profile: &spaceminerpb.PublicProfile{DisplayName: p.DisplayName, CurrentShipId: p.CurrentShipID, Title: p.Title, LatestAchievementId: p.LatestAchievementID, LifetimeScore: p.LifetimeScore, ShipsCollected: p.ShipsCollected, DiscoveriesCollected: p.DiscoveriesCollected, FurthestExpedition: p.FurthestExpedition}}})

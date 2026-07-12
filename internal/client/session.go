@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -16,9 +17,12 @@ import (
 )
 
 type GameSession struct {
-	Initial    session.InitialState
-	connection *websocket.Conn
-	Events     chan EntityEvent
+	Initial      session.InitialState
+	connection   *websocket.Conn
+	Events       chan EntityEvent
+	cancelRTT    context.CancelFunc
+	rttNanos     atomic.Int64
+	inputEnabled atomic.Bool
 }
 
 type EntityEvent struct {
@@ -40,6 +44,8 @@ type EntityEvent struct {
 	ChatMessage         *spaceminerpb.ChatMessage
 	ChatRejected        *spaceminerpb.ChatRejected
 	ActiveMutes         *spaceminerpb.ActiveMutes
+	SafeLogoutResult    *spaceminerpb.SafeLogoutResult
+	Recovery            *spaceminerpb.RecoverySnapshot
 }
 
 // Authenticator supplies the provider-specific handshake message. A production
@@ -172,6 +178,7 @@ func ConnectAuthenticated(ctx context.Context, address string, authenticator Aut
 				capacity = len(pendingUpdates) + len(pendingEvents)
 			}
 			connected := &GameSession{Initial: state, connection: connection, Events: make(chan EntityEvent, capacity)}
+			connected.inputEnabled.Store(true)
 			for _, update := range pendingUpdates {
 				connected.Events <- EntityEvent{Movement: update}
 			}
@@ -179,6 +186,9 @@ func ConnectAuthenticated(ctx context.Context, address string, authenticator Aut
 				connected.Events <- event
 			}
 			go connected.readEvents()
+			pingCtx, cancelPing := context.WithCancel(context.Background())
+			connected.cancelRTT = cancelPing
+			go connected.measureRTT(pingCtx)
 			return connected, nil
 		}
 	}
@@ -226,6 +236,14 @@ func (s *GameSession) StartMining(ctx context.Context) error {
 
 func (s *GameSession) StopMining(ctx context.Context) error {
 	payload, err := protocol.MarshalStopMining()
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
+func (s *GameSession) SafeLogout(ctx context.Context) error {
+	payload, err := protocol.MarshalSafeLogout()
 	if err != nil {
 		return err
 	}
@@ -310,7 +328,36 @@ func (s *GameSession) saveCoordinate(ctx context.Context, kind uint8, value expl
 	return s.connection.Write(ctx, websocket.MessageBinary, payload)
 }
 
-func (s *GameSession) Close() { _ = s.connection.Close(websocket.StatusNormalClosure, "client closed") }
+func (s *GameSession) Close() {
+	if s.cancelRTT != nil {
+		s.cancelRTT()
+	}
+	_ = s.connection.Close(websocket.StatusNormalClosure, "client closed")
+}
+
+func (s *GameSession) RTT() time.Duration   { return time.Duration(s.rttNanos.Load()) }
+func (s *GameSession) InputEnabled() bool   { return s.inputEnabled.Load() }
+func (s *GameSession) AcknowledgeRecovery() { s.inputEnabled.Store(true) }
+
+func (s *GameSession) measureRTT(ctx context.Context) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			started := time.Now()
+			pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err := s.connection.Ping(pingCtx)
+			cancel()
+			if err != nil {
+				return
+			}
+			s.rttNanos.Store(time.Since(started).Nanoseconds())
+		}
+	}
+}
 
 func (s *GameSession) readEvents() {
 	defer close(s.Events)
@@ -325,6 +372,14 @@ func (s *GameSession) readEvents() {
 		envelope, err := protocol.UnmarshalServer(data)
 		if err != nil {
 			return
+		}
+		if envelope.GetRecoveryStarted() != nil {
+			s.inputEnabled.Store(false)
+			continue
+		}
+		if recovery := envelope.GetRecoverySnapshot(); recovery != nil {
+			s.Events <- EntityEvent{Recovery: recovery}
+			continue
 		}
 		if update := envelope.GetMovement(); update != nil {
 			s.Events <- EntityEvent{Movement: update}
@@ -385,6 +440,9 @@ func (s *GameSession) readEvents() {
 		}
 		if v := envelope.GetActiveMutes(); v != nil {
 			s.Events <- EntityEvent{ActiveMutes: v}
+		}
+		if v := envelope.GetSafeLogoutResult(); v != nil {
+			s.Events <- EntityEvent{SafeLogoutResult: v}
 		}
 	}
 }

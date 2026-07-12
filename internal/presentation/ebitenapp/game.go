@@ -114,6 +114,25 @@ func (g *game) Update() error {
 			if !ok {
 				return fmt.Errorf("game server connection closed")
 			}
+			if event.Recovery != nil {
+				g.flights = make(map[string]*gameclient.Flight)
+				g.asteroids = make(map[string]asteroidView)
+				for _, update := range event.Recovery.Interest.Entities {
+					start, destination := movement.Dequantize(update.Start.X, update.Start.Y), movement.Dequantize(update.Destination.X, update.Destination.Y)
+					g.flights[update.ShipId] = &gameclient.Flight{State: movement.State{Position: start, Destination: destination, Speed: float64(update.Speed) / movement.UnitsPerWireUnit, UpdatedAt: time.UnixMilli(update.ServerTimeMillis)}}
+				}
+				for _, asteroid := range event.Recovery.Interest.Asteroids {
+					g.asteroids[asteroid.AsteroidId] = asteroidView{state: asteroid, receivedAt: now}
+				}
+				if event.Recovery.Progression != nil {
+					g.credits = event.Recovery.Progression.Credits
+				}
+				if event.Recovery.PersonalMap != nil {
+					g.personalMap = personalMapFromWire(event.Recovery.PersonalMap)
+				}
+				g.session.AcknowledgeRecovery()
+				continue
+			}
 			if event.LeftEntityID != "" {
 				delete(g.flights, event.LeftEntityID)
 				delete(g.asteroids, event.LeftEntityID)
@@ -365,6 +384,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 	}
 
 	now := time.Now()
+	if !g.session.InputEnabled() {
+		return
+	}
 	camera := g.camera(now)
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
 	stationAt := camera.WorldToScreen(station)

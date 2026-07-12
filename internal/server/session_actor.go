@@ -19,6 +19,7 @@ const (
 	sessionMovementCapacity  = 256
 	serverPingInterval       = 10 * time.Second
 	serverPongTimeout        = 30 * time.Second
+	sessionWriteTimeout      = 5 * time.Second
 )
 
 type spawnSession struct {
@@ -87,6 +88,8 @@ type sessionActor struct {
 	metrics              *serverMetrics
 	explorationTileSize  float64
 	inputEnabled         []byte
+	safeLoggedOut        bool
+	closeAfterDrain      bool
 }
 
 func newSessionActor(connection *websocket.Conn, world, chat *actor.PID, identityProvider session.IdentityProvider, compatibilityVersion, sequence uint64, logger *slog.Logger, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
@@ -146,6 +149,24 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		ctx.Send(s.chat, joinChat{identity: message.state.Identity, session: ctx.PID()})
 		s.flushOutbound()
 		s.logger.Info("development player entered universe", "account_id", message.state.Identity.AccountID, "session_id", s.sessionID)
+	case worldRecoveryStarted:
+		payload, err := protocol.MarshalRecoveryStarted()
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue recovery start")
+		}
+	case worldResynchronized:
+		entities := make([]protocol.EntityMovement, len(message.movement))
+		for i, update := range message.movement {
+			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
+		}
+		miningUpdates := make([]protocol.MiningUpdate, len(message.activeMining))
+		for i, update := range message.activeMining {
+			miningUpdates[i] = protocol.MiningUpdate{ShipID: update.ShipID, AsteroidID: update.AsteroidID, Active: update.Active}
+		}
+		payload, err := protocol.MarshalRecoverySnapshot(entities, message.asteroids, miningUpdates, protocol.PlayerMiningState{TargetID: message.mining.TargetID, MiningIntent: message.mining.MiningIntent, MiningActive: message.mining.MiningActive, Energy: message.mining.Energy}, message.cargo.Used, message.cargo.Capacity, message.cargo.Items, message.progression.Credits, message.progression.LifetimeScore, message.personalMap, s.explorationTileSize)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue recovery snapshot")
+		}
 	case chatJoined:
 		payload, err := protocol.MarshalChatHistory(message.history)
 		if err != nil || !s.enqueueEssential(payload, s.inputEnabled) {
@@ -229,6 +250,16 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue ship selection result")
 		}
+	case SafeLogoutResult:
+		payload, err := protocol.MarshalSafeLogoutResult(message.Accepted, message.Reason)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue safe logout result")
+			return
+		}
+		if message.Accepted {
+			s.safeLoggedOut = true
+			s.closeAfterDrain = true
+		}
 	case ProfileResult:
 		payload, err := protocol.MarshalProfile(message.Profile)
 		if err != nil || !s.enqueueEssential(payload) {
@@ -248,6 +279,9 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		s.stop(ctx, websocket.StatusPolicyViolation, "session replaced by a newer connection")
 	case outboundWritten:
 		s.outboundWriteCompleted()
+		if s.closeAfterDrain && !s.writerBusy && len(s.essential) == 0 && len(s.movement) == 0 {
+			s.stop(ctx, websocket.StatusNormalClosure, "safe logout complete")
+		}
 	case sessionIOFailed:
 		if message.err != nil {
 			s.logger.Debug("session connection ended", "err", message.err)
@@ -260,7 +294,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 			s.cancelIO()
 		}
 		_ = s.connection.Close(websocket.StatusNormalClosure, "session stopped")
-		if s.sessionID != "" {
+		if s.sessionID != "" && !s.safeLoggedOut {
 			s.metrics.worldMessageQueued()
 			ctx.Send(s.world, leaveUniverse{sessionID: s.sessionID, queuedAt: time.Now()})
 			ctx.Send(s.chat, leaveChat{session: ctx.PID()})
@@ -330,6 +364,9 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 		case message.StopMining:
 			s.metrics.worldMessageQueued()
 			ctx.Send(s.world, stopMining{sessionID: s.sessionID, queuedAt: now})
+		case message.SafeLogout:
+			s.metrics.worldMessageQueued()
+			ctx.Send(s.world, requestSafeLogout{sessionID: s.sessionID, queuedAt: now})
 		case message.SellCargo:
 			s.metrics.worldMessageQueued()
 			ctx.Send(s.world, sellCargo{sessionID: s.sessionID, queuedAt: now})
@@ -450,7 +487,10 @@ func (s *sessionActor) writePump(ctx context.Context, engine *actor.Engine, self
 		case <-ctx.Done():
 			return
 		case frame := <-s.outbound:
-			if err := s.connection.Write(ctx, websocket.MessageBinary, frame.payload); err != nil {
+			writeCtx, cancel := context.WithTimeout(ctx, sessionWriteTimeout)
+			err := s.connection.Write(writeCtx, websocket.MessageBinary, frame.payload)
+			cancel()
+			if err != nil {
 				engine.Send(self, sessionIOFailed{err: err})
 				return
 			}

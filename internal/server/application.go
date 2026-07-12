@@ -146,6 +146,7 @@ type Application struct {
 	sessions             *actor.PID
 	persistence          *actor.PID
 	chat                 *actor.PID
+	recovery             *actor.PID
 	producer             actor.Producer
 	repository           persistence.Repository
 	logger               *slog.Logger
@@ -267,10 +268,11 @@ func (a *Application) Start() error {
 		return fmt.Errorf("start Hollywood actor engine: %w", err)
 	}
 	a.engine = engine
-	a.persistence = engine.Spawn(newPersistenceActor(a.repository, a.logger), "persistence", actor.WithID("root"))
+	a.recovery = engine.Spawn(newRecoveryActor(), "recovery", actor.WithID("root"), actor.WithMaxRestarts(3))
+	a.persistence = engine.Spawn(newPersistenceActor(a.repository, a.logger, a.recovery), "persistence", actor.WithID("root"), actor.WithMaxRestarts(3))
 	a.chat = engine.Spawn(newChatActor(a.chatConfig, a.persistence), "chat", actor.WithID("root"))
 	if a.producer == nil {
-		a.producer = newWorldActor(a.ready, a.stopped, a.config, a.worldConfig, a.explorationTileSize, a.metrics, a.activator, a.persistence)
+		a.producer = newWorldActor(a.ready, a.stopped, a.config, a.worldConfig, a.explorationTileSize, a.metrics, a.activator, a.persistence, a.recovery)
 	}
 	a.world = engine.Spawn(a.producer, "world", actor.WithID("root"))
 	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.chat, a.identityProvider, a.metrics, a.explorationTileSize), "sessions", actor.WithID("root"))
@@ -303,17 +305,25 @@ func (a *Application) Close(ctx context.Context) error {
 	}
 	a.closing = true
 	if a.shutdown == nil {
-		// Drain connection actors before WorldActor. Their Stopped handlers send
-		// final leave messages, so poisoning both trees concurrently can leave
-		// those ownership messages racing a graceful world teardown.
-		sessionShutdown := a.engine.Poison(a.sessions).Done()
-		engine, worldActor, persistenceActor, chatActor := a.engine, a.world, a.persistence, a.chat
+		engine, worldActor, persistenceActor, chatActor, recoveryActor := a.engine, a.world, a.persistence, a.chat, a.recovery
 		combined := make(chan struct{})
 		go func() {
-			<-sessionShutdown
+			// HTTP ingress has already stopped before Application.Close. Drain the
+			// authoritative world first, then give persistence its independent ADR
+			// deadline, and finally stop the remaining connection/chat actors.
 			<-engine.Poison(worldActor).Done()
+			persistenceCtx, cancelPersistence := context.WithTimeout(context.Background(), 10*time.Second)
+			drained := make(chan struct{})
+			engine.Send(persistenceActor, drainPersistence{ctx: persistenceCtx, done: drained})
+			select {
+			case <-drained:
+			case <-persistenceCtx.Done():
+			}
+			<-engine.PoisonCtx(persistenceCtx, persistenceActor).Done()
+			cancelPersistence()
+			<-engine.Poison(a.sessions).Done()
 			<-engine.Poison(chatActor).Done()
-			<-engine.Poison(persistenceActor).Done()
+			<-engine.Poison(recoveryActor).Done()
 			close(combined)
 		}()
 		a.shutdown = combined
@@ -347,6 +357,7 @@ func (a *Application) finishShutdown(shutdown <-chan struct{}) {
 			a.sessions = nil
 			a.persistence = nil
 			a.chat = nil
+			a.recovery = nil
 			a.engine = nil
 		}
 		a.mu.Unlock()
@@ -385,6 +396,11 @@ type worldActor struct {
 	asteroidMap         *ecs.Map1[asteroidComponent]
 	random              *rand.Rand
 	autopilot           map[string]string
+	recovery            *actor.PID
+	recovering          bool
+	recoveryPending     []any
+	readyOnce           *sync.Once
+	stoppedOnce         *sync.Once
 }
 
 type worldSession struct {
@@ -437,6 +453,16 @@ type universeEntered struct {
 	activeMining []MiningStateUpdate
 	personalMap  exploration.Map
 }
+type worldRecoveryStarted struct{}
+type worldResynchronized struct {
+	movement     []MovementUpdate
+	asteroids    []mining.Asteroid
+	mining       PlayerMiningUpdate
+	cargo        CargoUpdate
+	progression  ProgressionUpdate
+	activeMining []MiningStateUpdate
+	personalMap  exploration.Map
+}
 type universeEntryRejected struct{ reason string }
 type sessionReplaced struct{}
 type moveTo struct {
@@ -479,7 +505,14 @@ type leaveUniverse struct {
 	sessionID string
 	queuedAt  time.Time
 }
+type requestSafeLogout struct {
+	sessionID string
+	queuedAt  time.Time
+}
 type simulationTick struct{}
+type forceRecoverySnapshot struct{ done chan<- struct{} }
+type recoverySnapshotStored struct{ done chan<- struct{} }
+type panicWorldActor struct{}
 type proposeContent struct{ snapshot *gamecontent.Snapshot }
 type setShipCondition struct {
 	shipID       string
@@ -544,6 +577,10 @@ type ShipSelectionResult struct {
 	Accepted       bool
 	Reason, ShipID string
 }
+type SafeLogoutResult struct {
+	Accepted bool
+	Reason   string
+}
 type ProfileResult struct{ Profile progression.Profile }
 type LeaderboardResult struct {
 	Category           string
@@ -553,7 +590,8 @@ type LeaderboardResult struct {
 
 const worldTickInterval = 100 * time.Millisecond
 
-func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldConfig WorldConfig, explorationTileSize float64, metrics *serverMetrics, content *gamecontent.Activator, persistenceActor *actor.PID) actor.Producer {
+func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldConfig WorldConfig, explorationTileSize float64, metrics *serverMetrics, content *gamecontent.Activator, persistenceActor, recoveryActor *actor.PID) actor.Producer {
+	readyOnce, stoppedOnce := &sync.Once{}, &sync.Once{}
 	return func() actor.Receiver {
 		cells := worldcells.New(worldcells.Config{Seed: worldConfig.Seed, CellSize: worldConfig.CellSize, InterestRadius: config.FarRadius, PrefetchMargin: worldConfig.PrefetchMargin, UnloadCooldown: worldConfig.UnloadCooldown}, worldTemplates(content.Active().Public()))
 		world, biomes := worldRules(content.Active().Public())
@@ -564,11 +602,20 @@ func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldC
 			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
 			content: content, cells: cells, persistence: persistenceActor, progression: make(map[string]persistence.Account), explorationTileSize: explorationTileSize,
 			miners: make(map[string]*mining.Player), expeditions: make(map[string]*expedition), cargoOrigins: make(map[string]map[string]map[string]uint32), asteroids: cells.Asteroids(), asteroidEntities: make(map[string]ecs.Entity), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)), autopilot: make(map[string]string),
+			recovery: recoveryActor, readyOnce: readyOnce, stoppedOnce: stoppedOnce,
 		}
 	}
 }
 
 func (w *worldActor) Receive(ctx *actor.Context) {
+	if w.recovering {
+		switch ctx.Message().(type) {
+		case actor.Started, actor.Stopped, loadedWorldRecoverySnapshot:
+		default:
+			w.recoveryPending = append(w.recoveryPending, ctx.Message())
+			return
+		}
+	}
 	switch ctx.Message().(type) {
 	case actor.Started:
 		// The Ark world is created and remains reachable only inside WorldActor.
@@ -576,11 +623,25 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.asteroidMap = ecs.NewMap1[asteroidComponent](w.world)
 		w.lastTickAt = time.Now()
 		w.ticker = ctx.SendRepeat(ctx.PID(), simulationTick{}, worldTickInterval)
-		close(w.ready)
+		w.recovering = true
+		ctx.Send(w.recovery, loadWorldRecoverySnapshot{replyTo: ctx.PID()})
+	case loadedWorldRecoverySnapshot:
+		loaded := ctx.Message().(loadedWorldRecoverySnapshot)
+		if loaded.found {
+			w.restoreRecoverySnapshot(loaded.snapshot)
+		}
+		w.recovering = false
+		w.readyOnce.Do(func() { close(w.ready) })
+		w.resynchronizeSessions(ctx)
+		pending := w.recoveryPending
+		w.recoveryPending = nil
+		for _, message := range pending {
+			ctx.Send(ctx.PID(), message)
+		}
 	case actor.Stopped:
 		w.ticker.Stop()
 		w.world = nil
-		close(w.stopped)
+		w.stoppedOnce.Do(func() { close(w.stopped) })
 	case enterUniverse:
 		request := ctx.Message().(enterUniverse)
 		w.metrics.worldMessageHandled(request.queuedAt)
@@ -733,6 +794,10 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			delete(w.accounts, connected.accountID)
 			w.disconnected[connected.shipID] = time.Now().Add(w.config.DisconnectGrace)
 		}
+	case requestSafeLogout:
+		request := ctx.Message().(requestSafeLogout)
+		w.metrics.worldMessageHandled(request.queuedAt)
+		w.safeLogout(ctx, request)
 	case simulationTick:
 		startedAt := time.Now()
 		if delay := startedAt.Sub(w.lastTickAt) - worldTickInterval; delay > 0 {
@@ -741,6 +806,9 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.lastTickAt = startedAt
 		now := time.Now()
 		w.tick++
+		if w.tick%uint64((10*time.Second)/worldTickInterval) == 0 {
+			ctx.Send(w.recovery, storeWorldRecoverySnapshot{snapshot: w.recoverySnapshot(time.Now())})
+		}
 		previousPublicVersion := w.content.Active().PublicVersion()
 		if snapshot, activated := w.content.ActivatePending(); activated {
 			public := snapshot.Public()
@@ -799,6 +867,13 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			w.sessions[sessionID] = connected
 		}
 		w.metrics.observeWorldTick(time.Since(startedAt))
+	case forceRecoverySnapshot:
+		request := ctx.Message().(forceRecoverySnapshot)
+		ctx.Send(w.recovery, storeWorldRecoverySnapshot{snapshot: w.recoverySnapshot(time.Now()), replyTo: ctx.PID(), done: request.done})
+	case recoverySnapshotStored:
+		close(ctx.Message().(recoverySnapshotStored).done)
+	case panicWorldActor:
+		panic("injected world actor panic")
 	case proposeContent:
 		_ = w.content.Propose(ctx.Message().(proposeContent).snapshot)
 	case setShipCondition:
@@ -817,6 +892,100 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		}
 		request.reply <- value
 	}
+}
+
+func (w *worldActor) recoverySnapshot(now time.Time) worldRecoverySnapshot {
+	return cloneRecoverySnapshot(worldRecoverySnapshot{
+		TakenAt: now, NextSession: w.nextSession, Ships: w.ships, ShipDefinitions: w.shipDefinitions,
+		Sessions: w.sessions, Accounts: w.accounts, AuthoritySequences: w.authoritySequences,
+		Disconnected: w.disconnected, Versions: w.versions, Progression: w.progression,
+		Miners: w.miners, Expeditions: w.expeditions, CargoOrigins: w.cargoOrigins,
+		Autopilot: w.autopilot, Asteroids: w.asteroids,
+	})
+}
+
+func (w *worldActor) restoreRecoverySnapshot(snapshot worldRecoverySnapshot) {
+	w.nextSession, w.ships, w.shipDefinitions = snapshot.NextSession, snapshot.Ships, snapshot.ShipDefinitions
+	w.sessions, w.accounts, w.authoritySequences = snapshot.Sessions, snapshot.Accounts, snapshot.AuthoritySequences
+	w.disconnected, w.versions, w.progression = snapshot.Disconnected, snapshot.Versions, snapshot.Progression
+	w.miners, w.expeditions, w.cargoOrigins, w.autopilot = snapshot.Miners, snapshot.Expeditions, snapshot.CargoOrigins, snapshot.Autopilot
+	w.grid = interest.NewGrid(w.config.CellSize)
+	for shipID, state := range w.ships {
+		w.grid.Upsert(shipID, state.At(time.Now()).Position)
+	}
+	for id, asteroid := range snapshot.Asteroids {
+		if current := w.asteroids[id]; current != nil {
+			*current = *asteroid
+		} else {
+			w.asteroids[id] = asteroid
+		}
+	}
+}
+
+func (w *worldActor) resynchronizeSessions(ctx *actor.Context) {
+	now := time.Now()
+	for sessionID, connected := range w.sessions {
+		connected.interest, connected.lastPublished, connected.asteroids = make(map[string]relevanceTier), make(map[string]uint64), make(map[string]bool)
+		movementState := w.initialInterest(&connected, now)
+		asteroids, activeMining := w.initialAsteroidInterest(&connected, now)
+		w.sessions[sessionID] = connected
+		account := w.progression[connected.accountID]
+		ctx.Send(connected.actor, worldRecoveryStarted{})
+		ctx.Send(connected.actor, worldResynchronized{movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[connected.shipID]), cargo: cargoUpdate(w.miners[connected.shipID]), progression: ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore}, activeMining: activeMining, personalMap: account.PersonalMap.Clone()})
+	}
+}
+
+func (w *worldActor) safeLogout(ctx *actor.Context, request requestSafeLogout) {
+	connected, ok := w.sessions[request.sessionID]
+	if !ok {
+		return
+	}
+	state := w.ships[connected.shipID].At(time.Now())
+	player := w.miners[connected.shipID]
+	biome, _ := w.cells.BiomeAt(state.Position)
+	resistance := 0.0
+	definitionID := w.shipDefinitions[connected.shipID]
+	for _, definition := range w.content.Active().Public().Ships {
+		if definition.ID == definitionID {
+			resistance = definition.RadiationResistance
+			break
+		}
+	}
+	if reason := safeLogoutReason(state, player, biome.Radiation, resistance); reason != "" {
+		ctx.Send(connected.actor, SafeLogoutResult{Reason: reason})
+		return
+	}
+	delete(w.sessions, request.sessionID)
+	delete(w.accounts, connected.accountID)
+	delete(w.disconnected, connected.shipID)
+	delete(w.ships, connected.shipID)
+	delete(w.shipDefinitions, connected.shipID)
+	delete(w.miners, connected.shipID)
+	delete(w.expeditions, connected.shipID)
+	delete(w.cargoOrigins, connected.shipID)
+	delete(w.versions, connected.shipID)
+	delete(w.autopilot, connected.shipID)
+	w.grid.Remove(connected.shipID)
+	for sessionID, observer := range w.sessions {
+		if _, visible := observer.interest[connected.shipID]; visible {
+			w.leaveInterest(ctx, &observer, connected.shipID)
+		}
+		w.sessions[sessionID] = observer
+	}
+	ctx.Send(connected.actor, SafeLogoutResult{Accepted: true})
+}
+
+func safeLogoutReason(state movement.State, player *mining.Player, radiation, resistance float64) string {
+	if state.Speed != 0 {
+		return "ship must be stationary"
+	}
+	if player != nil && (player.MiningIntent || player.MiningActive) {
+		return "ship must not be mining"
+	}
+	if radiation > resistance {
+		return "ship is taking radiation damage"
+	}
+	return ""
 }
 
 func (w *worldActor) startTravel(connected worldSession, destination movement.Point, at time.Time, autopilotID string) bool {
@@ -1232,7 +1401,7 @@ func (w *worldActor) sellCargo(ctx *actor.Context, sessionID string, now time.Ti
 	ctx.Send(connected.actor, cargoUpdate(player))
 	ctx.Send(connected.actor, ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore})
 	ctx.Send(connected.actor, result)
-	ctx.Send(w.persistence, persistSale{sale: persistence.Sale{OperationID: operationID, AccountID: connected.accountID, CreditsEarned: earned}})
+	ctx.Send(w.persistence, persistSale{sale: persistence.Sale{OperationID: operationID, AccountID: connected.accountID, CreditsEarned: earned}, account: account.Clone()})
 	ctx.Send(w.persistence, persistAccountFacts{account: account.Clone()})
 }
 
