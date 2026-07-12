@@ -907,6 +907,17 @@ func TestConfigValidation(t *testing.T) {
 	if err := config.Validate(); err == nil {
 		t.Fatal("zero world cell size unexpectedly passed validation")
 	}
+	config = DefaultConfig()
+	config.ExplorationTileSize = 0
+	if err := config.Validate(); err == nil {
+		t.Fatal("zero exploration tile size unexpectedly passed validation")
+	}
+	config = DefaultConfig()
+	config.Interest.CellSize = 17
+	config.ExplorationTileSize = 91
+	if err := config.Validate(); err != nil {
+		t.Fatalf("independently configured grids rejected: %v", err)
+	}
 }
 
 type block struct{}

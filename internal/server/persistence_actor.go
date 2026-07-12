@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/anthdm/hollywood/actor"
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/persistence"
 )
 
@@ -28,13 +29,21 @@ type accountLoaded struct {
 }
 
 type persistSale struct{ sale persistence.Sale }
+type persistExploration struct{ update persistence.ExplorationUpdate }
+type persistCoordinate struct {
+	accountID string
+	kind      persistence.CoordinateKind
+	value     exploration.SavedCoordinate
+}
 type retryPersistence struct{}
 
 type persistenceActor struct {
-	repository persistence.Repository
-	logger     *slog.Logger
-	pending    []persistence.Sale
-	retry      actor.SendRepeater
+	repository         persistence.Repository
+	logger             *slog.Logger
+	pending            []persistence.Sale
+	pendingExploration []persistence.ExplorationUpdate
+	pendingCoordinates []persistCoordinate
+	retry              actor.SendRepeater
 }
 
 func newPersistenceActor(repository persistence.Repository, logger *slog.Logger) actor.Producer {
@@ -54,6 +63,16 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 		if _, err := a.repository.ApplySale(context.Background(), message.sale); err != nil {
 			a.logger.Error("persist sale failed; retrying asynchronously", "operation_id", message.sale.OperationID, "account_id", message.sale.AccountID, "err", err)
 			a.enqueuePending(message.sale)
+		}
+	case persistExploration:
+		if err := a.repository.SaveExploration(context.Background(), message.update); err != nil {
+			a.logger.Error("persist exploration failed", "account_id", message.update.AccountID, "err", err)
+			a.pendingExploration = append(a.pendingExploration, message.update)
+		}
+	case persistCoordinate:
+		if err := a.repository.SaveCoordinate(context.Background(), message.accountID, message.kind, message.value); err != nil {
+			a.logger.Error("persist coordinate failed", "account_id", message.accountID, "err", err)
+			a.pendingCoordinates = append(a.pendingCoordinates, message)
 		}
 	case retryPersistence:
 		a.retryPending()
@@ -78,6 +97,22 @@ func (a *persistenceActor) retryPending() {
 		if _, err := a.repository.ApplySale(context.Background(), sale); err != nil {
 			a.logger.Debug("persist sale retry failed", "operation_id", sale.OperationID, "account_id", sale.AccountID, "err", err)
 			a.pending = append(a.pending, sale)
+		}
+	}
+	explorationAttempts := min(persistenceRetryBatch, len(a.pendingExploration))
+	for range explorationAttempts {
+		update := a.pendingExploration[0]
+		a.pendingExploration = a.pendingExploration[1:]
+		if err := a.repository.SaveExploration(context.Background(), update); err != nil {
+			a.pendingExploration = append(a.pendingExploration, update)
+		}
+	}
+	coordinateAttempts := min(persistenceRetryBatch, len(a.pendingCoordinates))
+	for range coordinateAttempts {
+		update := a.pendingCoordinates[0]
+		a.pendingCoordinates = a.pendingCoordinates[1:]
+		if err := a.repository.SaveCoordinate(context.Background(), update.accountID, update.kind, update.value); err != nil {
+			a.pendingCoordinates = append(a.pendingCoordinates, update)
 		}
 	}
 }

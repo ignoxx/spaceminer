@@ -13,6 +13,7 @@ message ClientEnvelope {
     StartMining start_mining = 5;
     StopMining stop_mining = 6;
     SellCargo sell_cargo = 7;
+    SaveCoordinate save_coordinate = 8;
   }
 }
 
@@ -23,6 +24,13 @@ message DevAuth { string local_identity = 1; }
 message QuantizedPoint { sint32 x = 1; sint32 y = 2; }
 
 message MoveTo { QuantizedPoint destination = 1; }
+message SaveCoordinate {
+  string id = 1;
+  string label = 2;
+  QuantizedPoint coordinate = 3;
+  CoordinateKind kind = 4;
+}
+enum CoordinateKind { COORDINATE_KIND_UNSPECIFIED = 0; DESTINATION = 1; MARKER = 2; }
 message SelectTarget { string asteroid_id = 1; }
 message StartMining {}
 message StopMining {}
@@ -44,6 +52,7 @@ message ServerEnvelope {
     LootUpdate loot = 13;
     AccountProgression progression = 14;
     SaleResult sale_result = 15;
+    PersonalMap personal_map = 16;
   }
 }
 
@@ -228,4 +237,17 @@ message SaleResult {
   uint64 credits_earned = 4;
   uint64 credits = 5;
   uint64 lifetime_score = 6;
+}
+message ExplorationTile { sint64 x = 1; sint64 y = 2; }
+message SavedCoordinate {
+  string id = 1;
+  string label = 2;
+  QuantizedPoint coordinate = 3;
+}
+message PersonalMap {
+  double exploration_tile_size = 1;
+  repeated ExplorationTile revealed_tiles = 2;
+  repeated string discovered_biome_ids = 3;
+  repeated SavedCoordinate destinations = 4;
+  repeated SavedCoordinate markers = 5;
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/anthdm/hollywood/actor"
 	"github.com/coder/websocket"
+	"github.com/ignoxx/spaceminer/internal/persistence"
 	"github.com/ignoxx/spaceminer/internal/protocol"
 )
 
@@ -26,21 +27,22 @@ type spawnSession struct {
 }
 
 type sessionSupervisor struct {
-	world       *actor.PID
-	nextSession uint64
-	metrics     *serverMetrics
+	world               *actor.PID
+	nextSession         uint64
+	metrics             *serverMetrics
+	explorationTileSize float64
 }
 
-func newSessionSupervisor(world *actor.PID, metrics *serverMetrics) actor.Producer {
+func newSessionSupervisor(world *actor.PID, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
 	return func() actor.Receiver {
-		return &sessionSupervisor{world: world, metrics: metrics}
+		return &sessionSupervisor{world: world, metrics: metrics, explorationTileSize: explorationTileSize}
 	}
 }
 
 func (s *sessionSupervisor) Receive(ctx *actor.Context) {
 	if request, ok := ctx.Message().(spawnSession); ok {
 		s.nextSession++
-		ctx.SpawnChild(newSessionActor(request.connection, s.world, request.compatibilityVersion, request.logger, s.metrics), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
+		ctx.SpawnChild(newSessionActor(request.connection, s.world, request.compatibilityVersion, request.logger, s.metrics, s.explorationTileSize), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
 	}
 }
 
@@ -71,13 +73,14 @@ type sessionActor struct {
 	writerBusy           bool
 	cancelIO             context.CancelFunc
 	metrics              *serverMetrics
+	explorationTileSize  float64
 }
 
-func newSessionActor(connection *websocket.Conn, world *actor.PID, compatibilityVersion uint64, logger *slog.Logger, metrics *serverMetrics) actor.Producer {
+func newSessionActor(connection *websocket.Conn, world *actor.PID, compatibilityVersion uint64, logger *slog.Logger, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
 	return func() actor.Receiver {
 		return &sessionActor{
 			connection: connection, world: world, compatibilityVersion: compatibilityVersion, logger: logger,
-			outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), metrics: metrics,
+			outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), metrics: metrics, explorationTileSize: explorationTileSize,
 		}
 	}
 }
@@ -109,11 +112,12 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		playerMining, miningErr := protocol.MarshalPlayerMining(message.mining.TargetID, message.mining.MiningIntent, message.mining.MiningActive, message.mining.Energy)
 		cargo, cargoErr := protocol.MarshalCargo(message.cargo.Used, message.cargo.Capacity, message.cargo.Items)
 		progression, progressionErr := protocol.MarshalProgression(message.progression.Credits, message.progression.LifetimeScore)
-		if err != nil || snapshotErr != nil || miningErr != nil || cargoErr != nil || progressionErr != nil {
+		personalMap, mapErr := protocol.MarshalPersonalMap(message.personalMap, s.explorationTileSize)
+		if err != nil || snapshotErr != nil || miningErr != nil || cargoErr != nil || progressionErr != nil || mapErr != nil {
 			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
 			return
 		}
-		ordered := append(initial[:len(initial)-1:len(initial)-1], snapshot, playerMining, cargo, progression, initial[len(initial)-1])
+		ordered := append(initial[:len(initial)-1:len(initial)-1], snapshot, playerMining, cargo, progression, personalMap, initial[len(initial)-1])
 		if !s.enqueueEssential(ordered...) {
 			s.stop(ctx, websocket.StatusInternalError, "could not encode initial state")
 			return
@@ -169,6 +173,11 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		payload, err := protocol.MarshalSaleResult(message.Accepted, message.Reason, message.OperationID, message.CreditsEarned, message.Credits, message.LifetimeScore)
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue sale result")
+		}
+	case PersonalMapUpdate:
+		payload, err := protocol.MarshalPersonalMap(message.Map, s.explorationTileSize)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue personal map update")
 		}
 	case sessionReplaced:
 		s.stop(ctx, websocket.StatusPolicyViolation, "session replaced by a newer connection")
@@ -242,6 +251,8 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 		case message.SellCargo:
 			s.metrics.worldMessageQueued()
 			ctx.Send(s.world, sellCargo{sessionID: s.sessionID, queuedAt: now})
+		case message.SaveCoordinate != nil:
+			ctx.Send(s.world, saveCoordinate{sessionID: s.sessionID, kind: persistence.CoordinateKind(message.SaveCoordinate.Kind), value: message.SaveCoordinate.Value, queuedAt: now})
 		default:
 			s.reject(ctx, "gameplay command required")
 		}

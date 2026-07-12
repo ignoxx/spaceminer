@@ -22,6 +22,7 @@ func main() {
 	flag.BoolVar(&config.ContentReload, "content-reload", config.ContentReload, "watch and atomically activate valid content edits")
 	flag.DurationVar(&config.ContentDebounce, "content-debounce", config.ContentDebounce, "quiet period before validating a complete content edit")
 	flag.StringVar(&config.DatabasePath, "database", config.DatabasePath, "SQLite account progression database path")
+	flag.Float64Var(&config.ExplorationTileSize, "exploration-tile-size", config.ExplorationTileSize, "personal-map exploration tile size in game units")
 	flag.Float64Var(&config.Interest.CellSize, "interest-cell-size", config.Interest.CellSize, "server spatial-index cell size in game units")
 	flag.Float64Var(&config.Interest.NearRadius, "interest-near-radius", config.Interest.NearRadius, "server-owned near relevance radius in game units")
 	flag.Float64Var(&config.Interest.FarRadius, "interest-far-radius", config.Interest.FarRadius, "server-owned maximum relevance radius in game units")

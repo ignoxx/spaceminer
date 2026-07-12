@@ -1,6 +1,8 @@
 // Package session contains transport-independent session domain values.
 package session
 
+import "github.com/ignoxx/spaceminer/internal/exploration"
+
 type Identity struct {
 	AccountID   string
 	SessionID   string
@@ -64,10 +66,12 @@ type WorldSnapshot struct {
 }
 
 type InitialState struct {
-	Identity    Identity
-	Content     PublicContent
-	World       WorldSnapshot
-	Progression AccountProgression
+	Identity            Identity
+	Content             PublicContent
+	World               WorldSnapshot
+	Progression         AccountProgression
+	PersonalMap         exploration.Map
+	ExplorationTileSize float64
 }
 
 type AccountProgression struct {

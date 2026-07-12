@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
@@ -14,7 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 6
+const CurrentCompatibilityVersion uint64 = 7
 
 type ClientMessage struct {
 	CompatibilityVersion uint64
@@ -24,6 +25,12 @@ type ClientMessage struct {
 	StartMining          bool
 	StopMining           bool
 	SellCargo            bool
+	SaveCoordinate       *SaveCoordinate
+}
+
+type SaveCoordinate struct {
+	Kind  uint8
+	Value exploration.SavedCoordinate
 }
 
 func MarshalMoveTo(destination movement.Point) ([]byte, error) {
@@ -45,6 +52,11 @@ func MarshalStopMining() ([]byte, error) {
 
 func MarshalSellCargo() ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SellCargo{SellCargo: &spaceminerpb.SellCargo{}}})
+}
+
+func MarshalSaveCoordinate(kind uint8, value exploration.SavedCoordinate) ([]byte, error) {
+	x, y := movement.Quantize(value.Point)
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SaveCoordinate{SaveCoordinate: &spaceminerpb.SaveCoordinate{Id: value.ID, Label: value.Label, Coordinate: &spaceminerpb.QuantizedPoint{X: x, Y: y}, Kind: spaceminerpb.CoordinateKind(kind)}}})
 }
 
 func MarshalClientHello(version uint64) ([]byte, error) {
@@ -84,9 +96,43 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		return ClientMessage{StopMining: true}, nil
 	case *spaceminerpb.ClientEnvelope_SellCargo:
 		return ClientMessage{SellCargo: true}, nil
+	case *spaceminerpb.ClientEnvelope_SaveCoordinate:
+		if payload.SaveCoordinate.Coordinate == nil {
+			return ClientMessage{}, fmt.Errorf("SaveCoordinate has no coordinate")
+		}
+		v := exploration.SavedCoordinate{ID: payload.SaveCoordinate.Id, Label: payload.SaveCoordinate.Label, Point: movement.Dequantize(payload.SaveCoordinate.Coordinate.X, payload.SaveCoordinate.Coordinate.Y)}
+		return ClientMessage{SaveCoordinate: &SaveCoordinate{Kind: uint8(payload.SaveCoordinate.Kind), Value: v}}, nil
 	default:
 		return ClientMessage{}, fmt.Errorf("client message has no supported payload")
 	}
+}
+
+func MarshalPersonalMap(value exploration.Map, tileSize float64) ([]byte, error) {
+	message := &spaceminerpb.PersonalMap{ExplorationTileSize: tileSize}
+	for tile := range value.Tiles {
+		message.RevealedTiles = append(message.RevealedTiles, &spaceminerpb.ExplorationTile{X: tile.X, Y: tile.Y})
+	}
+	for id := range value.Biomes {
+		message.DiscoveredBiomeIds = append(message.DiscoveredBiomeIds, id)
+	}
+	appendSaved := func(values map[string]exploration.SavedCoordinate) []*spaceminerpb.SavedCoordinate {
+		result := make([]*spaceminerpb.SavedCoordinate, 0, len(values))
+		for _, v := range values {
+			x, y := movement.Quantize(v.Point)
+			result = append(result, &spaceminerpb.SavedCoordinate{Id: v.ID, Label: v.Label, Coordinate: &spaceminerpb.QuantizedPoint{X: x, Y: y}})
+		}
+		sort.Slice(result, func(i, j int) bool { return result[i].Id < result[j].Id })
+		return result
+	}
+	message.Destinations, message.Markers = appendSaved(value.Destinations), appendSaved(value.Markers)
+	sort.Slice(message.RevealedTiles, func(i, j int) bool {
+		if message.RevealedTiles[i].X == message.RevealedTiles[j].X {
+			return message.RevealedTiles[i].Y < message.RevealedTiles[j].Y
+		}
+		return message.RevealedTiles[i].X < message.RevealedTiles[j].X
+	})
+	sort.Strings(message.DiscoveredBiomeIds)
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PersonalMap{PersonalMap: message}})
 }
 
 func MarshalMovement(shipID string, state movement.State, moving bool) ([]byte, error) {

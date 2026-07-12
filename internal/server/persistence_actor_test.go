@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/persistence"
 )
 
@@ -54,4 +55,11 @@ func (r *selectiveFailureRepository) ApplySale(_ context.Context, sale persisten
 		return persistence.SaleResult{}, fmt.Errorf("persistent failure")
 	}
 	return persistence.SaleResult{OperationID: sale.OperationID}, nil
+}
+
+func (r *selectiveFailureRepository) SaveExploration(context.Context, persistence.ExplorationUpdate) error {
+	return nil
+}
+func (r *selectiveFailureRepository) SaveCoordinate(context.Context, string, persistence.CoordinateKind, exploration.SavedCoordinate) error {
+	return nil
 }
