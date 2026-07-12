@@ -37,17 +37,28 @@ type persistCoordinate struct {
 }
 type retryPersistence struct{}
 
+type coordinateRetryKey struct {
+	kind persistence.CoordinateKind
+	id   string
+}
+
+type pendingMapPersistence struct {
+	exploration map[exploration.Tile]persistence.ExplorationUpdate
+	coordinates map[coordinateRetryKey]persistCoordinate
+}
+
 type persistenceActor struct {
-	repository         persistence.Repository
-	logger             *slog.Logger
-	pending            []persistence.Sale
-	pendingExploration []persistence.ExplorationUpdate
-	pendingCoordinates []persistCoordinate
-	retry              actor.SendRepeater
+	repository  persistence.Repository
+	logger      *slog.Logger
+	pending     []persistence.Sale
+	pendingMaps map[string]*pendingMapPersistence
+	retry       actor.SendRepeater
 }
 
 func newPersistenceActor(repository persistence.Repository, logger *slog.Logger) actor.Producer {
-	return func() actor.Receiver { return &persistenceActor{repository: repository, logger: logger} }
+	return func() actor.Receiver {
+		return &persistenceActor{repository: repository, logger: logger, pendingMaps: make(map[string]*pendingMapPersistence)}
+	}
 }
 
 func (a *persistenceActor) Receive(ctx *actor.Context) {
@@ -65,14 +76,14 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 			a.enqueuePending(message.sale)
 		}
 	case persistExploration:
-		if err := a.repository.SaveExploration(context.Background(), message.update); err != nil {
+		a.enqueueExploration(message.update)
+		if err := a.flushMap(message.update.AccountID); err != nil {
 			a.logger.Error("persist exploration failed", "account_id", message.update.AccountID, "err", err)
-			a.enqueueExploration(message.update)
 		}
 	case persistCoordinate:
-		if err := a.repository.SaveCoordinate(context.Background(), message.accountID, message.kind, message.value); err != nil {
+		a.enqueueCoordinate(message)
+		if err := a.flushMap(message.accountID); err != nil {
 			a.logger.Error("persist coordinate failed", "account_id", message.accountID, "err", err)
-			a.enqueueCoordinate(message)
 		}
 	case retryPersistence:
 		a.retryPending()
@@ -80,37 +91,47 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 }
 
 func (a *persistenceActor) enqueueExploration(update persistence.ExplorationUpdate) {
-	for i := range a.pendingExploration {
-		pending := &a.pendingExploration[i]
-		if pending.AccountID == update.AccountID && pending.Tile == update.Tile {
-			if pending.BiomeID == "" {
-				pending.BiomeID = update.BiomeID
-			}
-			return
-		}
+	pending := a.pendingMap(update.AccountID)
+	if previous, exists := pending.exploration[update.Tile]; exists && update.BiomeID == "" {
+		update.BiomeID = previous.BiomeID
 	}
-	if len(a.pendingExploration) == persistencePendingLimit {
-		dropped := a.pendingExploration[0]
-		a.pendingExploration = a.pendingExploration[1:]
-		a.logger.Error("exploration retry queue full; shedding oldest update", "account_id", dropped.AccountID, "tile_x", dropped.Tile.X, "tile_y", dropped.Tile.Y, "pending_limit", persistencePendingLimit)
-	}
-	a.pendingExploration = append(a.pendingExploration, update)
+	pending.exploration[update.Tile] = update
 }
 
 func (a *persistenceActor) enqueueCoordinate(update persistCoordinate) {
-	for i := range a.pendingCoordinates {
-		pending := &a.pendingCoordinates[i]
-		if pending.accountID == update.accountID && pending.kind == update.kind && pending.value.ID == update.value.ID {
-			*pending = update
-			return
+	pending := a.pendingMap(update.accountID)
+	pending.coordinates[coordinateRetryKey{kind: update.kind, id: update.value.ID}] = update
+}
+
+func (a *persistenceActor) pendingMap(accountID string) *pendingMapPersistence {
+	if a.pendingMaps == nil {
+		a.pendingMaps = make(map[string]*pendingMapPersistence)
+	}
+	pending := a.pendingMaps[accountID]
+	if pending == nil {
+		pending = &pendingMapPersistence{exploration: make(map[exploration.Tile]persistence.ExplorationUpdate), coordinates: make(map[coordinateRetryKey]persistCoordinate)}
+		a.pendingMaps[accountID] = pending
+	}
+	return pending
+}
+
+func (a *persistenceActor) flushMap(accountID string) error {
+	pending := a.pendingMaps[accountID]
+	if pending == nil {
+		return nil
+	}
+	for _, update := range pending.exploration {
+		if err := a.repository.SaveExploration(context.Background(), update); err != nil {
+			return err
 		}
 	}
-	if len(a.pendingCoordinates) == persistencePendingLimit {
-		dropped := a.pendingCoordinates[0]
-		a.pendingCoordinates = a.pendingCoordinates[1:]
-		a.logger.Error("coordinate retry queue full; shedding oldest update", "account_id", dropped.accountID, "coordinate_id", dropped.value.ID, "pending_limit", persistencePendingLimit)
+	for _, update := range pending.coordinates {
+		if err := a.repository.SaveCoordinate(context.Background(), update.accountID, update.kind, update.value); err != nil {
+			return err
+		}
 	}
-	a.pendingCoordinates = append(a.pendingCoordinates, update)
+	delete(a.pendingMaps, accountID)
+	return nil
 }
 
 func (a *persistenceActor) enqueuePending(sale persistence.Sale) {
@@ -133,20 +154,14 @@ func (a *persistenceActor) retryPending() {
 			a.pending = append(a.pending, sale)
 		}
 	}
-	explorationAttempts := min(persistenceRetryBatch, len(a.pendingExploration))
-	for range explorationAttempts {
-		update := a.pendingExploration[0]
-		a.pendingExploration = a.pendingExploration[1:]
-		if err := a.repository.SaveExploration(context.Background(), update); err != nil {
-			a.enqueueExploration(update)
+	mapAttempts := persistenceRetryBatch
+	for accountID := range a.pendingMaps {
+		if mapAttempts == 0 {
+			break
 		}
-	}
-	coordinateAttempts := min(persistenceRetryBatch, len(a.pendingCoordinates))
-	for range coordinateAttempts {
-		update := a.pendingCoordinates[0]
-		a.pendingCoordinates = a.pendingCoordinates[1:]
-		if err := a.repository.SaveCoordinate(context.Background(), update.accountID, update.kind, update.value); err != nil {
-			a.enqueueCoordinate(update)
+		mapAttempts--
+		if err := a.flushMap(accountID); err != nil {
+			a.logger.Debug("persist personal map retry failed", "account_id", accountID, "err", err)
 		}
 	}
 }
