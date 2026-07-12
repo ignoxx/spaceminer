@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"image/color"
+	"math"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -26,7 +27,6 @@ type rectangle struct{ x, y, width, height float32 }
 
 var (
 	identityPanel = rectangle{x: 72, y: 64, width: 700, height: 182}
-	statusPanel   = rectangle{x: 72, y: 1190, width: 760, height: 178}
 )
 
 type game struct {
@@ -35,6 +35,12 @@ type game struct {
 	input     gameclient.DestinationInput
 	flights   map[string]*gameclient.Flight
 	asteroids map[string]asteroidView
+	content   sessionContent
+	credits   uint64
+}
+
+type sessionContent struct {
+	asteroidFamilies map[string]string
 }
 
 type asteroidView struct {
@@ -66,7 +72,18 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 		ebiten.SetWindowPosition(window.X, window.Y)
 	}
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	return ebiten.RunGame(&game{scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: make(map[string]*gameclient.Flight), asteroids: make(map[string]asteroidView)})
+	initialPosition := movement.Point{X: float64(session.Initial.World.X), Y: float64(session.Initial.World.Y)}
+	flights := map[string]*gameclient.Flight{
+		session.Initial.World.PlayerShipID: {State: movement.State{Position: initialPosition, Destination: initialPosition, UpdatedAt: time.Now()}},
+	}
+	families := make(map[string]string, len(session.Initial.Content.AsteroidFamilies))
+	for _, family := range session.Initial.Content.AsteroidFamilies {
+		families[family.ID] = family.Name
+	}
+	return ebiten.RunGame(&game{
+		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
+		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families}, credits: session.Initial.Progression.Credits,
+	})
 }
 
 func (g *game) Update() error {
@@ -89,6 +106,17 @@ func (g *game) Update() error {
 				g.asteroids[event.Asteroid.AsteroidId] = asteroidView{state: event.Asteroid, receivedAt: now}
 				continue
 			}
+			if event.PublicContent != nil {
+				g.content.asteroidFamilies = make(map[string]string, len(event.PublicContent.AsteroidFamilies))
+				for _, family := range event.PublicContent.AsteroidFamilies {
+					g.content.asteroidFamilies[family.ID] = family.Name
+				}
+				continue
+			}
+			if event.Progression != nil {
+				g.credits = event.Progression.Credits
+				continue
+			}
 			update := event.Movement
 			if update == nil {
 				continue
@@ -107,9 +135,19 @@ func (g *game) Update() error {
 	}
 input:
 	x, y := ebiten.CursorPosition()
-	world := movement.Point{X: float64(x), Y: float64(y)}
+	camera := g.camera(now)
+	world := camera.ScreenToWorld(presentation.Point{X: float32(x), Y: float32(y)})
 	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
-	point, send := g.input.Update(pressed, ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft), world, interactiveAt(float32(x), float32(y), g.scene), now)
+	overInteractive := interactiveAt(float32(x), float32(y), g.scene)
+	if pressed && !overInteractive {
+		if asteroidID, hit := asteroidAt(world, g.asteroids, now, 28); hit {
+			if err := g.session.SelectTarget(context.Background(), asteroidID); err != nil {
+				return err
+			}
+			overInteractive = true
+		}
+	}
+	point, send := g.input.Update(pressed, ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft), world, overInteractive, now)
 	if send {
 		flight := g.flights[g.session.Initial.World.PlayerShipID]
 		if flight == nil {
@@ -124,8 +162,28 @@ input:
 	return nil
 }
 
+func (g *game) camera(now time.Time) presentation.Camera {
+	center := movement.Point{}
+	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
+		center = flight.State.At(now).Position
+	}
+	return presentation.NewCamera(center, foundation.ReferenceWidth, foundation.ReferenceHeight)
+}
+
+func asteroidAt(world movement.Point, asteroids map[string]asteroidView, now time.Time, radius float64) (string, bool) {
+	closest, closestDistance := "", radius
+	for id, asteroid := range asteroids {
+		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+		distance := math.Hypot(world.X-position.X, world.Y-position.Y)
+		if distance <= closestDistance {
+			closest, closestDistance = id, distance
+		}
+	}
+	return closest, closest != ""
+}
+
 func interactiveAt(x, y float32, scene presentation.Scene) bool {
-	if identityPanel.contains(x, y) || statusPanel.contains(x, y) {
+	if identityPanel.contains(x, y) {
 		return true
 	}
 	for _, object := range scene.Placeholders {
@@ -170,45 +228,54 @@ func (g *game) Draw(screen *ebiten.Image) {
 		vector.FillCircle(screen, star.X, star.Y, radius, palette.star, true)
 	}
 
-	// The station is a calm landmark, not gameplay geometry.
-	vector.FillCircle(screen, 590, 710, 112, color.RGBA{R: 12, G: 48, B: 66, A: 255}, true)
-	vector.StrokeCircle(screen, 590, 710, 155, 7, palette.cyanSoft, true)
-	vector.StrokeCircle(screen, 590, 710, 205, 3, palette.cyanSoft, true)
-	vector.StrokeLine(screen, 385, 710, 795, 710, 3, palette.cyanSoft, true)
-	vector.StrokeLine(screen, 590, 505, 590, 915, 3, palette.cyanSoft, true)
-	drawText(screen, "STATION / SAFE ZONE", 430, 970, 2.2, palette.cyan)
-
 	for _, object := range g.scene.Placeholders {
 		drawPlaceholder(screen, object, palette.amber, palette.panel, palette.text)
 	}
-	for id, flight := range g.flights {
-		state := flight.State.At(time.Now())
-		clr := palette.cyan
-		if g.session != nil && id != g.session.Initial.World.PlayerShipID {
-			clr = palette.amber
-		}
-		vector.FillCircle(screen, float32(state.Position.X), float32(state.Position.Y), 28, clr, true)
-	}
-	for _, asteroid := range g.asteroids {
-		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, time.Now())
-		vector.FillCircle(screen, float32(position.X), float32(position.Y), 22, palette.amber, true)
+	if g.session == nil {
+		g.drawShowcaseHUD(screen, palette)
+		return
 	}
 
-	// Immediate-mode HUD panels are edge-anchored on the reference canvas.
+	now := time.Now()
+	camera := g.camera(now)
+	for id, flight := range g.flights {
+		state := flight.State.At(now)
+		at := camera.WorldToScreen(state.Position)
+		clr := palette.cyan
+		if id != g.session.Initial.World.PlayerShipID {
+			clr = palette.amber
+		}
+		drawMissingEntity(screen, at, 56, "SHIP", clr, palette.panel, palette.text)
+	}
+	for _, asteroid := range g.asteroids {
+		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+		label := g.content.asteroidFamilies[asteroid.state.FamilyId]
+		if label == "" {
+			label = "ASTEROID"
+		}
+		drawMissingEntity(screen, camera.WorldToScreen(position), 44, label, palette.amber, palette.panel, palette.text)
+	}
+
+	// Authoritative HUD values remain in screen space.
+	fillPanel(screen, identityPanel, palette.panel, palette.cyanSoft)
+	drawText(screen, g.session.Initial.Identity.DisplayName, 110, 98, 3.2, palette.text)
+	drawText(screen, fmt.Sprintf("CREDITS  %d", g.credits), 112, 168, 2.0, palette.cyan)
+}
+
+func (g *game) drawShowcaseHUD(screen *ebiten.Image, palette struct {
+	space, star, cyan, cyanSoft, amber, panel, text, muted color.RGBA
+}) {
 	fillPanel(screen, identityPanel, palette.panel, palette.cyanSoft)
 	drawText(screen, "SPACEMINER", 110, 98, 3.2, palette.text)
 	drawText(screen, g.scene.Mode, 112, 168, 2.0, palette.cyan)
-
-	fillPanel(screen, statusPanel, palette.panel, palette.cyanSoft)
-	drawText(screen, "HULL", 112, 1225, 1.8, palette.muted)
-	drawBar(screen, 250, 1227, 500, 24, 0.82, palette.cyan, palette.cyanSoft)
-	drawText(screen, "ENERGY", 112, 1288, 1.8, palette.muted)
-	drawBar(screen, 250, 1290, 500, 24, 0.64, palette.amber, palette.cyanSoft)
-
 	vector.FillRect(screen, 1885, 64, 603, 142, palette.panel, false)
 	vector.StrokeRect(screen, 1885, 64, 603, 142, 3, palette.cyanSoft, true)
 	drawText(screen, "PLACEHOLDER ASSETS ACTIVE", 1925, 100, 1.8, palette.amber)
 	drawText(screen, "DETERMINISTIC PRESENTATION FIXTURE", 1925, 154, 1.4, palette.muted)
+}
+
+func drawMissingEntity(screen *ebiten.Image, at presentation.Point, size float32, label string, accent, panel, textColor color.RGBA) {
+	drawPlaceholder(screen, presentation.PlaceholderObject{Label: label, At: at, Size: size}, accent, panel, textColor)
 }
 
 func drawPlaceholder(screen *ebiten.Image, object presentation.PlaceholderObject, accent, panel, textColor color.RGBA) {

@@ -20,7 +20,7 @@ func TestPlaceholderSceneIsDeterministic(t *testing.T) {
 
 func TestContentSceneKeepsMissingAuthoredVisualVisibleAsPlaceholder(t *testing.T) {
 	content := session.PublicContent{Ships: []session.ShipDefinition{{Name: "Prospector", Visual: "ships/missing.png"}}, AsteroidFamilies: []session.AsteroidFamilyDefinition{{Name: "Crystal", Visual: "asteroids/missing.png"}}}
-	scene := NewContentScene(ClientMode, content)
+	scene := NewContentScene(ShowcaseMode, content)
 	if len(scene.Placeholders) != 2 || scene.Placeholders[0].Asset != "ships/missing.png" || scene.Placeholders[0].Label != "Prospector" {
 		t.Fatalf("content scene = %+v", scene.Placeholders)
 	}
@@ -31,9 +31,16 @@ func TestContentSceneKeepsMissingAuthoredVisualVisibleAsPlaceholder(t *testing.T
 }
 
 func TestRequiredAssetsAreUniqueAndStable(t *testing.T) {
-	scene := NewPlaceholderScene(ClientMode)
+	scene := NewPlaceholderScene(ShowcaseMode)
 	want := []string{"images/ships/starter.png", "images/asteroids/foundation.png"}
 	if got := scene.RequiredAssets(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("RequiredAssets() = %v, want %v", got, want)
+	}
+}
+
+func TestConnectedSceneContainsNoFixtureObjects(t *testing.T) {
+	scene := NewConnectedScene()
+	if scene.Mode != "" || len(scene.Stars) != 0 || len(scene.Placeholders) != 0 {
+		t.Fatalf("connected scene contains fixture presentation: %+v", scene)
 	}
 }

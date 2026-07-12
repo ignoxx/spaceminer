@@ -4,7 +4,6 @@ package presentation
 import "github.com/ignoxx/spaceminer/internal/session"
 
 const (
-	ClientMode   = "CLIENT PLACEHOLDER"
 	ShowcaseMode = "OFFLINE SHOWCASE"
 )
 
@@ -13,6 +12,10 @@ type Point struct {
 	X float32
 	Y float32
 }
+
+// NewConnectedScene creates an empty presentation background. Connected-mode
+// world objects are built only from authoritative session events.
+func NewConnectedScene() Scene { return Scene{} }
 
 // PlaceholderObject describes a visible fallback for unfinished authored art.
 type PlaceholderObject struct {
