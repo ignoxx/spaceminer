@@ -174,6 +174,26 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue sale result")
 		}
+	case PurchaseResult:
+		payload, err := protocol.MarshalPurchaseResult(message.Accepted, message.Reason, message.OperationID, message.ShipID, message.Cost, message.Credits)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue purchase result")
+		}
+	case ShipSelectionResult:
+		payload, err := protocol.MarshalShipSelectionResult(message.Accepted, message.Reason, message.ShipID)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue ship selection result")
+		}
+	case ProfileResult:
+		payload, err := protocol.MarshalProfile(message.Profile)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue profile")
+		}
+	case LeaderboardResult:
+		payload, err := protocol.MarshalLeaderboard(message.Category, message.Ranks, message.RequesterAccountID)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue leaderboard")
+		}
 	case PersonalMapUpdate:
 		payload, err := protocol.MarshalPersonalMap(message.Map, s.explorationTileSize)
 		if err != nil || !s.enqueueEssential(payload) {
@@ -253,6 +273,14 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 			ctx.Send(s.world, sellCargo{sessionID: s.sessionID, queuedAt: now})
 		case message.SaveCoordinate != nil:
 			ctx.Send(s.world, saveCoordinate{sessionID: s.sessionID, kind: persistence.CoordinateKind(message.SaveCoordinate.Kind), value: message.SaveCoordinate.Value, queuedAt: now})
+		case message.PurchaseShip != nil:
+			ctx.Send(s.world, purchaseShip{sessionID: s.sessionID, shipID: *message.PurchaseShip, queuedAt: now})
+		case message.SelectShip != nil:
+			ctx.Send(s.world, selectHangarShip{sessionID: s.sessionID, shipID: *message.SelectShip})
+		case message.ProfileAccountID != nil:
+			ctx.Send(s.world, socialQuery{sessionID: s.sessionID, profileAccountID: *message.ProfileAccountID})
+		case message.Leaderboard != nil:
+			ctx.Send(s.world, socialQuery{sessionID: s.sessionID, leaderboard: message.Leaderboard})
 		default:
 			s.reject(ctx, "gameplay command required")
 		}

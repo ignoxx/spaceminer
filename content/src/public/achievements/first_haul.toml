@@ -2,3 +2,6 @@ id = "first_haul"
 name = "Development Achievement"
 description = "Technical fixture for validated achievement content."
 icon = "images/achievements/first_haul.png"
+condition = "credits_earned"
+threshold = 1
+title = "Prospector"

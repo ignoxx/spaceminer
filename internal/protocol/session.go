@@ -10,6 +10,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/progression"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 	"google.golang.org/protobuf/proto"
@@ -18,14 +19,20 @@ import (
 const CurrentCompatibilityVersion uint64 = 7
 
 type ClientMessage struct {
-	CompatibilityVersion uint64
-	DevelopmentIdentity  string
-	MoveTo               *movement.Point
-	SelectTarget         *string
-	StartMining          bool
-	StopMining           bool
-	SellCargo            bool
-	SaveCoordinate       *SaveCoordinate
+	CompatibilityVersion                       uint64
+	DevelopmentIdentity                        string
+	MoveTo                                     *movement.Point
+	SelectTarget                               *string
+	StartMining                                bool
+	StopMining                                 bool
+	SellCargo                                  bool
+	SaveCoordinate                             *SaveCoordinate
+	PurchaseShip, SelectShip, ProfileAccountID *string
+	Leaderboard                                *LeaderboardQuery
+}
+type LeaderboardQuery struct {
+	Category, NearbyAccountID string
+	Radius                    uint32
 }
 
 type SaveCoordinate struct {
@@ -52,6 +59,18 @@ func MarshalStopMining() ([]byte, error) {
 
 func MarshalSellCargo() ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SellCargo{SellCargo: &spaceminerpb.SellCargo{}}})
+}
+func MarshalPurchaseShip(id string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_PurchaseShip{PurchaseShip: &spaceminerpb.PurchaseShip{ShipId: id}}})
+}
+func MarshalSelectShip(id string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SelectShip{SelectShip: &spaceminerpb.SelectShip{ShipId: id}}})
+}
+func MarshalGetProfile(id string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_GetProfile{GetProfile: &spaceminerpb.GetProfile{AccountId: id}}})
+}
+func MarshalGetLeaderboard(category, nearby string, radius uint32) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_GetLeaderboard{GetLeaderboard: &spaceminerpb.GetLeaderboard{Category: category, NearbyAccountId: nearby, Radius: radius}}})
 }
 
 func MarshalSaveCoordinate(kind uint8, value exploration.SavedCoordinate) ([]byte, error) {
@@ -102,6 +121,18 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		}
 		v := exploration.SavedCoordinate{ID: payload.SaveCoordinate.Id, Label: payload.SaveCoordinate.Label, Point: movement.Dequantize(payload.SaveCoordinate.Coordinate.X, payload.SaveCoordinate.Coordinate.Y)}
 		return ClientMessage{SaveCoordinate: &SaveCoordinate{Kind: uint8(payload.SaveCoordinate.Kind), Value: v}}, nil
+	case *spaceminerpb.ClientEnvelope_PurchaseShip:
+		v := payload.PurchaseShip.ShipId
+		return ClientMessage{PurchaseShip: &v}, nil
+	case *spaceminerpb.ClientEnvelope_SelectShip:
+		v := payload.SelectShip.ShipId
+		return ClientMessage{SelectShip: &v}, nil
+	case *spaceminerpb.ClientEnvelope_GetProfile:
+		v := payload.GetProfile.AccountId
+		return ClientMessage{ProfileAccountID: &v}, nil
+	case *spaceminerpb.ClientEnvelope_GetLeaderboard:
+		v := payload.GetLeaderboard
+		return ClientMessage{Leaderboard: &LeaderboardQuery{Category: v.Category, NearbyAccountID: v.NearbyAccountId, Radius: v.Radius}}, nil
 	default:
 		return ClientMessage{}, fmt.Errorf("client message has no supported payload")
 	}
@@ -227,6 +258,22 @@ func MarshalProgression(credits, lifetimeScore uint64) ([]byte, error) {
 func MarshalSaleResult(accepted bool, reason, operationID string, earned, credits, lifetimeScore uint64) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_SaleResult{SaleResult: &spaceminerpb.SaleResult{Accepted: accepted, Reason: reason, OperationId: operationID, CreditsEarned: earned, Credits: credits, LifetimeScore: lifetimeScore}}})
 }
+func MarshalPurchaseResult(accepted bool, reason, operationID, shipID string, cost, credits uint64) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PurchaseResult{PurchaseResult: &spaceminerpb.PurchaseResult{Accepted: accepted, Reason: reason, OperationId: operationID, ShipId: shipID, Cost: cost, Credits: credits}}})
+}
+func MarshalShipSelectionResult(accepted bool, reason, shipID string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ShipSelectionResult{ShipSelectionResult: &spaceminerpb.ShipSelectionResult{Accepted: accepted, Reason: reason, ShipId: shipID}}})
+}
+func MarshalProfile(p progression.Profile) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Profile{Profile: &spaceminerpb.PublicProfile{DisplayName: p.DisplayName, CurrentShipId: p.CurrentShipID, Title: p.Title, LatestAchievementId: p.LatestAchievementID, LifetimeScore: p.LifetimeScore, ShipsCollected: p.ShipsCollected, DiscoveriesCollected: p.DiscoveriesCollected, FurthestExpedition: p.FurthestExpedition}}})
+}
+func MarshalLeaderboard(category string, ranks []progression.Rank, requester string) ([]byte, error) {
+	values := make([]*spaceminerpb.LeaderboardRank, len(ranks))
+	for i, r := range ranks {
+		values[i] = &spaceminerpb.LeaderboardRank{Rank: r.Rank, DisplayName: r.DisplayName, Value: r.Value, IsRequester: r.AccountID == requester}
+	}
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Leaderboard{Leaderboard: &spaceminerpb.Leaderboard{Category: category, Ranks: values}}})
+}
 
 func cargoItems(values map[string]uint32) []*spaceminerpb.CargoItem {
 	ids := make([]string, 0, len(values))
@@ -292,7 +339,7 @@ func MarshalPublicContent(value session.PublicContent) ([]byte, error) {
 func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnvelope, error) {
 	ships := make([]*spaceminerpb.ShipDefinition, len(value.Ships))
 	for i, ship := range value.Ships {
-		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, MaxHull: ship.MaxHull, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance, MiningEnergyPerSecond: ship.MiningEnergyPerSecond}
+		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, MaxHull: ship.MaxHull, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance, MiningEnergyPerSecond: ship.MiningEnergyPerSecond, CreditCost: ship.CreditCost, RequiredAchievementId: ship.RequiredAchievementID}
 	}
 	biomes := make([]*spaceminerpb.BiomeDefinition, len(value.Biomes))
 	for i, v := range value.Biomes {
@@ -312,7 +359,7 @@ func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnve
 	}
 	achievements := make([]*spaceminerpb.AchievementDefinition, len(value.Achievements))
 	for i, v := range value.Achievements {
-		achievements[i] = &spaceminerpb.AchievementDefinition{Id: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon}
+		achievements[i] = &spaceminerpb.AchievementDefinition{Id: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon, Condition: v.Condition, Threshold: v.Threshold, Title: v.Title}
 	}
 	asteroids := make([]*spaceminerpb.AsteroidDefinition, len(value.Asteroids))
 	for i, v := range value.Asteroids {

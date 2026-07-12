@@ -14,6 +14,10 @@ message ClientEnvelope {
     StopMining stop_mining = 6;
     SellCargo sell_cargo = 7;
     SaveCoordinate save_coordinate = 8;
+    PurchaseShip purchase_ship = 9;
+    SelectShip select_ship = 10;
+    GetProfile get_profile = 11;
+    GetLeaderboard get_leaderboard = 12;
   }
 }
 
@@ -34,6 +38,10 @@ enum CoordinateKind { COORDINATE_KIND_UNSPECIFIED = 0; DESTINATION = 1; MARKER =
 message SelectTarget { string asteroid_id = 1; }
 message StartMining {}
 message StopMining {}
+message PurchaseShip { string ship_id = 1; }
+message SelectShip { string ship_id = 1; }
+message GetProfile { string account_id = 1; }
+message GetLeaderboard { string category = 1; string nearby_account_id = 2; uint32 radius = 3; }
 
 message ServerEnvelope {
   oneof payload {
@@ -53,6 +61,10 @@ message ServerEnvelope {
     AccountProgression progression = 14;
     SaleResult sale_result = 15;
     PersonalMap personal_map = 16;
+    PurchaseResult purchase_result = 17;
+    ShipSelectionResult ship_selection_result = 18;
+    PublicProfile profile = 19;
+    Leaderboard leaderboard = 20;
   }
 }
 
@@ -94,6 +106,8 @@ message ShipDefinition {
   double radiation_resistance = 13;
   double mining_energy_per_second = 14;
   double max_hull = 15;
+  uint64 credit_cost = 16;
+  string required_achievement_id = 17;
 }
 
 message BiomeDefinition {
@@ -153,6 +167,9 @@ message AchievementDefinition {
   string name = 2;
   string description = 3;
   string icon = 4;
+  string condition = 5;
+  uint64 threshold = 6;
+  string title = 7;
 }
 
 message WorldSnapshot {
@@ -239,6 +256,11 @@ message SaleResult {
   uint64 credits = 5;
   uint64 lifetime_score = 6;
 }
+message PurchaseResult { bool accepted = 1; string reason = 2; string operation_id = 3; string ship_id = 4; uint64 cost = 5; uint64 credits = 6; }
+message ShipSelectionResult { bool accepted = 1; string reason = 2; string ship_id = 3; }
+message PublicProfile { string display_name = 1; string current_ship_id = 2; string title = 3; string latest_achievement_id = 4; uint64 lifetime_score = 5; uint64 ships_collected = 6; uint64 discoveries_collected = 7; double furthest_expedition = 8; }
+message LeaderboardRank { uint64 rank = 1; string display_name = 2; double value = 3; bool is_requester = 4; }
+message Leaderboard { string category = 1; repeated LeaderboardRank ranks = 2; }
 message ExplorationTile { sint64 x = 1; sint64 y = 2; }
 message SavedCoordinate {
   string id = 1;

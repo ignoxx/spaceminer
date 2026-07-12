@@ -43,6 +43,37 @@ func TestPersistencePendingQueueIsBounded(t *testing.T) {
 	}
 }
 
+func TestPurchasePersistenceAdmissionNeverShedsAcceptedOperation(t *testing.T) {
+	repo := &selectiveFailureRepository{attempts: map[string]int{}, failPurchases: true}
+	a := persistenceActor{repository: repo, pendingPurchases: map[string]persistence.Purchase{}, pendingMaps: map[string]*pendingMapPersistence{}, pendingFacts: map[string]persistence.Account{}}
+	for i := 0; i < persistencePendingLimit; i++ {
+		id := fmt.Sprintf("buy-%d", i)
+		a.pendingPurchases[id] = persistence.Purchase{OperationID: id}
+	}
+	a.retryPending()
+	if len(a.pendingPurchases) != persistencePendingLimit {
+		t.Fatal("outage lost accepted purchase")
+	}
+	if a.reservePurchaseSlot() {
+		t.Fatal("saturated persistence admitted another purchase")
+	}
+	if len(a.pendingPurchases) != persistencePendingLimit {
+		t.Fatalf("accepted purchases were shed: %d", len(a.pendingPurchases))
+	}
+	delete(a.pendingPurchases, "buy-0")
+	if !a.reservePurchaseSlot() {
+		t.Fatal("released capacity did not admit retry")
+	}
+	a.reservedPurchases = 0
+	repo.failPurchases = false
+	for len(a.pendingPurchases) > 0 {
+		a.retryPending()
+	}
+	if len(a.pendingPurchases) != 0 {
+		t.Fatal("recovery did not persist every accepted purchase")
+	}
+}
+
 func TestMapPersistenceOutageSaturationRecoversEveryAcceptedFact(t *testing.T) {
 	repository := &recoveringMapRepository{MemoryRepository: persistence.NewMemoryRepository(), failing: true}
 	actor := persistenceActor{repository: repository, logger: slog.New(slog.NewTextHandler(io.Discard, nil)), pendingMaps: make(map[string]*pendingMapPersistence)}
@@ -176,10 +207,16 @@ func (r *recoveringMapRepository) SaveCoordinate(ctx context.Context, accountID 
 	return r.MemoryRepository.SaveCoordinate(ctx, accountID, kind, value)
 }
 
-type selectiveFailureRepository struct{ attempts map[string]int }
+type selectiveFailureRepository struct {
+	attempts      map[string]int
+	failPurchases bool
+}
 
 func (r *selectiveFailureRepository) LoadAccount(_ context.Context, accountID string) (persistence.Account, error) {
 	return persistence.Account{AccountID: accountID}, nil
+}
+func (r *selectiveFailureRepository) ListAccounts(context.Context) ([]persistence.Account, error) {
+	return nil, nil
 }
 
 func (r *selectiveFailureRepository) ApplySale(_ context.Context, sale persistence.Sale) (persistence.SaleResult, error) {
@@ -188,6 +225,12 @@ func (r *selectiveFailureRepository) ApplySale(_ context.Context, sale persisten
 		return persistence.SaleResult{}, fmt.Errorf("persistent failure")
 	}
 	return persistence.SaleResult{OperationID: sale.OperationID}, nil
+}
+func (r *selectiveFailureRepository) ApplyPurchase(context.Context, persistence.Purchase) (persistence.PurchaseResult, error) {
+	if r.failPurchases {
+		return persistence.PurchaseResult{}, fmt.Errorf("purchase outage")
+	}
+	return persistence.PurchaseResult{}, nil
 }
 
 func (r *selectiveFailureRepository) SaveExploration(context.Context, persistence.ExplorationUpdate) error {

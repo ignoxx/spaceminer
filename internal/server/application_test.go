@@ -18,6 +18,8 @@ import (
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/persistence"
+	"github.com/ignoxx/spaceminer/internal/progression"
+	"github.com/ignoxx/spaceminer/internal/protocol"
 
 	"github.com/anthdm/hollywood/actor"
 )
@@ -238,6 +240,98 @@ func TestReturnWithoutActiveExpeditionAndRepeatedDockingDoNotCreateFacts(t *test
 	state := inspectExpeditionState(t, app, accountID, true)
 	if state.Account.Statistics.Expeditions != 0 {
 		t.Fatalf("invalid/repeated return recorded %+v", state.Account.Statistics)
+	}
+}
+
+func TestShipPurchaseSelectionAndSocialQueriesUseAuthoritativeWorldState(t *testing.T) {
+	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
+	starter, err := os.ReadFile(filepath.Join(source, "public/ships/starter.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scout := strings.ReplaceAll(string(starter), `id = "starter"`, `id = "scout"`)
+	scout = strings.Replace(scout, `name = "Starter Ship"`, `name = "Scout"`, 1)
+	scout = strings.Replace(scout, `credit_cost = 0`, `credit_cost = 50`, 1)
+	if err = os.WriteFile(filepath.Join(source, "public/ships/scout.toml"), []byte(scout), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	locked := strings.ReplaceAll(scout, `id = "scout"`, `id = "locked"`) + "required_achievement_id = \"first_haul\"\n"
+	if err = os.WriteFile(filepath.Join(source, "public/ships/locked.toml"), []byte(locked), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := DefaultConfig()
+	config.ContentDirectory = source
+	config.ContentAssetDirectory = t.TempDir()
+	config.ContentReload = false
+	repo := persistence.NewMemoryRepository()
+	funded := persistence.Account{AccountID: "dev:funded", DisplayName: "funded", Credits: 75, LifetimeScore: 75, PersonalMap: exploration.NewMap(), SelectedShipID: "starter", Ships: map[string]persistence.Ship{"starter": {Usable: true, Discoveries: map[string]struct{}{}}}, Discoveries: map[string]struct{}{}, Achievements: map[string]struct{}{}, Titles: map[string]struct{}{}}
+	if err = repo.SaveAccountFacts(context.Background(), funded); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := gamecontent.Load(source, config.ContentAssetDirectory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := NewWithRepository(config, snapshot, repo, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	poor := connectWorldProbe(t, app, "poor", "poor")
+	app.engine.Send(app.world, purchaseShip{sessionID: poor.entered.state.Identity.SessionID, shipID: "locked"})
+	select {
+	case got := <-poor.purchases:
+		if got.Accepted || got.Reason != "ship is locked" {
+			t.Fatalf("locked purchase=%+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("locked purchase timeout")
+	}
+	app.engine.Send(app.world, purchaseShip{sessionID: poor.entered.state.Identity.SessionID, shipID: "scout"})
+	select {
+	case got := <-poor.purchases:
+		if got.Accepted || got.Reason != "insufficient credits" {
+			t.Fatalf("poor purchase=%+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("poor purchase timeout")
+	}
+	buyer := connectWorldProbe(t, app, "funded", "funded")
+	app.engine.Send(app.world, purchaseShip{sessionID: buyer.entered.state.Identity.SessionID, shipID: "scout"})
+	select {
+	case got := <-buyer.purchases:
+		if !got.Accepted || got.Credits != 25 || got.OperationID == "" {
+			t.Fatalf("purchase=%+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("purchase timeout")
+	}
+	app.engine.Send(app.world, selectHangarShip{sessionID: buyer.entered.state.Identity.SessionID, shipID: "scout"})
+	select {
+	case got := <-buyer.selections:
+		if !got.Accepted {
+			t.Fatalf("selection=%+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("selection timeout")
+	}
+	app.engine.Send(app.world, socialQuery{sessionID: poor.entered.state.Identity.SessionID, profileAccountID: buyer.entered.state.Identity.AccountID})
+	select {
+	case got := <-poor.profiles:
+		if got.Profile.DisplayName != "funded" || got.Profile.CurrentShipID != "scout" || got.Profile.LifetimeScore != 75 {
+			t.Fatalf("profile=%+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("profile timeout")
+	}
+	app.engine.Send(app.world, socialQuery{sessionID: poor.entered.state.Identity.SessionID, leaderboard: &protocol.LeaderboardQuery{Category: string(progression.LifetimeScore), Radius: 2}})
+	select {
+	case got := <-poor.leaderboards:
+		if len(got.Ranks) != 2 || got.Ranks[0].DisplayName != "funded" {
+			t.Fatalf("leaderboard=%+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("leaderboard timeout")
 	}
 }
 
@@ -964,6 +1058,10 @@ type probeConnection struct {
 	asteroidUpdates <-chan AsteroidUpdate
 	progression     <-chan ProgressionUpdate
 	sales           <-chan SaleResult
+	purchases       <-chan PurchaseResult
+	selections      <-chan ShipSelectionResult
+	profiles        <-chan ProfileResult
+	leaderboards    <-chan LeaderboardResult
 }
 
 type worldProbe struct {
@@ -979,6 +1077,10 @@ type worldProbe struct {
 	asteroidUpdates chan<- AsteroidUpdate
 	progression     chan<- ProgressionUpdate
 	sales           chan<- SaleResult
+	purchases       chan<- PurchaseResult
+	selections      chan<- ShipSelectionResult
+	profiles        chan<- ProfileResult
+	leaderboards    chan<- LeaderboardResult
 }
 
 func (p *worldProbe) Receive(ctx *actor.Context) {
@@ -1007,6 +1109,14 @@ func (p *worldProbe) Receive(ctx *actor.Context) {
 		p.progression <- message
 	case SaleResult:
 		p.sales <- message
+	case PurchaseResult:
+		p.purchases <- message
+	case ShipSelectionResult:
+		p.selections <- message
+	case ProfileResult:
+		p.profiles <- message
+	case LeaderboardResult:
+		p.leaderboards <- message
 	}
 }
 
@@ -1024,15 +1134,19 @@ func connectWorldProbe(t *testing.T, app *Application, id, identity string) prob
 	asteroidUpdates := make(chan AsteroidUpdate, 32)
 	progression := make(chan ProgressionUpdate, 8)
 	sales := make(chan SaleResult, 8)
+	purchases := make(chan PurchaseResult, 8)
+	selections := make(chan ShipSelectionResult, 8)
+	profiles := make(chan ProfileResult, 8)
+	leaderboards := make(chan LeaderboardResult, 8)
 	pid := app.engine.Spawn(func() actor.Receiver {
-		return &worldProbe{entered: entered, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales}
+		return &worldProbe{entered: entered, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards}
 	}, "probe", actor.WithID(id))
 	engine := app.engine
 	t.Cleanup(func() { engine.Stop(pid) })
 	app.engine.Send(app.world, enterUniverse{localIdentity: identity, session: pid})
 	select {
 	case state := <-entered:
-		return probeConnection{entered: state, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales}
+		return probeConnection{entered: state, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards}
 	case <-time.After(time.Second):
 		t.Fatal("probe did not enter universe")
 		return probeConnection{}

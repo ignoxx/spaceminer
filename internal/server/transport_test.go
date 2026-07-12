@@ -38,6 +38,51 @@ func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
 	}
 }
 
+func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
+	app := startedTestApplication(t)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	connected, err := gameclient.Connect(ctx, websocketURL(server.URL), "social-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connected.Close()
+	if err = connected.SelectShip(ctx, "starter"); err != nil {
+		t.Fatal(err)
+	}
+	if err = connected.PurchaseShip(ctx, "starter"); err != nil {
+		t.Fatal(err)
+	}
+	if err = connected.GetProfile(ctx, connected.Initial.Identity.AccountID); err != nil {
+		t.Fatal(err)
+	}
+	if err = connected.GetLeaderboard(ctx, "lifetime_score", "", 2); err != nil {
+		t.Fatal(err)
+	}
+	var selected, purchased, profile, leaderboard bool
+	for !(selected && purchased && profile && leaderboard) {
+		select {
+		case e := <-connected.Events:
+			if e.ShipSelectionResult != nil {
+				selected = e.ShipSelectionResult.Accepted
+			}
+			if e.PurchaseResult != nil {
+				purchased = !e.PurchaseResult.Accepted && strings.Contains(e.PurchaseResult.Reason, "already owned")
+			}
+			if e.Profile != nil {
+				profile = e.Profile.DisplayName == "social-client" && e.Profile.CurrentShipId == "starter"
+			}
+			if e.Leaderboard != nil {
+				leaderboard = len(e.Leaderboard.Ranks) == 1 && e.Leaderboard.Ranks[0].IsRequester
+			}
+		case <-ctx.Done():
+			t.Fatalf("results selected=%v purchased=%v profile=%v leaderboard=%v", selected, purchased, profile, leaderboard)
+		}
+	}
+}
+
 func TestClientReceivesImmediateAuthoritativeSaleResult(t *testing.T) {
 	app := startedTestApplication(t)
 	server := httptest.NewServer(testSessionHandler(app))
