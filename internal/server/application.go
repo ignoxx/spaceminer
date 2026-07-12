@@ -564,7 +564,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				}
 			}
 			w.applyActiveShipBalance(now)
-			w.applyMiningBalance(now)
+			w.applyMiningBalance(ctx, now)
 			for _, connected := range w.sessions {
 				ctx.Send(connected.actor, playerMiningUpdate(w.miners[connected.shipID]))
 				ctx.Send(connected.actor, cargoUpdate(w.miners[connected.shipID]))

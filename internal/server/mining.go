@@ -55,7 +55,7 @@ func (w *worldActor) ensureMiner(shipID string) {
 	player.Energy = player.BatteryCapacity
 }
 
-func (w *worldActor) applyMiningBalance(now time.Time) {
+func (w *worldActor) applyMiningBalance(ctx *actor.Context, now time.Time) {
 	for shipID, player := range w.miners {
 		w.applyMinerBalance(shipID, player)
 	}
@@ -70,7 +70,9 @@ func (w *worldActor) applyMiningBalance(now time.Time) {
 		w.world.RemoveEntity(entity)
 	}
 	w.asteroidEntities = make(map[string]ecs.Entity)
-	for _, asteroid := range w.cells.RematerializeActive(now) {
+	change := w.cells.RematerializeActive(now)
+	w.removeDeletedAsteroids(ctx, change.Unloaded)
+	for _, asteroid := range change.Loaded {
 		w.asteroidEntities[asteroid.ID] = w.asteroidMap.NewEntity(&asteroidComponent{Asteroid: asteroid})
 	}
 	for _, asteroid := range w.asteroids {
@@ -90,6 +92,34 @@ func (w *worldActor) applyMiningBalance(now time.Time) {
 		}
 		asteroid.Resistance = definition.Resistance
 		asteroid.RespawnDelay = time.Duration(definition.RespawnSeconds * float64(time.Second))
+	}
+}
+
+func (w *worldActor) removeDeletedAsteroids(ctx *actor.Context, asteroids []*mining.Asteroid) {
+	for _, asteroid := range asteroids {
+		for shipID, player := range w.miners {
+			if player.TargetID != asteroid.ID {
+				continue
+			}
+			wasActive := player.MiningActive
+			player.SelectTarget("")
+			for _, connected := range w.sessions {
+				if connected.shipID == shipID {
+					ctx.Send(connected.actor, playerMiningUpdate(player))
+					break
+				}
+			}
+			if wasActive {
+				w.publishMining(ctx, MiningStateUpdate{ShipID: shipID, AsteroidID: asteroid.ID})
+			}
+		}
+		for sessionID, connected := range w.sessions {
+			if connected.asteroids[asteroid.ID] {
+				delete(connected.asteroids, asteroid.ID)
+				ctx.Send(connected.actor, EntityLeft{EntityID: asteroid.ID})
+				w.sessions[sessionID] = connected
+			}
+		}
 	}
 }
 

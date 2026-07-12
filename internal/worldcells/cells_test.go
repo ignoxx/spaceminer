@@ -169,14 +169,27 @@ func TestRematerializeActiveAppliesNewBiomeFactsAndPreservesDepletion(t *testing
 	oldID, oldField := loaded.Loaded[0].ID, loaded.Loaded[0].FieldID
 	manager.SetWorldRules(World{}, []Biome{{ID: "new-biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "new", Weight: 1}}}})
 	refreshed := manager.RematerializeActive(now.Add(time.Second))
-	if len(refreshed) != 1 {
-		t.Fatalf("rematerialized = %d, want 1", len(refreshed))
+	if len(refreshed.Loaded) != 1 {
+		t.Fatalf("rematerialized = %d, want 1", len(refreshed.Loaded))
 	}
-	got := refreshed[0]
+	got := refreshed.Loaded[0]
 	if got.ID != oldID || got.HP != 3 {
 		t.Fatalf("identity/depletion = %q/%d, want %q/3", got.ID, got.HP, oldID)
 	}
 	if got.BiomeID != "new-biome" || got.FamilyID != "new" || got.FieldID == oldField {
 		t.Fatalf("refreshed facts = %+v, old field %q", got, oldField)
+	}
+}
+
+func TestRematerializeActiveReportsRemovedTemplates(t *testing.T) {
+	manager := New(Config{Seed: 2, CellSize: 100, InterestRadius: 1}, []Template{{ID: "keep", MaxHP: 1}, {ID: "remove", MaxHP: 1}})
+	manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, time.Unix(1, 0))
+	manager.SetTemplates([]Template{{ID: "keep", MaxHP: 1}})
+	change := manager.RematerializeActive(time.Unix(2, 0))
+	if len(change.Loaded) != 1 || len(change.Unloaded) != 1 || change.Unloaded[0].TemplateID != "remove" {
+		t.Fatalf("rematerialization change = %+v", change)
+	}
+	if _, exists := manager.Asteroids()[change.Unloaded[0].ID]; exists {
+		t.Fatal("removed template remained authoritative")
 	}
 }

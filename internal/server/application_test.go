@@ -249,6 +249,45 @@ func TestAuthoredNonOriginStationOwnsSpawnAndDocking(t *testing.T) {
 	}
 }
 
+func TestLiveContentTemplateRemovalEvictsVisibleAsteroidAndMiningState(t *testing.T) {
+	app := startedTestApplication(t)
+	probe := connectWorldProbe(t, app, "template-removal", "template-removal")
+	asteroidID := asteroidIDForTemplate(t, probe.entered.asteroids, "foundation-static")
+	sessionID := probe.entered.state.Identity.SessionID
+	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
+	app.engine.Send(app.world, startMining{sessionID: sessionID})
+	wantPlayerMining(t, probe.mining, func(update PlayerMiningUpdate) bool {
+		return update.TargetID == asteroidID && update.MiningActive
+	}, "active before template removal")
+
+	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
+	if err := os.Remove(filepath.Join(source, "public/asteroids/foundation-static.toml")); err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := gamecontent.Load(source, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.ProposeContent(candidate); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.After(2 * time.Second)
+	left, cleared, stopped := false, false, false
+	for !left || !cleared || !stopped {
+		select {
+		case update := <-probe.leaves:
+			left = left || update.EntityID == asteroidID
+		case update := <-probe.mining:
+			cleared = cleared || (update.TargetID == "" && !update.MiningIntent && !update.MiningActive)
+		case update := <-probe.sharedMining:
+			stopped = stopped || (update.AsteroidID == asteroidID && !update.Active)
+		case <-deadline:
+			t.Fatalf("removal state: left=%v cleared=%v stopped=%v", left, cleared, stopped)
+		}
+	}
+}
+
 func TestPersistenceActorRetriesTransientSaleFailure(t *testing.T) {
 	repository := &transientSaleRepository{MemoryRepository: persistence.NewMemoryRepository(), durable: make(chan struct{})}
 	config := DefaultConfig()
