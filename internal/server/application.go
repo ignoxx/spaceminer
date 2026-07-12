@@ -564,7 +564,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				}
 			}
 			w.applyActiveShipBalance(now)
-			w.applyMiningBalance()
+			w.applyMiningBalance(now)
 			for _, connected := range w.sessions {
 				ctx.Send(connected.actor, playerMiningUpdate(w.miners[connected.shipID]))
 				ctx.Send(connected.actor, cargoUpdate(w.miners[connected.shipID]))
@@ -608,7 +608,7 @@ func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniv
 	shipID := "ship:" + identity.AccountID
 	now := time.Now()
 	if _, exists := w.ships[shipID]; !exists {
-		w.ships[shipID] = movement.State{UpdatedAt: now}
+		w.ships[shipID] = movement.State{Position: w.cells.World().Station, Destination: w.cells.World().Station, UpdatedAt: now}
 		w.shipDefinitions[shipID] = "starter"
 		w.versions[shipID] = 1
 	}
@@ -651,7 +651,7 @@ func (w *worldActor) sellCargo(ctx *actor.Context, sessionID string, now time.Ti
 	reject := func(reason string) { ctx.Send(connected.actor, SaleResult{Reason: reason}) }
 	state := w.ships[connected.shipID].At(now)
 	player := w.miners[connected.shipID]
-	if state.Speed != 0 || state.Position != (movement.Point{}) || player.MiningActive {
+	if state.Speed != 0 || state.Position != w.cells.World().Station || player.MiningActive {
 		reject("ship is not docked at the station")
 		return
 	}

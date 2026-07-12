@@ -145,6 +145,33 @@ func (m *Manager) SetWorldRules(world World, biomes []Biome) {
 	m.biomes = append([]Biome(nil), biomes...)
 }
 
+// RematerializeActive reapplies the current templates and world rules to every
+// loaded cell while preserving mutable depletion state by stable entity ID.
+// The owning world actor calls this only at a content activation boundary.
+func (m *Manager) RematerializeActive(now time.Time) []*mining.Asteroid {
+	result := make([]*mining.Asteroid, 0, len(m.asteroids))
+	for coordinate, previous := range m.active {
+		next := m.materialize(coordinate, now)
+		next.unneededAt = previous.unneededAt
+		for id, asteroid := range next.asteroids {
+			if old := previous.asteroids[id]; old != nil {
+				asteroid.HP = min(old.HP, asteroid.MaxHP)
+				asteroid.RespawnAt = old.RespawnAt
+				asteroid.Respawn(now)
+			}
+			m.asteroids[id] = asteroid
+			result = append(result, asteroid)
+		}
+		for id := range previous.asteroids {
+			if next.asteroids[id] == nil {
+				delete(m.asteroids, id)
+			}
+		}
+		m.active[coordinate] = next
+	}
+	return result
+}
+
 func (m *Manager) World() World { return m.world }
 
 func (m *Manager) BiomeAt(position movement.Point) (Biome, bool) {

@@ -10,6 +10,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/worldcells"
+	"github.com/mlange-42/ark/ecs"
 )
 
 func worldTemplates(public gamecontent.Public) []worldcells.Template {
@@ -54,7 +55,7 @@ func (w *worldActor) ensureMiner(shipID string) {
 	player.Energy = player.BatteryCapacity
 }
 
-func (w *worldActor) applyMiningBalance() {
+func (w *worldActor) applyMiningBalance(now time.Time) {
 	for shipID, player := range w.miners {
 		w.applyMinerBalance(shipID, player)
 	}
@@ -65,6 +66,13 @@ func (w *worldActor) applyMiningBalance() {
 	w.cells.SetTemplates(worldTemplates(w.content.Active().Public()))
 	world, biomes := worldRules(w.content.Active().Public())
 	w.cells.SetWorldRules(world, biomes)
+	for _, entity := range w.asteroidEntities {
+		w.world.RemoveEntity(entity)
+	}
+	w.asteroidEntities = make(map[string]ecs.Entity)
+	for _, asteroid := range w.cells.RematerializeActive(now) {
+		w.asteroidEntities[asteroid.ID] = w.asteroidMap.NewEntity(&asteroidComponent{Asteroid: asteroid})
+	}
 	for _, asteroid := range w.asteroids {
 		definition, exists := definitions[asteroid.TemplateID]
 		if !exists {

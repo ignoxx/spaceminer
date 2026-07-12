@@ -159,3 +159,24 @@ func TestBiomeWeightedFamilySelectionAndFieldIdentityAreDeterministic(t *testing
 		t.Fatalf("field identities = %v, want one per cell", fields)
 	}
 }
+
+func TestRematerializeActiveAppliesNewBiomeFactsAndPreservesDepletion(t *testing.T) {
+	manager := New(Config{Seed: 9, CellSize: 100, InterestRadius: 1}, []Template{{ID: "slot", FamilyID: "old", MaxHP: 10}})
+	manager.SetWorldRules(World{}, []Biome{{ID: "old-biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "old", Weight: 1}}}})
+	now := time.Unix(10, 0)
+	loaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now)
+	loaded.Loaded[0].HP = 3
+	oldID, oldField := loaded.Loaded[0].ID, loaded.Loaded[0].FieldID
+	manager.SetWorldRules(World{}, []Biome{{ID: "new-biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "new", Weight: 1}}}})
+	refreshed := manager.RematerializeActive(now.Add(time.Second))
+	if len(refreshed) != 1 {
+		t.Fatalf("rematerialized = %d, want 1", len(refreshed))
+	}
+	got := refreshed[0]
+	if got.ID != oldID || got.HP != 3 {
+		t.Fatalf("identity/depletion = %q/%d, want %q/3", got.ID, got.HP, oldID)
+	}
+	if got.BiomeID != "new-biome" || got.FamilyID != "new" || got.FieldID == oldField {
+		t.Fatalf("refreshed facts = %+v, old field %q", got, oldField)
+	}
+}
