@@ -214,6 +214,13 @@ input:
 			return nil
 		}
 	}
+	if pressed && x < 520 && y >= 430 && y < 540 {
+		index := (y - 448) / 18
+		if index >= 0 && index < len(g.activeMutes) {
+			g.selectedChatAccount = g.activeMutes[index].AccountId
+			return nil
+		}
+	}
 	overInteractive := interactiveAt(float32(x), float32(y), g.scene)
 	if pressed && !overInteractive {
 		if savedID, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
@@ -381,6 +388,16 @@ func (g *game) Draw(screen *ebiten.Image) {
 		drawMissingEntity(screen, camera.WorldToScreen(position), 44, label, palette.amber, palette.panel, palette.text)
 	}
 	vector.FillRect(screen, 12, 552, 520, 156, palette.panel, false)
+	if len(g.activeMutes) > 0 {
+		vector.FillRect(screen, 12, 420, 520, 124, palette.panel, false)
+		drawText(screen, "ACTIVE MUTES (click, then U)", 20, 438, 1, palette.cyan)
+		for i, m := range g.activeMutes {
+			if i == 5 {
+				break
+			}
+			drawText(screen, m.DisplayName+"  "+time.UnixMilli(m.ExpiresAtMillis).Format("15:04"), 20, float64(456+i*18), 1, palette.text)
+		}
+	}
 	start := max(0, len(g.chat)-7)
 	for i, m := range g.chat[start:] {
 		prefix := ""
