@@ -53,6 +53,7 @@ func (w *worldActor) ensureMiner(shipID string) {
 	w.miners[shipID] = player
 	w.applyMinerBalance(shipID, player)
 	player.Energy = player.BatteryCapacity
+	player.Hull = player.MaxHull
 }
 
 func (w *worldActor) applyMiningBalance(ctx *actor.Context, now time.Time) {
@@ -172,6 +173,7 @@ func (w *worldActor) applyMinerBalance(shipID string, player *mining.Player) {
 	}
 	player.CargoCapacity = definition.CargoCapacity
 	player.BatteryCapacity = definition.BatteryCapacity
+	player.MaxHull = definition.MaxHull
 	player.EnergyRegeneration = definition.EnergyRegeneration
 	player.MiningSpeed = definition.MiningSpeed
 	player.MiningEnergyPerSecond = definition.MiningEnergyPerSecond
@@ -179,6 +181,9 @@ func (w *worldActor) applyMinerBalance(shipID string, player *mining.Player) {
 	player.DrillStrength = definition.DrillStrength
 	if player.Energy > player.BatteryCapacity {
 		player.Energy = player.BatteryCapacity
+	}
+	if player.Hull > player.MaxHull {
+		player.Hull = player.MaxHull
 	}
 }
 
@@ -253,6 +258,23 @@ func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
 			ctx.Send(connected.actor, playerMiningUpdate(player))
 		}
 		if len(result.Extracted) > 0 {
+			definitionID := w.shipDefinitions[connected.shipID]
+			byShip := w.cargoOrigins[connected.shipID]
+			if byShip == nil {
+				byShip = make(map[string]map[string]uint32)
+				w.cargoOrigins[connected.shipID] = byShip
+			}
+			resources := byShip[definitionID]
+			if resources == nil {
+				resources = make(map[string]uint32)
+				byShip[definitionID] = resources
+			}
+			for resourceID, quantity := range result.Extracted {
+				resources[resourceID] += quantity
+				if journey := w.expeditions[connected.shipID]; journey != nil {
+					journey.Extracted[resourceID] += quantity
+				}
+			}
 			ctx.Send(connected.actor, cargoUpdate(player))
 			ctx.Send(connected.actor, LootUpdate{Extracted: maps.Clone(result.Extracted)})
 		}

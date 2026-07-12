@@ -123,15 +123,68 @@ func planMigrations(entries []fs.DirEntry) ([]plannedMigration, error) {
 }
 
 func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (Account, error) {
-	account := Account{AccountID: accountID, PersonalMap: exploration.NewMap()}
-	err := r.db.QueryRowContext(ctx, "SELECT credits, lifetime_score FROM accounts WHERE account_id = ?", accountID).Scan(&account.Credits, &account.LifetimeScore)
+	account := newAccount(accountID)
+	err := r.db.QueryRowContext(ctx, "SELECT credits, lifetime_score, selected_ship_id, expeditions, expedition_duration_ms, expedition_distance, furthest_point, cargo_units, expedition_credits FROM accounts WHERE account_id = ?", accountID).Scan(&account.Credits, &account.LifetimeScore, &account.SelectedShipID, &account.Statistics.Expeditions, &account.Statistics.DurationMillis, &account.Statistics.Distance, &account.Statistics.FurthestPoint, &account.Statistics.CargoUnits, &account.Statistics.CreditsEarned)
 	if err == sql.ErrNoRows {
 		return account, nil
 	}
 	if err != nil {
 		return Account{}, fmt.Errorf("load account %q: %w", accountID, err)
 	}
-	rows, err := r.db.QueryContext(ctx, "SELECT tile_x, tile_y FROM exploration_tiles WHERE account_id = ?", accountID)
+	rows, err := r.db.QueryContext(ctx, "SELECT ship_id, usable, distance, duration_ms, expeditions, cargo_units, credits_earned FROM account_ships WHERE account_id = ?", accountID)
+	if err != nil {
+		return Account{}, err
+	}
+	account.Ships = make(map[string]Ship)
+	for rows.Next() {
+		var id string
+		var ship Ship
+		ship.Discoveries = make(map[string]struct{})
+		if err := rows.Scan(&id, &ship.Usable, &ship.Distance, &ship.DurationMillis, &ship.Expeditions, &ship.CargoUnits, &ship.CreditsEarned); err != nil {
+			rows.Close()
+			return Account{}, err
+		}
+		account.Ships[id] = ship
+	}
+	if err := rows.Close(); err != nil {
+		return Account{}, err
+	}
+	rows, err = r.db.QueryContext(ctx, "SELECT ship_id, resource_id FROM account_ship_discoveries WHERE account_id = ?", accountID)
+	if err != nil {
+		return Account{}, err
+	}
+	for rows.Next() {
+		var shipID, resourceID string
+		if err := rows.Scan(&shipID, &resourceID); err != nil {
+			rows.Close()
+			return Account{}, err
+		}
+		ship := account.Ships[shipID]
+		if ship.Discoveries == nil {
+			ship.Discoveries = make(map[string]struct{})
+		}
+		ship.Discoveries[resourceID] = struct{}{}
+		account.Ships[shipID] = ship
+	}
+	if err := rows.Close(); err != nil {
+		return Account{}, err
+	}
+	rows, err = r.db.QueryContext(ctx, "SELECT resource_id FROM account_discoveries WHERE account_id = ?", accountID)
+	if err != nil {
+		return Account{}, err
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return Account{}, err
+		}
+		account.Discoveries[id] = struct{}{}
+	}
+	if err := rows.Close(); err != nil {
+		return Account{}, err
+	}
+	rows, err = r.db.QueryContext(ctx, "SELECT tile_x, tile_y FROM exploration_tiles WHERE account_id = ?", accountID)
 	if err != nil {
 		return Account{}, err
 	}
@@ -182,6 +235,35 @@ func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (A
 		return Account{}, err
 	}
 	return account, rows.Err()
+}
+
+func (r *SQLiteRepository) SaveAccountFacts(ctx context.Context, account Account) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(account_id,selected_ship_id,expeditions,expedition_duration_ms,expedition_distance,furthest_point,cargo_units,expedition_credits) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET selected_ship_id=excluded.selected_ship_id,expeditions=excluded.expeditions,expedition_duration_ms=excluded.expedition_duration_ms,expedition_distance=excluded.expedition_distance,furthest_point=excluded.furthest_point,cargo_units=excluded.cargo_units,expedition_credits=excluded.expedition_credits`, account.AccountID, account.SelectedShipID, account.Statistics.Expeditions, account.Statistics.DurationMillis, account.Statistics.Distance, account.Statistics.FurthestPoint, account.Statistics.CargoUnits, account.Statistics.CreditsEarned)
+	if err != nil {
+		return err
+	}
+	for id, s := range account.Ships {
+		_, err = tx.ExecContext(ctx, `INSERT INTO account_ships(account_id,ship_id,usable,distance,duration_ms,expeditions,cargo_units,credits_earned) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account_id,ship_id) DO UPDATE SET usable=excluded.usable,distance=excluded.distance,duration_ms=excluded.duration_ms,expeditions=excluded.expeditions,cargo_units=excluded.cargo_units,credits_earned=excluded.credits_earned`, account.AccountID, id, s.Usable, s.Distance, s.DurationMillis, s.Expeditions, s.CargoUnits, s.CreditsEarned)
+		if err != nil {
+			return err
+		}
+		for resourceID := range s.Discoveries {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO account_ship_discoveries(account_id,ship_id,resource_id) VALUES(?,?,?) ON CONFLICT DO NOTHING`, account.AccountID, id, resourceID); err != nil {
+				return err
+			}
+		}
+	}
+	for id := range account.Discoveries {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO account_discoveries(account_id,resource_id) VALUES(?,?) ON CONFLICT DO NOTHING`, account.AccountID, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (r *SQLiteRepository) SaveExploration(ctx context.Context, update ExplorationUpdate) error {

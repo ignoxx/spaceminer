@@ -11,7 +11,7 @@ type Identity struct {
 
 type ShipDefinition struct {
 	ID, Name, Description, Role, Visual                          string
-	Speed, BatteryCapacity, EnergyRegeneration                   float64
+	Speed, BatteryCapacity, MaxHull, EnergyRegeneration          float64
 	MiningSpeed, MiningRange, DrillStrength, RadiationResistance float64
 	MiningEnergyPerSecond                                        float64
 	CargoCapacity                                                uint32

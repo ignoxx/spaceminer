@@ -29,6 +29,7 @@ type accountLoaded struct {
 }
 
 type persistSale struct{ sale persistence.Sale }
+type persistAccountFacts struct{ account persistence.Account }
 type persistExploration struct{ update persistence.ExplorationUpdate }
 type persistCoordinate struct {
 	accountID string
@@ -49,16 +50,17 @@ type pendingMapPersistence struct {
 }
 
 type persistenceActor struct {
-	repository  persistence.Repository
-	logger      *slog.Logger
-	pending     []persistence.Sale
-	pendingMaps map[string]*pendingMapPersistence
-	retry       actor.SendRepeater
+	repository   persistence.Repository
+	logger       *slog.Logger
+	pending      []persistence.Sale
+	pendingMaps  map[string]*pendingMapPersistence
+	pendingFacts map[string]persistence.Account
+	retry        actor.SendRepeater
 }
 
 func newPersistenceActor(repository persistence.Repository, logger *slog.Logger) actor.Producer {
 	return func() actor.Receiver {
-		return &persistenceActor{repository: repository, logger: logger, pendingMaps: make(map[string]*pendingMapPersistence)}
+		return &persistenceActor{repository: repository, logger: logger, pendingMaps: make(map[string]*pendingMapPersistence), pendingFacts: make(map[string]persistence.Account)}
 	}
 }
 
@@ -75,6 +77,13 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 		if _, err := a.repository.ApplySale(context.Background(), message.sale); err != nil {
 			a.logger.Error("persist sale failed; retrying asynchronously", "operation_id", message.sale.OperationID, "account_id", message.sale.AccountID, "err", err)
 			a.enqueuePending(message.sale)
+		}
+	case persistAccountFacts:
+		a.pendingFacts[message.account.AccountID] = message.account
+		if err := a.repository.SaveAccountFacts(context.Background(), message.account); err != nil {
+			a.logger.Error("persist expedition facts failed", "account_id", message.account.AccountID, "err", err)
+		} else {
+			delete(a.pendingFacts, message.account.AccountID)
 		}
 	case persistExploration:
 		a.enqueueExploration(message.update)
@@ -186,5 +195,11 @@ func (a *persistenceActor) retryPending() {
 		if err != nil {
 			a.logger.Debug("persist personal map retry failed", "account_id", accountID, "err", err)
 		}
+	}
+	for accountID, account := range a.pendingFacts {
+		if err := a.repository.SaveAccountFacts(context.Background(), account); err != nil {
+			continue
+		}
+		delete(a.pendingFacts, accountID)
 	}
 }

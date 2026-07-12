@@ -196,3 +196,6 @@ func (r *selectiveFailureRepository) SaveExploration(context.Context, persistenc
 func (r *selectiveFailureRepository) SaveCoordinate(context.Context, string, persistence.CoordinateKind, exploration.SavedCoordinate) error {
 	return nil
 }
+func (r *selectiveFailureRepository) SaveAccountFacts(context.Context, persistence.Account) error {
+	return nil
+}

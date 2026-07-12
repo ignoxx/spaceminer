@@ -17,12 +17,21 @@ func NewMemoryRepository() *MemoryRepository {
 func (r *MemoryRepository) LoadAccount(_ context.Context, accountID string) (Account, error) {
 	account, exists := r.accounts[accountID]
 	if !exists {
-		account = Account{AccountID: accountID, PersonalMap: exploration.NewMap()}
+		account = newAccount(accountID)
 	}
 	if account.PersonalMap.Tiles == nil {
 		account.PersonalMap = exploration.NewMap()
 	}
-	return account, nil
+	return account.Clone(), nil
+}
+
+func newAccount(id string) Account {
+	return Account{AccountID: id, PersonalMap: exploration.NewMap(), SelectedShipID: "starter", Ships: map[string]Ship{"starter": {Usable: true, Discoveries: make(map[string]struct{})}}, Discoveries: make(map[string]struct{})}
+}
+
+func (r *MemoryRepository) SaveAccountFacts(_ context.Context, account Account) error {
+	r.accounts[account.AccountID] = account.Clone()
+	return nil
 }
 
 func (r *MemoryRepository) SaveExploration(_ context.Context, update ExplorationUpdate) error {
