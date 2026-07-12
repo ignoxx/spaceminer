@@ -158,6 +158,102 @@ func TestMoveToRejectsDestinationOutsideWireRange(t *testing.T) {
 	}
 }
 
+func TestExpeditionLifecycleRecoveryStatisticsAndRepeat(t *testing.T) {
+	app := startedTestApplication(t)
+	probe := connectWorldProbe(t, app, "expedition", "expedition")
+	mineCargoForSale(t, app, probe)
+	shipID, sessionID := probe.entered.state.World.PlayerShipID, probe.entered.state.Identity.SessionID
+	accountID := probe.entered.state.Identity.AccountID
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 120}, at: time.Now().Add(-time.Second)})
+	active := inspectExpeditionState(t, app, accountID, false)
+	if active.ShipID != "starter" {
+		t.Fatalf("active ship = %q", active.ShipID)
+	}
+	time.Sleep(150 * time.Millisecond)
+	app.engine.Send(app.world, setShipCondition{shipID: shipID, hull: 7, energy: 3})
+	world := app.activator.Active().Public().World
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: world.StationX, Y: world.StationY}, at: time.Now().Add(-time.Second)})
+	docked := inspectExpeditionState(t, app, accountID, true)
+	if docked.Hull != docked.MaxHull || docked.Energy != docked.MaxEnergy {
+		t.Fatalf("station recovery = hull %v/%v energy %v/%v", docked.Hull, docked.MaxHull, docked.Energy, docked.MaxEnergy)
+	}
+	if docked.Account.Statistics.Expeditions != 1 || docked.Account.Statistics.Distance < 200 || docked.Account.Statistics.FurthestPoint < 100 || docked.Account.Statistics.DurationMillis == 0 || docked.Account.Statistics.CargoUnits == 0 || len(docked.Account.Discoveries) == 0 {
+		t.Fatalf("facts = %+v", docked.Account.Statistics)
+	}
+	app.engine.Send(app.world, sellCargo{sessionID: sessionID})
+	select {
+	case result := <-probe.sales:
+		if !result.Accepted {
+			t.Fatalf("sale = %+v", result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("sale timeout")
+	}
+	if got := inspectExpeditionState(t, app, accountID, true).Account.Statistics.CreditsEarned; got == 0 {
+		t.Fatal("expedition credits outcome was not recorded")
+	}
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 20}, at: time.Now().Add(-time.Second)})
+	inspectExpeditionState(t, app, accountID, false)
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{}, at: time.Now().Add(-time.Second)})
+	if got := inspectExpeditionState(t, app, accountID, true).Account.Statistics.Expeditions; got != 2 {
+		t.Fatalf("repeat expeditions = %d", got)
+	}
+}
+
+func TestInvalidSelectedShipCannotDepartAndReconnectKeepsActiveExpedition(t *testing.T) {
+	repository := persistence.NewMemoryRepository()
+	_ = repository.SaveAccountFacts(context.Background(), persistence.Account{AccountID: "dev:invalid-ship", SelectedShipID: "ghost", Ships: map[string]persistence.Ship{"ghost": {Usable: true}}, Discoveries: map[string]struct{}{}, PersonalMap: exploration.NewMap()})
+	config := DefaultConfig()
+	snapshot, err := gamecontent.Load(resolveDevelopmentPath(config.ContentDirectory), resolveDevelopmentPath(config.ContentAssetDirectory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := NewWithRepository(config, snapshot, repository, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	invalid := connectWorldProbe(t, app, "invalid", "invalid-ship")
+	app.engine.Send(app.world, moveTo{sessionID: invalid.entered.state.Identity.SessionID, destination: movement.Point{X: 100}, at: time.Now().Add(-time.Second)})
+	if state := inspectExpeditionState(t, app, invalid.entered.state.Identity.AccountID, true); state.ShipID != "ghost" {
+		t.Fatalf("selected ship changed unexpectedly: %q", state.ShipID)
+	}
+	first := connectWorldProbe(t, app, "reconnect-1", "reconnect")
+	app.engine.Send(app.world, moveTo{sessionID: first.entered.state.Identity.SessionID, destination: movement.Point{X: 10000}, at: time.Now()})
+	inspectExpeditionState(t, app, first.entered.state.Identity.AccountID, false)
+	_ = connectWorldProbe(t, app, "reconnect-2", "reconnect")
+	inspectExpeditionState(t, app, first.entered.state.Identity.AccountID, false)
+}
+
+func TestReturnWithoutActiveExpeditionAndRepeatedDockingDoNotCreateFacts(t *testing.T) {
+	app := startedTestApplication(t)
+	probe := connectWorldProbe(t, app, "invalid-return", "invalid-return")
+	accountID := probe.entered.state.Identity.AccountID
+	for range 2 {
+		app.engine.Send(app.world, moveTo{sessionID: probe.entered.state.Identity.SessionID, destination: movement.Point{}, at: time.Now().Add(-time.Second)})
+	}
+	state := inspectExpeditionState(t, app, accountID, true)
+	if state.Account.Statistics.Expeditions != 0 {
+		t.Fatalf("invalid/repeated return recorded %+v", state.Account.Statistics)
+	}
+}
+
+func inspectExpeditionState(t *testing.T, app *Application, accountID string, docked bool) expeditionSnapshot {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		reply := make(chan expeditionSnapshot, 1)
+		app.engine.Send(app.world, inspectExpedition{accountID: accountID, reply: reply})
+		state := <-reply
+		if state.Docked == docked {
+			return state
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("expedition docked state did not become %v", docked)
+	return expeditionSnapshot{}
+}
+
 func TestDockedSaleClearsCargoAndImmediatelyGrantsProgression(t *testing.T) {
 	app := startedTestApplication(t)
 	probe := connectWorldProbe(t, app, "sale-success", "sale-success")
@@ -411,7 +507,7 @@ func TestStaticAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 	wantPlayerMining(t, miner.mining, func(update PlayerMiningUpdate) bool {
 		return update.MiningIntent && !update.MiningActive
 	}, "range pause")
-	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{}, at: time.Now().Add(-time.Minute)})
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 10}, at: time.Now().Add(-time.Minute)})
 	wantPlayerMining(t, miner.mining, func(update PlayerMiningUpdate) bool {
 		return update.MiningIntent && update.MiningActive
 	}, "range resume")

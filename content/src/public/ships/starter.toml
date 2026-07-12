@@ -6,6 +6,7 @@ visual = "images/ships/starter.png"
 speed = 120
 cargo_capacity = 24
 battery_capacity = 100
+max_hull = 100
 energy_regeneration = 8
 mining_speed = 10
 mining_energy_per_second = 5

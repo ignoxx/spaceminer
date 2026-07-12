@@ -53,6 +53,7 @@ func (w *worldActor) ensureMiner(shipID string) {
 	w.miners[shipID] = player
 	w.applyMinerBalance(shipID, player)
 	player.Energy = player.BatteryCapacity
+	player.Hull = player.MaxHull
 }
 
 func (w *worldActor) applyMiningBalance(ctx *actor.Context, now time.Time) {
@@ -172,6 +173,7 @@ func (w *worldActor) applyMinerBalance(shipID string, player *mining.Player) {
 	}
 	player.CargoCapacity = definition.CargoCapacity
 	player.BatteryCapacity = definition.BatteryCapacity
+	player.MaxHull = definition.MaxHull
 	player.EnergyRegeneration = definition.EnergyRegeneration
 	player.MiningSpeed = definition.MiningSpeed
 	player.MiningEnergyPerSecond = definition.MiningEnergyPerSecond
@@ -179,6 +181,9 @@ func (w *worldActor) applyMinerBalance(shipID string, player *mining.Player) {
 	player.DrillStrength = definition.DrillStrength
 	if player.Energy > player.BatteryCapacity {
 		player.Energy = player.BatteryCapacity
+	}
+	if player.Hull > player.MaxHull {
+		player.Hull = player.MaxHull
 	}
 }
 

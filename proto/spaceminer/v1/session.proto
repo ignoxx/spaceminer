@@ -93,6 +93,7 @@ message ShipDefinition {
   double drill_strength = 12;
   double radiation_resistance = 13;
   double mining_energy_per_second = 14;
+  double max_hull = 15;
 }
 
 message BiomeDefinition {
