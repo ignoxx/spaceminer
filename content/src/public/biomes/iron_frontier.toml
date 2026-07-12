@@ -3,6 +3,7 @@ name = "Iron Frontier"
 background = "images/biomes/iron_frontier.png"
 exploration_significance = "The remote north-western frontier"
 radiation = 3
+radiation_damage_per_second = 5
 min_distance = 6000
 max_distance = 1000000000
 direction_degrees = 240

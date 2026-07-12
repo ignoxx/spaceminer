@@ -3,6 +3,7 @@ name = "Development Safe Belt"
 background = "images/biomes/safe_belt.png"
 exploration_significance = "The welcoming first step of every expedition"
 radiation = 0
+radiation_damage_per_second = 0
 min_distance = 0
 max_distance = 6000
 direction_degrees = 0

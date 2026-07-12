@@ -1,0 +1,1 @@
+ALTER TABLE account_ships ADD COLUMN insured INTEGER NOT NULL DEFAULT 0;

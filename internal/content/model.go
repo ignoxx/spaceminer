@@ -23,21 +23,26 @@ type Ship struct {
 	MiningRange           float64 `toml:"mining_range"`
 	DrillStrength         float64 `toml:"drill_strength"`
 	RadiationResistance   float64 `toml:"radiation_resistance"`
+	InsuranceMode         string  `toml:"insurance_mode"`
+	InsurancePricePercent float64 `toml:"insurance_price_percent"`
+	RecoveryHullPercent   float64 `toml:"recovery_hull_percent"`
+	RecoveryEnergyPercent float64 `toml:"recovery_energy_percent"`
 	CreditCost            uint64  `toml:"credit_cost"`
 	RequiredAchievementID string  `toml:"required_achievement_id"`
 }
 
 type Biome struct {
-	ID                      string                 `toml:"id"`
-	Name                    string                 `toml:"name"`
-	Background              string                 `toml:"background"`
-	ExplorationSignificance string                 `toml:"exploration_significance"`
-	Radiation               float64                `toml:"radiation"`
-	MinDistance             float64                `toml:"min_distance"`
-	MaxDistance             float64                `toml:"max_distance"`
-	DirectionDegrees        float64                `toml:"direction_degrees"`
-	ArcDegrees              float64                `toml:"arc_degrees"`
-	FamilyWeights           []AsteroidFamilyWeight `toml:"asteroid_family"`
+	ID                       string                 `toml:"id"`
+	Name                     string                 `toml:"name"`
+	Background               string                 `toml:"background"`
+	ExplorationSignificance  string                 `toml:"exploration_significance"`
+	Radiation                float64                `toml:"radiation"`
+	RadiationDamagePerSecond float64                `toml:"radiation_damage_per_second"`
+	MinDistance              float64                `toml:"min_distance"`
+	MaxDistance              float64                `toml:"max_distance"`
+	DirectionDegrees         float64                `toml:"direction_degrees"`
+	ArcDegrees               float64                `toml:"arc_degrees"`
+	FamilyWeights            []AsteroidFamilyWeight `toml:"asteroid_family"`
 }
 
 type AsteroidFamilyWeight struct {

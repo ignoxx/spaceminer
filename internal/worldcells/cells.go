@@ -38,7 +38,8 @@ type FamilyWeight struct {
 
 type Biome struct {
 	ID, Name, Background, ExplorationSignificance string
-	Radiation, MinDistance, MaxDistance           float64
+	Radiation, RadiationDamagePerSecond           float64
+	MinDistance, MaxDistance                      float64
 	DirectionDegrees, ArcDegrees                  float64
 	FamilyWeights                                 []FamilyWeight
 }

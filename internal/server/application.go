@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"path/filepath"
@@ -383,6 +384,7 @@ type worldActor struct {
 	ticker              actor.SendRepeater
 	metrics             *serverMetrics
 	lastTickAt          time.Time
+	lastRadiationAt     time.Time
 	content             *gamecontent.Activator
 	persistence         *actor.PID
 	progression         map[string]persistence.Account
@@ -518,6 +520,10 @@ type setShipCondition struct {
 	shipID       string
 	hull, energy float64
 }
+type setShipCargo struct {
+	shipID string
+	items  map[string]uint32
+}
 type inspectExpedition struct {
 	accountID string
 	reply     chan expeditionSnapshot
@@ -536,6 +542,7 @@ type socialQuery struct {
 type expeditionSnapshot struct {
 	Docked                           bool
 	ShipID                           string
+	CargoUsed                        uint32
 	Hull, MaxHull, Energy, MaxEnergy float64
 	Account                          persistence.Account
 }
@@ -588,7 +595,10 @@ type LeaderboardResult struct {
 	RequesterAccountID string
 }
 
-const worldTickInterval = 100 * time.Millisecond
+const (
+	worldTickInterval = 100 * time.Millisecond
+	maxRadiationStep  = time.Second
+)
 
 func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldConfig WorldConfig, explorationTileSize float64, metrics *serverMetrics, content *gamecontent.Activator, persistenceActor, recoveryActor *actor.PID) actor.Producer {
 	readyOnce, stoppedOnce := &sync.Once{}, &sync.Once{}
@@ -622,6 +632,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.world = ecs.NewWorld()
 		w.asteroidMap = ecs.NewMap1[asteroidComponent](w.world)
 		w.lastTickAt = time.Now()
+		w.lastRadiationAt = w.lastTickAt
 		w.ticker = ctx.SendRepeat(ctx.PID(), simulationTick{}, worldTickInterval)
 		w.recovering = true
 		ctx.Send(w.recovery, loadWorldRecoverySnapshot{replyTo: ctx.PID()})
@@ -856,6 +867,9 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				miner.Position = state.Position
 			}
 		}
+		radiationElapsed := boundedRadiationElapsed(w.lastRadiationAt, now)
+		w.lastRadiationAt = now
+		w.stepRadiation(ctx, now, radiationElapsed)
 		w.syncWorldCells(ctx, now)
 		w.updateAsteroidPositions(now)
 		w.stepMining(ctx, now)
@@ -882,12 +896,22 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			player.Hull = max(0, min(request.hull, player.MaxHull))
 			player.Energy = max(0, min(request.energy, player.BatteryCapacity))
 		}
+	case setShipCargo:
+		request := ctx.Message().(setShipCargo)
+		if player := w.miners[request.shipID]; player != nil {
+			player.Cargo = maps.Clone(request.items)
+			player.CargoUsed = 0
+			for _, quantity := range request.items {
+				player.CargoUsed += quantity
+			}
+		}
 	case inspectExpedition:
 		request := ctx.Message().(inspectExpedition)
 		shipID := "ship:" + request.accountID
 		player := w.miners[shipID]
 		value := expeditionSnapshot{Docked: w.expeditions[shipID] == nil, ShipID: w.shipDefinitions[shipID], Account: w.progression[request.accountID]}
 		if player != nil {
+			value.CargoUsed = player.CargoUsed
 			value.Hull, value.MaxHull, value.Energy, value.MaxEnergy = player.Hull, player.MaxHull, player.Energy, player.BatteryCapacity
 		}
 		request.reply <- value
@@ -897,7 +921,8 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 func (w *worldActor) recoverySnapshot(now time.Time) worldRecoverySnapshot {
 	return cloneRecoverySnapshot(worldRecoverySnapshot{
 		TakenAt: now, NextSession: w.nextSession, Ships: w.ships, ShipDefinitions: w.shipDefinitions,
-		Sessions: w.sessions, Accounts: w.accounts, AuthoritySequences: w.authoritySequences,
+		LastRadiationAt: w.lastRadiationAt,
+		Sessions:        w.sessions, Accounts: w.accounts, AuthoritySequences: w.authoritySequences,
 		Disconnected: w.disconnected, Versions: w.versions, Progression: w.progression,
 		Miners: w.miners, Expeditions: w.expeditions, CargoOrigins: w.cargoOrigins,
 		Autopilot: w.autopilot, Asteroids: w.asteroids,
@@ -906,6 +931,10 @@ func (w *worldActor) recoverySnapshot(now time.Time) worldRecoverySnapshot {
 
 func (w *worldActor) restoreRecoverySnapshot(snapshot worldRecoverySnapshot) {
 	w.nextSession, w.ships, w.shipDefinitions = snapshot.NextSession, snapshot.Ships, snapshot.ShipDefinitions
+	w.lastRadiationAt = snapshot.LastRadiationAt
+	if w.lastRadiationAt.IsZero() {
+		w.lastRadiationAt = time.Now()
+	}
 	w.sessions, w.accounts, w.authoritySequences = snapshot.Sessions, snapshot.Accounts, snapshot.AuthoritySequences
 	w.disconnected, w.versions, w.progression = snapshot.Disconnected, snapshot.Versions, snapshot.Progression
 	w.miners, w.expeditions, w.cargoOrigins, w.autopilot = snapshot.Miners, snapshot.Expeditions, snapshot.CargoOrigins, snapshot.Autopilot
@@ -1103,6 +1132,8 @@ func (w *worldActor) finishPurchase(ctx *actor.Context, reserved purchaseReserve
 	a.Credits -= definitionCost
 	s := a.Ships[shipID]
 	s.Usable = true
+	definition, _ := w.content.Active().Ship(shipID)
+	s.Insured = definition.InsuranceMode == "unlimited" || definition.InsuranceMode == "one_time_included"
 	if s.Discoveries == nil {
 		s.Discoveries = map[string]struct{}{}
 	}
@@ -1236,15 +1267,130 @@ func (w *worldActor) ensureUsableSelectedShip(account *persistence.Account) {
 	if account.Discoveries == nil {
 		account.Discoveries = make(map[string]struct{})
 	}
+	for id, ship := range account.Ships {
+		if definition, ok := w.content.Active().Ship(id); ok && definition.InsuranceMode == "unlimited" {
+			ship.Insured = true
+			account.Ships[id] = ship
+		}
+	}
 	selected, ok := account.Ships[account.SelectedShipID]
 	if account.SelectedShipID == "" || !ok || !selected.Usable {
+		selectedID := ""
+		for id, ship := range account.Ships {
+			if ship.Usable && (selectedID == "" || id < selectedID) {
+				selectedID = id
+			}
+		}
+		if selectedID != "" {
+			account.SelectedShipID = selectedID
+			return
+		}
 		starter := account.Ships["starter"]
 		starter.Usable = true
+		starter.Insured = true
 		if starter.Discoveries == nil {
 			starter.Discoveries = make(map[string]struct{})
 		}
 		account.Ships["starter"] = starter
 		account.SelectedShipID = "starter"
+	}
+}
+
+func (w *worldActor) stepRadiation(ctx *actor.Context, now time.Time, elapsed time.Duration) {
+	for shipID, journey := range w.expeditions {
+		if journey == nil {
+			continue
+		}
+		player := w.miners[shipID]
+		state, exists := w.ships[shipID]
+		if player == nil || !exists {
+			continue
+		}
+		biome, known := w.cells.BiomeAt(state.Position)
+		definition, authored := w.content.Active().Ship(journey.ShipDefinitionID)
+		if !known || !authored {
+			continue
+		}
+		player.Hull = radiationHull(player.Hull, biome.Radiation, definition.RadiationResistance, biome.RadiationDamagePerSecond, w.cells.IsSafe(state.Position), elapsed.Seconds())
+		if player.Hull == 0 {
+			w.destroyShip(ctx, shipID, now, definition)
+		}
+	}
+}
+
+func boundedRadiationElapsed(previous, now time.Time) time.Duration {
+	if previous.IsZero() || !now.After(previous) {
+		return 0
+	}
+	return min(now.Sub(previous), maxRadiationStep)
+}
+
+func radiationHull(hull, radiation, resistance, damagePerSecond float64, safeZone bool, seconds float64) float64 {
+	if safeZone || radiation <= resistance || seconds <= 0 {
+		return hull
+	}
+	return max(0, hull-damagePerSecond*seconds)
+}
+
+func (w *worldActor) destroyShip(ctx *actor.Context, shipID string, now time.Time, definition gamecontent.Ship) {
+	journey := w.expeditions[shipID]
+	if journey == nil {
+		return
+	}
+	accountID := strings.TrimPrefix(shipID, "ship:")
+	w.finishExpedition(ctx, shipID, now)
+	account := w.progression[accountID]
+	ship := account.Ships[journey.ShipDefinitionID]
+	insured, remainsInsured := insuranceOutcome(definition.InsuranceMode, ship.Insured)
+	if insured {
+		ship.Usable = true
+		ship.Insured = remainsInsured
+	} else {
+		ship.Usable = false
+		ship.Insured = false
+	}
+	account.Ships[journey.ShipDefinitionID] = ship
+	account.Statistics.Deaths++
+	w.ensureUsableSelectedShip(&account)
+	w.progression[accountID] = account
+	player := w.miners[shipID]
+	player.Cargo, player.CargoUsed = make(map[string]uint32), 0
+	delete(w.cargoOrigins, shipID)
+	w.shipDefinitions[shipID] = account.SelectedShipID
+	w.applyMinerBalance(shipID, player)
+	if insured {
+		player.Hull = player.MaxHull * definition.RecoveryHullPercent
+		player.Energy = player.BatteryCapacity * definition.RecoveryEnergyPercent
+	} else {
+		player.Hull = player.MaxHull
+		player.Energy = player.BatteryCapacity
+	}
+	state := w.ships[shipID]
+	state.Position, state.Destination, state.Speed, state.UpdatedAt = w.cells.World().Station, w.cells.World().Station, 0, now
+	w.ships[shipID] = state
+	delete(w.autopilot, shipID)
+	w.versions[shipID]++
+	// The recovery actor receives this complete post-transition snapshot before
+	// persistence and session completion messages. Its mailbox ordering ensures
+	// a restarted WorldActor cannot load the older periodic expedition state.
+	ctx.Send(w.recovery, storeWorldRecoverySnapshot{snapshot: w.recoverySnapshot(now), preserveProgression: map[string]struct{}{accountID: {}}})
+	ctx.Send(w.persistence, persistAccountFacts{account: account.Clone()})
+	if sessionID, live := w.accounts[accountID]; live {
+		if connected, exists := w.sessions[sessionID]; exists {
+			ctx.Send(connected.actor, playerMiningUpdate(player))
+			ctx.Send(connected.actor, cargoUpdate(player))
+		}
+	}
+}
+
+func insuranceOutcome(mode string, currentlyInsured bool) (recovered, remainsInsured bool) {
+	switch mode {
+	case "unlimited":
+		return true, true
+	case "one_time_included":
+		return currentlyInsured, false
+	default:
+		return false, false
 	}
 }
 
