@@ -14,6 +14,7 @@ import (
 // authority for permanent progression after a process failure.
 type worldRecoverySnapshot struct {
 	TakenAt            time.Time
+	LastRadiationAt    time.Time
 	DurableSequence    uint64
 	NextSession        uint64
 	Ships              map[string]movement.State
@@ -32,9 +33,10 @@ type worldRecoverySnapshot struct {
 }
 
 type storeWorldRecoverySnapshot struct {
-	snapshot worldRecoverySnapshot
-	replyTo  *actor.PID
-	done     chan<- struct{}
+	snapshot            worldRecoverySnapshot
+	preserveProgression map[string]struct{}
+	replyTo             *actor.PID
+	done                chan<- struct{}
 }
 type loadWorldRecoverySnapshot struct{ replyTo *actor.PID }
 type loadedWorldRecoverySnapshot struct {
@@ -61,9 +63,7 @@ func (a *recoveryActor) Receive(ctx *actor.Context) {
 	switch message := ctx.Message().(type) {
 	case storeWorldRecoverySnapshot:
 		a.snapshot, a.found = message.snapshot, true
-		for id, account := range a.durableAccounts {
-			a.snapshot.Progression[id] = account.Clone()
-		}
+		mergeDurableProgression(&a.snapshot, a.durableAccounts, message.preserveProgression)
 		a.snapshot.DurableSequence = a.durableSequence
 		if message.replyTo != nil {
 			ctx.Send(message.replyTo, recoverySnapshotStored{done: message.done})
@@ -80,6 +80,15 @@ func (a *recoveryActor) Receive(ctx *actor.Context) {
 		}
 		snapshot.DurableSequence = a.durableSequence
 		ctx.Send(message.replyTo, loadedWorldRecoverySnapshot{snapshot: snapshot, found: a.found})
+	}
+}
+
+func mergeDurableProgression(snapshot *worldRecoverySnapshot, durable map[string]persistence.Account, preserve map[string]struct{}) {
+	for id, account := range durable {
+		if _, newerLiveTransition := preserve[id]; newerLiveTransition {
+			continue
+		}
+		snapshot.Progression[id] = account.Clone()
 	}
 }
 

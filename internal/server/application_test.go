@@ -106,6 +106,31 @@ func TestRadiationHullHonorsSafeZoneAndResistanceBoundary(t *testing.T) {
 	}
 }
 
+func TestRadiationElapsedIsDelayedTickAndFrameRateIndependent(t *testing.T) {
+	start := time.Unix(100, 0)
+	if got := boundedRadiationElapsed(start, start.Add(350*time.Millisecond)); got != 350*time.Millisecond {
+		t.Fatalf("delayed tick elapsed = %v", got)
+	}
+	if got := boundedRadiationElapsed(start.Add(350*time.Millisecond), start.Add(350*time.Millisecond)); got != 0 {
+		t.Fatalf("backlog tick elapsed = %v, want zero", got)
+	}
+	if got := boundedRadiationElapsed(start, start.Add(time.Hour)); got != maxRadiationStep {
+		t.Fatalf("long pause elapsed = %v, want cap %v", got, maxRadiationStep)
+	}
+
+	stepped := 100.0
+	previous := start
+	for frame := 1; frame <= 10; frame++ {
+		now := start.Add(time.Duration(frame) * 100 * time.Millisecond)
+		stepped = radiationHull(stepped, 2, 1, 5, false, boundedRadiationElapsed(previous, now).Seconds())
+		previous = now
+	}
+	single := radiationHull(100, 2, 1, 5, false, boundedRadiationElapsed(start, start.Add(time.Second)).Seconds())
+	if stepped != single || single != 95 {
+		t.Fatalf("frame-rate-dependent damage: stepped=%v single=%v", stepped, single)
+	}
+}
+
 func TestInsuranceModesRecoverAndConsumeExactly(t *testing.T) {
 	for _, test := range []struct {
 		name, mode                      string
@@ -173,9 +198,9 @@ func TestRadiationDestructionRecoversUnlimitedShipOnceAndLosesCargo(t *testing.T
 		}
 	}
 cargoLost:
-	time.Sleep(150 * time.Millisecond)
+	app.engine.Send(app.world, panicWorldActor{})
 	retried := inspectExpeditionState(t, app, accountID, true)
-	if retried.Account.Statistics.Deaths != 1 || retried.Account.Statistics.Expeditions != 1 {
+	if retried.Account.Statistics.Deaths != 1 || retried.Account.Statistics.Expeditions != 1 || retried.CargoUsed != 0 {
 		t.Fatalf("destruction retried = %+v", retried.Account.Statistics)
 	}
 	_ = connectWorldProbe(t, app, "radiation-reconnect", "radiation")
@@ -226,6 +251,11 @@ func TestUninsuredShipIsRemovedAndLastShipLossGrantsStarter(t *testing.T) {
 	if destroyed.Account.Credits != 0 || destroyed.Account.LifetimeScore != 0 || destroyed.Account.Statistics.Deaths != 1 {
 		t.Fatalf("loss mutated permanent economy incorrectly: %+v", destroyed.Account)
 	}
+	app.engine.Send(app.world, panicWorldActor{})
+	restored := inspectExpeditionState(t, app, accountID, true)
+	if restored.Account.Statistics.Deaths != 1 || restored.Account.Statistics.Expeditions != 1 || restored.Account.Ships["scout"].Usable || restored.CargoUsed != 0 {
+		t.Fatalf("uninsured crash-window recovery = %+v", restored)
+	}
 }
 
 func TestWorldActorRestoresSnapshotAfterPanicAndResynchronizes(t *testing.T) {
@@ -254,6 +284,20 @@ func TestWorldActorRestoresSnapshotAfterPanicAndResynchronizes(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("world did not restore after panic")
+}
+
+func TestPostDestructionSnapshotPreservesNewerLiveProgressionOverOlderDurablePatch(t *testing.T) {
+	const accountID = "account"
+	snapshot := worldRecoverySnapshot{Progression: map[string]persistence.Account{accountID: {AccountID: accountID, Statistics: persistence.Statistics{Deaths: 1}}}}
+	durable := map[string]persistence.Account{accountID: {AccountID: accountID}}
+	mergeDurableProgression(&snapshot, durable, map[string]struct{}{accountID: {}})
+	if snapshot.Progression[accountID].Statistics.Deaths != 1 {
+		t.Fatal("older durable patch replaced atomic destruction progression")
+	}
+	mergeDurableProgression(&snapshot, durable, nil)
+	if snapshot.Progression[accountID].Statistics.Deaths != 0 {
+		t.Fatal("ordinary periodic snapshot did not retain durable progression precedence")
+	}
 }
 
 func TestSafeLogoutIsDistinctFromDisconnectGrace(t *testing.T) {
