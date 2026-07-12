@@ -313,6 +313,12 @@ func (a *Application) Close(ctx context.Context) error {
 			// deadline, and finally stop the remaining connection/chat actors.
 			<-engine.Poison(worldActor).Done()
 			persistenceCtx, cancelPersistence := context.WithTimeout(context.Background(), 10*time.Second)
+			drained := make(chan struct{})
+			engine.Send(persistenceActor, drainPersistence{ctx: persistenceCtx, done: drained})
+			select {
+			case <-drained:
+			case <-persistenceCtx.Done():
+			}
 			<-engine.PoisonCtx(persistenceCtx, persistenceActor).Done()
 			cancelPersistence()
 			<-engine.Poison(a.sessions).Done()
@@ -439,6 +445,16 @@ type pendingUniverseEntry struct {
 }
 type universeEntered struct {
 	state        session.InitialState
+	movement     []MovementUpdate
+	asteroids    []mining.Asteroid
+	mining       PlayerMiningUpdate
+	cargo        CargoUpdate
+	progression  ProgressionUpdate
+	activeMining []MiningStateUpdate
+	personalMap  exploration.Map
+}
+type worldRecoveryStarted struct{}
+type worldResynchronized struct {
 	movement     []MovementUpdate
 	asteroids    []mining.Asteroid
 	mining       PlayerMiningUpdate
@@ -914,15 +930,8 @@ func (w *worldActor) resynchronizeSessions(ctx *actor.Context) {
 		asteroids, activeMining := w.initialAsteroidInterest(&connected, now)
 		w.sessions[sessionID] = connected
 		account := w.progression[connected.accountID]
-		position := w.ships[connected.shipID].At(now).Position
-		biome, _ := w.cells.BiomeAt(position)
-		world := w.cells.World()
-		ctx.Send(connected.actor, universeEntered{state: session.InitialState{
-			Identity:    session.Identity{AccountID: connected.accountID, SessionID: sessionID, DisplayName: account.DisplayName},
-			Content:     sessionContent(w.content.Active().Public()),
-			World:       session.WorldSnapshot{UniverseID: world.ID, PlayerShipID: connected.shipID, CurrentBiomeID: biome.ID, InSafeZone: w.cells.IsSafe(position), World: session.WorldDefinition{ID: world.ID, StationID: world.StationID, StationName: world.StationName, StationVisual: world.StationVisual, StationX: world.Station.X, StationY: world.Station.Y, SafeZoneRadius: world.SafeZoneRadius}},
-			Progression: session.AccountProgression{Credits: account.Credits, LifetimeScore: account.LifetimeScore},
-		}, movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[connected.shipID]), cargo: cargoUpdate(w.miners[connected.shipID]), progression: ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore}, activeMining: activeMining, personalMap: account.PersonalMap.Clone()})
+		ctx.Send(connected.actor, worldRecoveryStarted{})
+		ctx.Send(connected.actor, worldResynchronized{movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[connected.shipID]), cargo: cargoUpdate(w.miners[connected.shipID]), progression: ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore}, activeMining: activeMining, personalMap: account.PersonalMap.Clone()})
 	}
 }
 
@@ -1392,7 +1401,7 @@ func (w *worldActor) sellCargo(ctx *actor.Context, sessionID string, now time.Ti
 	ctx.Send(connected.actor, cargoUpdate(player))
 	ctx.Send(connected.actor, ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore})
 	ctx.Send(connected.actor, result)
-	ctx.Send(w.persistence, persistSale{sale: persistence.Sale{OperationID: operationID, AccountID: connected.accountID, CreditsEarned: earned}})
+	ctx.Send(w.persistence, persistSale{sale: persistence.Sale{OperationID: operationID, AccountID: connected.accountID, CreditsEarned: earned}, account: account.Clone()})
 	ctx.Send(w.persistence, persistAccountFacts{account: account.Clone()})
 }
 

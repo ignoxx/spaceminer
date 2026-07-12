@@ -86,10 +86,20 @@ message ServerEnvelope {
     ChatRejected chat_rejected = 23;
     ActiveMutes active_mutes = 24;
     SafeLogoutResult safe_logout_result = 25;
+    RecoveryStarted recovery_started = 26;
+    RecoverySnapshot recovery_snapshot = 27;
   }
 }
 
 message SafeLogoutResult { bool accepted = 1; string reason = 2; }
+message RecoveryStarted {}
+message RecoverySnapshot {
+  InterestSnapshot interest = 1;
+  PlayerMiningState player_mining = 2;
+  CargoUpdate cargo = 3;
+  AccountProgression progression = 4;
+  PersonalMap personal_map = 5;
+}
 
 message HandshakeRejected {
   uint64 required_compatibility_version = 1;

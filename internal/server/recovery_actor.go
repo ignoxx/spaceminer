@@ -47,39 +47,38 @@ type durabilityPatch struct {
 }
 
 type recoveryActor struct {
-	snapshot worldRecoverySnapshot
-	found    bool
-	patches  []durabilityPatch
+	snapshot        worldRecoverySnapshot
+	found           bool
+	durableSequence uint64
+	durableAccounts map[string]persistence.Account
 }
 
-func newRecoveryActor() actor.Producer { return func() actor.Receiver { return &recoveryActor{} } }
+func newRecoveryActor() actor.Producer {
+	return func() actor.Receiver { return &recoveryActor{durableAccounts: make(map[string]persistence.Account)} }
+}
 
 func (a *recoveryActor) Receive(ctx *actor.Context) {
 	switch message := ctx.Message().(type) {
 	case storeWorldRecoverySnapshot:
 		a.snapshot, a.found = message.snapshot, true
-		for _, patch := range a.patches {
-			if patch.sequence > a.snapshot.DurableSequence {
-				a.snapshot.Progression[patch.account.AccountID] = patch.account.Clone()
-				a.snapshot.DurableSequence = patch.sequence
-			}
+		for id, account := range a.durableAccounts {
+			a.snapshot.Progression[id] = account.Clone()
 		}
-		a.patches = nil
+		a.snapshot.DurableSequence = a.durableSequence
 		if message.replyTo != nil {
 			ctx.Send(message.replyTo, recoverySnapshotStored{done: message.done})
 		}
 	case durabilityPatch:
-		if message.sequence > a.snapshot.DurableSequence {
-			a.patches = append(a.patches, message)
+		if message.sequence > a.durableSequence {
+			a.durableSequence = message.sequence
+			a.durableAccounts[message.account.AccountID] = message.account.Clone()
 		}
 	case loadWorldRecoverySnapshot:
 		snapshot := cloneRecoverySnapshot(a.snapshot)
-		for _, patch := range a.patches {
-			if patch.sequence > snapshot.DurableSequence {
-				snapshot.Progression[patch.account.AccountID] = patch.account.Clone()
-				snapshot.DurableSequence = patch.sequence
-			}
+		for id, account := range a.durableAccounts {
+			snapshot.Progression[id] = account.Clone()
 		}
+		snapshot.DurableSequence = a.durableSequence
 		ctx.Send(message.replyTo, loadedWorldRecoverySnapshot{snapshot: snapshot, found: a.found})
 	}
 }

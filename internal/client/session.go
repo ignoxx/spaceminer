@@ -17,11 +17,12 @@ import (
 )
 
 type GameSession struct {
-	Initial    session.InitialState
-	connection *websocket.Conn
-	Events     chan EntityEvent
-	cancelRTT  context.CancelFunc
-	rttNanos   atomic.Int64
+	Initial      session.InitialState
+	connection   *websocket.Conn
+	Events       chan EntityEvent
+	cancelRTT    context.CancelFunc
+	rttNanos     atomic.Int64
+	inputEnabled atomic.Bool
 }
 
 type EntityEvent struct {
@@ -44,6 +45,7 @@ type EntityEvent struct {
 	ChatRejected        *spaceminerpb.ChatRejected
 	ActiveMutes         *spaceminerpb.ActiveMutes
 	SafeLogoutResult    *spaceminerpb.SafeLogoutResult
+	Recovery            *spaceminerpb.RecoverySnapshot
 }
 
 // Authenticator supplies the provider-specific handshake message. A production
@@ -176,6 +178,7 @@ func ConnectAuthenticated(ctx context.Context, address string, authenticator Aut
 				capacity = len(pendingUpdates) + len(pendingEvents)
 			}
 			connected := &GameSession{Initial: state, connection: connection, Events: make(chan EntityEvent, capacity)}
+			connected.inputEnabled.Store(true)
 			for _, update := range pendingUpdates {
 				connected.Events <- EntityEvent{Movement: update}
 			}
@@ -332,7 +335,9 @@ func (s *GameSession) Close() {
 	_ = s.connection.Close(websocket.StatusNormalClosure, "client closed")
 }
 
-func (s *GameSession) RTT() time.Duration { return time.Duration(s.rttNanos.Load()) }
+func (s *GameSession) RTT() time.Duration   { return time.Duration(s.rttNanos.Load()) }
+func (s *GameSession) InputEnabled() bool   { return s.inputEnabled.Load() }
+func (s *GameSession) AcknowledgeRecovery() { s.inputEnabled.Store(true) }
 
 func (s *GameSession) measureRTT(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Second)
@@ -367,6 +372,14 @@ func (s *GameSession) readEvents() {
 		envelope, err := protocol.UnmarshalServer(data)
 		if err != nil {
 			return
+		}
+		if envelope.GetRecoveryStarted() != nil {
+			s.inputEnabled.Store(false)
+			continue
+		}
+		if recovery := envelope.GetRecoverySnapshot(); recovery != nil {
+			s.Events <- EntityEvent{Recovery: recovery}
+			continue
 		}
 		if update := envelope.GetMovement(); update != nil {
 			s.Events <- EntityEvent{Movement: update}

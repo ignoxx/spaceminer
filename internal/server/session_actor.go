@@ -149,6 +149,24 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		ctx.Send(s.chat, joinChat{identity: message.state.Identity, session: ctx.PID()})
 		s.flushOutbound()
 		s.logger.Info("development player entered universe", "account_id", message.state.Identity.AccountID, "session_id", s.sessionID)
+	case worldRecoveryStarted:
+		payload, err := protocol.MarshalRecoveryStarted()
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue recovery start")
+		}
+	case worldResynchronized:
+		entities := make([]protocol.EntityMovement, len(message.movement))
+		for i, update := range message.movement {
+			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
+		}
+		miningUpdates := make([]protocol.MiningUpdate, len(message.activeMining))
+		for i, update := range message.activeMining {
+			miningUpdates[i] = protocol.MiningUpdate{ShipID: update.ShipID, AsteroidID: update.AsteroidID, Active: update.Active}
+		}
+		payload, err := protocol.MarshalRecoverySnapshot(entities, message.asteroids, miningUpdates, protocol.PlayerMiningState{TargetID: message.mining.TargetID, MiningIntent: message.mining.MiningIntent, MiningActive: message.mining.MiningActive, Energy: message.mining.Energy}, message.cargo.Used, message.cargo.Capacity, message.cargo.Items, message.progression.Credits, message.progression.LifetimeScore, message.personalMap, s.explorationTileSize)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue recovery snapshot")
+		}
 	case chatJoined:
 		payload, err := protocol.MarshalChatHistory(message.history)
 		if err != nil || !s.enqueueEssential(payload, s.inputEnabled) {
