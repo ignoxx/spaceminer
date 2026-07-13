@@ -30,6 +30,7 @@ type Scene struct {
 	Mode         string
 	Stars        []Point
 	Placeholders []PlaceholderObject
+	Showcase     *ShowcaseFixture
 }
 
 // NewPlaceholderScene returns a deterministic fixture for client and showcase.
@@ -50,6 +51,7 @@ func NewPlaceholderScene(mode string) Scene {
 			{Label: "ASTEROID FAMILY", Asset: "images/asteroids/foundation.png", At: Point{X: 1770, Y: 590}, Size: 150},
 			{Label: "ASTEROID FAMILY", Asset: "images/asteroids/foundation.png", At: Point{X: 1970, Y: 930}, Size: 112},
 		},
+		Showcase: NewShowcaseFixture(),
 	}
 }
 
@@ -100,19 +102,5 @@ func ContentAssetReferences(content session.PublicContent) []string {
 		add(value.Icon)
 	}
 	add(content.World.StationVisual)
-	return paths
-}
-
-// RequiredAssets returns unique fixture paths in stable order.
-func (s Scene) RequiredAssets() []string {
-	seen := make(map[string]struct{}, len(s.Placeholders))
-	paths := make([]string, 0, len(s.Placeholders))
-	for _, object := range s.Placeholders {
-		if _, exists := seen[object.Asset]; exists {
-			continue
-		}
-		seen[object.Asset] = struct{}{}
-		paths = append(paths, object.Asset)
-	}
 	return paths
 }

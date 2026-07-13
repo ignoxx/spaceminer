@@ -43,6 +43,7 @@ const (
 	notificationTitle       notificationKind = "TITLE"
 	notificationShip        notificationKind = "SHIP UNLOCK"
 	notificationCollection  notificationKind = "COLLECTION"
+	notificationCargo       notificationKind = "CARGO FULL"
 )
 
 type notification struct {

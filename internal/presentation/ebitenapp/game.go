@@ -17,6 +17,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	"golang.org/x/image/font/basicfont"
 
+	"github.com/ignoxx/spaceminer/internal/assets"
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/foundation"
@@ -66,6 +67,14 @@ type game struct {
 	leaderboardCategory string
 	mutePage            int
 	stationSurface      *ebiten.Image
+	worldSurface        *ebiten.Image
+	starsSurface        *ebiten.Image
+	assets              *assetRuntime
+	showcase            *presentation.ShowcaseFixture
+	currentShipID       string
+	cueSink             func(assets.Cue)
+	effectTime          float64
+	lastShowcaseUpdate  time.Time
 	settings            Settings
 	settingsPath        string
 	worldMapOpen        bool
@@ -83,6 +92,7 @@ type uiPalette struct{ space, star, cyan, cyanSoft, amber, panel, text, muted co
 
 type sessionContent struct {
 	asteroidFamilies map[string]string
+	asteroidVisuals  map[string]string
 	biomes           []session.BiomeDefinition
 	ships            []session.ShipDefinition
 	resources        []session.ResourceDefinition
@@ -96,7 +106,7 @@ type asteroidView struct {
 }
 
 // Run opens a desktop window and draws the supplied renderer-neutral scene.
-func Run(scene presentation.Scene, window foundation.Window) error {
+func Run(scene presentation.Scene, window foundation.Window, assetRoot string) error {
 	if err := window.Validate(); err != nil {
 		return err
 	}
@@ -106,10 +116,10 @@ func Run(scene presentation.Scene, window foundation.Window) error {
 		ebiten.SetWindowPosition(window.X, window.Y)
 	}
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	return ebiten.RunGame(&game{scene: scene, settings: DefaultSettings(), width: foundation.ReferenceWidth, height: foundation.ReferenceHeight})
+	return ebiten.RunGame(&game{scene: scene, showcase: scene.Showcase.Clone(), settings: DefaultSettings(), width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newAssetRuntime(assetRoot)})
 }
 
-func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession) error {
+func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession, assetRoot string) error {
 	if err := window.Validate(); err != nil {
 		return err
 	}
@@ -124,8 +134,10 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 		session.Initial.World.PlayerShipID: {State: movement.State{Position: initialPosition, Destination: initialPosition, UpdatedAt: time.Now()}},
 	}
 	families := make(map[string]string, len(session.Initial.Content.AsteroidFamilies))
+	visuals := make(map[string]string, len(session.Initial.Content.AsteroidFamilies))
 	for _, family := range session.Initial.Content.AsteroidFamilies {
 		families[family.ID] = family.Name
+		visuals[family.ID] = family.Visual
 	}
 	chat := make([]*spaceminerpb.ChatMessage, len(session.Initial.RecentChat))
 	for i, m := range session.Initial.RecentChat {
@@ -145,8 +157,8 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	ebiten.SetVsyncEnabled(settings.VSync)
 	g := &game{
 		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
-		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
-		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight,
+		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
+		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
 	}
 	runErr := ebiten.RunGame(g)
 	w, h := ebiten.WindowSize()
@@ -163,7 +175,7 @@ func (g *game) Update() error {
 	g.updateStarted = time.Now()
 	defer func() { g.frame.Update = time.Since(g.updateStarted) }()
 	if g.session == nil {
-		return nil
+		return g.updateShowcase()
 	}
 	now := time.Now()
 	for {
@@ -204,8 +216,10 @@ func (g *game) Update() error {
 			}
 			if event.PublicContent != nil {
 				g.content.asteroidFamilies = make(map[string]string, len(event.PublicContent.AsteroidFamilies))
+				g.content.asteroidVisuals = make(map[string]string, len(event.PublicContent.AsteroidFamilies))
 				for _, family := range event.PublicContent.AsteroidFamilies {
 					g.content.asteroidFamilies[family.ID] = family.Name
+					g.content.asteroidVisuals[family.ID] = family.Visual
 				}
 				g.content.biomes = event.PublicContent.Biomes
 				g.content.ships = event.PublicContent.Ships
@@ -219,11 +233,11 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.PlayerMining != nil {
-				g.mining = event.PlayerMining
+				g.applyMiningState(event.PlayerMining)
 				continue
 			}
 			if event.Cargo != nil {
-				g.cargo = event.Cargo
+				g.applyCargoUpdate(event.Cargo)
 				continue
 			}
 			if event.PersonalMap != nil {
@@ -231,15 +245,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.ProgressNotification != nil {
-				if g.seenNotifications == nil {
-					g.seenNotifications = map[string]struct{}{}
-				}
-				if _, seen := g.seenNotifications[event.ProgressNotification.Id]; !seen {
-					if value, ok := notificationFromWire(event.ProgressNotification, now); ok {
-						g.notifications = append(g.notifications, value)
-						g.seenNotifications[event.ProgressNotification.Id] = struct{}{}
-					}
-				}
+				g.applyProgressNotification(event.ProgressNotification, now)
 				continue
 			}
 			if event.ChatMessage != nil {
@@ -265,7 +271,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.SaleResult != nil {
-				g.saleResult = event.SaleResult
+				g.applySaleResult(event.SaleResult)
 				continue
 			}
 			if event.PurchaseResult != nil {
@@ -273,7 +279,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.ShipSelectionResult != nil {
-				g.selectionResult = event.ShipSelectionResult
+				g.applyShipSelectionResult(event.ShipSelectionResult)
 				continue
 			}
 			if event.Profile != nil {
@@ -545,11 +551,89 @@ func (g *game) applyStationState(state *spaceminerpb.StationState) {
 	}
 	changed := g.station == nil || g.station.Docked != state.Docked
 	g.station = state
+	g.currentShipID = state.SelectedShipId
 	g.credits = state.Credits
 	g.stationOpen = state.Docked
 	if changed {
 		slog.Info("station workspace state", "docked", state.Docked, "open", g.stationOpen)
 	}
+}
+
+func (g *game) triggerCue(cue assets.Cue) {
+	if g.cueSink != nil {
+		g.cueSink(cue)
+	}
+	if g.assets != nil {
+		g.assets.play(cue, g.settings.MasterVolume)
+	}
+}
+
+func (g *game) applyMiningState(next *spaceminerpb.PlayerMiningState) {
+	if next == nil {
+		return
+	}
+	if next.MiningActive && (g.mining == nil || !g.mining.MiningActive) {
+		g.triggerCue(assets.CueMining)
+	}
+	g.mining = next
+}
+
+func (g *game) applyCargoUpdate(next *spaceminerpb.CargoUpdate) {
+	if next == nil {
+		return
+	}
+	wasFull := g.cargo != nil && g.cargo.Capacity > 0 && g.cargo.Used >= g.cargo.Capacity
+	isFull := next.Capacity > 0 && next.Used >= next.Capacity
+	if isFull && !wasFull {
+		g.triggerCue(assets.CueCargoFull)
+	}
+	g.cargo = next
+}
+
+func (g *game) applyProgressNotification(value *spaceminerpb.ProgressNotification, now time.Time) {
+	if value == nil {
+		return
+	}
+	if g.seenNotifications == nil {
+		g.seenNotifications = map[string]struct{}{}
+	}
+	if _, seen := g.seenNotifications[value.Id]; seen {
+		return
+	}
+	notification, ok := notificationFromWire(value, now)
+	if !ok {
+		return
+	}
+	g.notifications = append(g.notifications, notification)
+	g.seenNotifications[value.Id] = struct{}{}
+	switch value.Kind {
+	case spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY:
+		g.triggerCue(assets.CueDiscovery)
+	case spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_ACHIEVEMENT:
+		g.triggerCue(assets.CueAchievement)
+	}
+}
+
+func (g *game) applySaleResult(result *spaceminerpb.SaleResult) {
+	if result == nil {
+		return
+	}
+	g.saleResult = result
+	if result.Accepted {
+		g.triggerCue(assets.CueSelling)
+	}
+}
+
+func (g *game) applyShipSelectionResult(result *spaceminerpb.ShipSelectionResult) {
+	if result == nil {
+		return
+	}
+	g.selectionResult = result
+	if !result.Accepted {
+		return
+	}
+	g.currentShipID = result.ShipId
+	g.triggerCue(assets.CueShipSelection)
 }
 
 func (g *game) applyProfile(profile *spaceminerpb.PublicProfile) {
@@ -757,6 +841,12 @@ func (g *game) Draw(screen *ebiten.Image) {
 	}
 
 	screen.Fill(palette.space)
+	if g.session == nil && g.showcase != nil {
+		g.drawShowcase(screen, palette)
+		g.frame.Draw = time.Since(drawStarted)
+		g.frame.finish(time.Now())
+		return
+	}
 	for i, star := range g.scene.Stars {
 		radius := float32(1 + i%3)
 		vector.FillCircle(screen, star.X, star.Y, radius, palette.star, true)
@@ -777,8 +867,12 @@ func (g *game) Draw(screen *ebiten.Image) {
 	camera := g.camera(now)
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
 	stationAt := camera.WorldToScreen(station)
-	vector.StrokeCircle(screen, stationAt.X, stationAt.Y, float32(g.content.world.SafeZoneRadius*camera.Scale), 4, palette.cyanSoft, true)
-	drawMissingEntity(screen, stationAt, 80, g.content.world.StationName, palette.cyan, palette.panel, palette.text)
+	if visibleInViewport(stationAt, float32(g.content.world.SafeZoneRadius*camera.Scale*2), g.width, g.height) {
+		vector.StrokeCircle(screen, stationAt.X, stationAt.Y, float32(g.content.world.SafeZoneRadius*camera.Scale), 4, palette.cyanSoft, true)
+	}
+	if visibleInViewport(stationAt, 80, g.width, g.height) {
+		g.drawPresentationObject(screen, stationAt, 80, g.content.world.StationName, g.content.world.StationVisual, palette.cyan, palette)
+	}
 	for id, flight := range g.flights {
 		state := flight.State.At(now)
 		at := camera.WorldToScreen(state.Position)
@@ -786,7 +880,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 		if id != g.session.Initial.World.PlayerShipID {
 			clr = palette.amber
 		}
-		drawMissingEntity(screen, at, 56, "SHIP", clr, palette.panel, palette.text)
+		if visibleInViewport(at, 56, g.width, g.height) {
+			g.drawPresentationObject(screen, at, 56, "SHIP", shipVisualForEntity(id, g.session.Initial.World.PlayerShipID, g.currentShipID, g.content.ships), clr, palette)
+		}
 	}
 	for _, asteroid := range g.asteroids {
 		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
@@ -794,7 +890,10 @@ func (g *game) Draw(screen *ebiten.Image) {
 		if label == "" {
 			label = "ASTEROID"
 		}
-		drawMissingEntity(screen, camera.WorldToScreen(position), 44, label, palette.amber, palette.panel, palette.text)
+		at := camera.WorldToScreen(position)
+		if visibleInViewport(at, 44, g.width, g.height) {
+			g.drawPresentationObject(screen, at, 44, label, g.content.asteroidVisuals[asteroid.state.FamilyId], palette.amber, palette)
+		}
 	}
 	for id, saved := range g.personalMap.Destinations {
 		label := "SAVED " + id
@@ -802,12 +901,21 @@ func (g *game) Draw(screen *ebiten.Image) {
 		if g.travel.SelectedSaved != nil && g.travel.SelectedSaved.ID == id {
 			accent = palette.amber
 		}
-		drawMissingEntity(screen, camera.WorldToScreen(saved.Point), 26, label, accent, palette.panel, palette.text)
+		at := camera.WorldToScreen(saved.Point)
+		if visibleInViewport(at, 26, g.width, g.height) {
+			drawMissingEntity(screen, at, 26, label, accent, palette.panel, palette.text)
+		}
 	}
 	if g.travel.ActiveAutopilot != nil {
-		drawMissingEntity(screen, camera.WorldToScreen(*g.travel.ActiveAutopilot), 34, "AUTOPILOT", palette.cyan, palette.panel, palette.text)
+		at := camera.WorldToScreen(*g.travel.ActiveAutopilot)
+		if visibleInViewport(at, 34, g.width, g.height) {
+			drawMissingEntity(screen, at, 34, "AUTOPILOT", palette.cyan, palette.panel, palette.text)
+		}
 	} else if g.travel.OrdinaryDestination != nil {
-		drawMissingEntity(screen, camera.WorldToScreen(*g.travel.OrdinaryDestination), 30, "DESTINATION", palette.amber, palette.panel, palette.text)
+		at := camera.WorldToScreen(*g.travel.OrdinaryDestination)
+		if visibleInViewport(at, 30, g.width, g.height) {
+			drawMissingEntity(screen, at, 30, "DESTINATION", palette.amber, palette.panel, palette.text)
+		}
 	}
 
 	position := movement.Point{}
@@ -818,6 +926,18 @@ func (g *game) Draw(screen *ebiten.Image) {
 	g.drawInterface(screen, palette, now, position, biome)
 	g.frame.Draw = time.Since(drawStarted)
 	g.frame.finish(now)
+}
+
+func shipVisualForEntity(entityID, playerEntityID, selectedShipID string, ships []session.ShipDefinition) string {
+	if entityID != playerEntityID || selectedShipID == "" {
+		return ""
+	}
+	for _, ship := range ships {
+		if ship.ID == selectedShipID {
+			return ship.Visual
+		}
+	}
+	return ""
 }
 
 func biomeAt(position movement.Point, world session.WorldDefinition, biomes []session.BiomeDefinition) session.BiomeDefinition {

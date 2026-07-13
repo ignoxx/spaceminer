@@ -47,7 +47,7 @@ func ClientWindow() Window {
 }
 
 func ShowcaseWindow() Window {
-	return Window{Title: "debug", Width: DefaultWindowWidth, Height: DefaultWindowHeight}
+	return Window{Title: "Spaceminer · Presentation Lab", Width: DefaultWindowWidth, Height: DefaultWindowHeight}
 }
 
 func (w Window) Validate() error {

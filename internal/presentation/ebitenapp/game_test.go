@@ -46,6 +46,19 @@ func TestShipHitTestingExcludesOwnShipAndCapturesOtherEntity(t *testing.T) {
 	}
 }
 
+func TestConnectedShipVisualUsesAuthoritativeSelectedShipWhereKnown(t *testing.T) {
+	ships := []session.ShipDefinition{{ID: "starter", Visual: "images/ships/starter.png"}}
+	if got := shipVisualForEntity("player-entity", "player-entity", "starter", ships); got != "images/ships/starter.png" {
+		t.Fatalf("local ship visual = %q", got)
+	}
+	if got := shipVisualForEntity("other-entity", "player-entity", "starter", ships); got != "" {
+		t.Fatalf("unknown remote ship invented visual %q", got)
+	}
+	if got := shipVisualForEntity("player-entity", "player-entity", "unknown", ships); got != "" {
+		t.Fatalf("unknown selected ship invented visual %q", got)
+	}
+}
+
 func TestStationWorkspaceOwnsInputAndUsesProgressiveTabs(t *testing.T) {
 	g := &game{settings: DefaultSettings(), stationOpen: true, station: &spaceminerpb.StationState{Docked: true, OwnedShips: []*spaceminerpb.OwnedShip{{ShipId: "starter", Usable: true}}}}
 	layout := layoutFor(2560, 1440, 1)
