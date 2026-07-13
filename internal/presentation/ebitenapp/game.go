@@ -41,6 +41,7 @@ type game struct {
 	input               gameclient.DestinationInput
 	flights             map[string]*gameclient.Flight
 	asteroids           map[string]asteroidView
+	activeMining        map[string]string
 	content             sessionContent
 	credits             uint64
 	personalMap         exploration.Map
@@ -83,6 +84,7 @@ type game struct {
 	seenNotifications   map[string]struct{}
 	width, height       int
 	frame               frameStats
+	render              renderFrameStats
 	updateStarted       time.Time
 	rebindingAction     string
 	bindingFeedback     string
@@ -157,7 +159,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	ebiten.SetVsyncEnabled(settings.VSync)
 	g := &game{
 		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
-		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
+		asteroids: make(map[string]asteroidView), activeMining: make(map[string]string), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
 		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
 	}
 	runErr := ebiten.RunGame(g)
@@ -187,6 +189,7 @@ func (g *game) Update() error {
 			if event.Recovery != nil {
 				g.flights = make(map[string]*gameclient.Flight)
 				g.asteroids = make(map[string]asteroidView)
+				g.activeMining = make(map[string]string)
 				g.travel = recoveredTravel(event.Recovery.Interest.Entities, g.session.Initial.World.PlayerShipID)
 				for _, update := range event.Recovery.Interest.Entities {
 					start, destination := movement.Dequantize(update.Start.X, update.Start.Y), movement.Dequantize(update.Destination.X, update.Destination.Y)
@@ -212,6 +215,14 @@ func (g *game) Update() error {
 			}
 			if event.Asteroid != nil {
 				g.asteroids[event.Asteroid.AsteroidId] = asteroidView{state: event.Asteroid, receivedAt: now}
+				continue
+			}
+			if event.Mining != nil {
+				if event.Mining.Active {
+					g.activeMining[event.Mining.ShipId] = event.Mining.AsteroidId
+				} else {
+					delete(g.activeMining, event.Mining.ShipId)
+				}
 				continue
 			}
 			if event.PublicContent != nil {
@@ -865,6 +876,8 @@ func (g *game) Draw(screen *ebiten.Image) {
 		return
 	}
 	camera := g.camera(now)
+	worldStarted := time.Now()
+	g.render = renderFrameStats{TotalObjects: 1 + len(g.flights) + len(g.asteroids), TotalPlayerShips: len(g.flights)}
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
 	stationAt := camera.WorldToScreen(station)
 	if visibleInViewport(stationAt, float32(g.content.world.SafeZoneRadius*camera.Scale*2), g.width, g.height) {
@@ -872,6 +885,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 	}
 	if visibleInViewport(stationAt, 80, g.width, g.height) {
 		g.drawPresentationObject(screen, stationAt, 80, g.content.world.StationName, g.content.world.StationVisual, palette.cyan, palette)
+		g.render.DrawnObjects++
 	}
 	for id, flight := range g.flights {
 		state := flight.State.At(now)
@@ -882,6 +896,8 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 		if visibleInViewport(at, 56, g.width, g.height) {
 			g.drawPresentationObject(screen, at, 56, "SHIP", shipVisualForEntity(id, g.session.Initial.World.PlayerShipID, g.currentShipID, g.content.ships), clr, palette)
+			g.render.DrawnObjects++
+			g.render.DrawnPlayerShips++
 		}
 	}
 	for _, asteroid := range g.asteroids {
@@ -893,8 +909,21 @@ func (g *game) Draw(screen *ebiten.Image) {
 		at := camera.WorldToScreen(position)
 		if visibleInViewport(at, 44, g.width, g.height) {
 			g.drawPresentationObject(screen, at, 44, label, g.content.asteroidVisuals[asteroid.state.FamilyId], palette.amber, palette)
+			g.render.DrawnObjects++
 		}
 	}
+	effectsStarted := time.Now()
+	for shipID, asteroidID := range g.activeMining {
+		flight := g.flights[shipID]
+		asteroid, ok := g.asteroids[asteroidID]
+		if flight != nil && ok {
+			from := camera.WorldToScreen(flight.State.At(now).Position)
+			to := camera.WorldToScreen(gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now))
+			drawMiningBeam(screen, from, to, g.effectTime, palette.cyan)
+			g.render.ActiveEffects++
+		}
+	}
+	g.render.Effects = time.Since(effectsStarted)
 	for id, saved := range g.personalMap.Destinations {
 		label := "SAVED " + id
 		accent := palette.muted
@@ -923,9 +952,17 @@ func (g *game) Draw(screen *ebiten.Image) {
 		position = flight.State.At(now).Position
 	}
 	biome := biomeAt(position, g.content.world, g.content.biomes)
+	g.render.World = time.Since(worldStarted)
+	uiStarted := time.Now()
 	g.drawInterface(screen, palette, now, position, biome)
+	g.render.UI = time.Since(uiStarted)
 	g.frame.Draw = time.Since(drawStarted)
 	g.frame.finish(now)
+}
+
+func drawMiningBeam(screen *ebiten.Image, from, to presentation.Point, elapsed float64, clr color.RGBA) {
+	pulse := float32(4 + 2*math.Sin(elapsed*8))
+	vector.StrokeLine(screen, from.X, from.Y, to.X, to.Y, pulse, clr, true)
 }
 
 func shipVisualForEntity(entityID, playerEntityID, selectedShipID string, ships []session.ShipDefinition) string {

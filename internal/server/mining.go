@@ -239,6 +239,7 @@ func (w *worldActor) setMiningIntent(ctx *actor.Context, sessionID string, reque
 
 func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
 	targeted := make(map[string]bool)
+	changedAsteroids := make(map[string]*mining.Asteroid)
 	for _, connected := range w.sessions {
 		player := w.miners[connected.shipID]
 		asteroid := w.asteroids[player.TargetID]
@@ -249,7 +250,10 @@ func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
 		wasActive, oldEnergy := player.MiningActive, player.Energy
 		result := mining.Step(player, asteroid, w.lootFor(asteroid.FamilyID), worldTickInterval, now, w.random)
 		if result.Changed {
-			w.publishAsteroid(ctx, asteroid)
+			// Many players may mine one shared asteroid during the same fixed
+			// tick. Publish its final authoritative state once, not one
+			// intermediate essential message per miner.
+			changedAsteroids[asteroid.ID] = asteroid
 		}
 		if wasActive != player.MiningActive {
 			w.publishMining(ctx, MiningStateUpdate{ShipID: connected.shipID, AsteroidID: player.TargetID, Active: player.MiningActive})
@@ -278,6 +282,9 @@ func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
 			ctx.Send(connected.actor, cargoUpdate(player))
 			ctx.Send(connected.actor, LootUpdate{Extracted: maps.Clone(result.Extracted)})
 		}
+	}
+	for _, asteroid := range changedAsteroids {
+		w.publishAsteroid(ctx, asteroid)
 	}
 	for id, asteroid := range w.asteroids {
 		if targeted[id] {

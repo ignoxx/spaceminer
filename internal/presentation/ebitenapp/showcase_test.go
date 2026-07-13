@@ -34,6 +34,20 @@ func TestViewportCullingKeepsEveryVisiblePlayer(t *testing.T) {
 	}
 }
 
+func TestBenchmarkDistributionReportsTailLatency(t *testing.T) {
+	value := benchmarkDistribution([]float64{1, 2, 3, 4, 10})
+	if value.P50 != 3 || value.P95 != 10 || value.P99 != 10 || value.Max != 10 {
+		t.Fatalf("distribution = %+v", value)
+	}
+}
+
+func TestBenchmarkMinimumCannotBeHiddenByOneGoodFrame(t *testing.T) {
+	minimum := sampledMinimum(101, 99)
+	if minimum != 99 {
+		t.Fatalf("sampled minimum = %d, want 99", minimum)
+	}
+}
+
 func TestConnectedSceneCannotAcquireShowcaseFixtures(t *testing.T) {
 	if presentation.NewConnectedScene().IsShowcase() {
 		t.Fatal("connected scene contains deterministic fixture state")

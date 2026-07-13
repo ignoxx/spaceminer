@@ -146,6 +146,7 @@ type Application struct {
 	closing              bool
 	engine               *actor.Engine
 	world                *actor.PID
+	worldTicker          *actor.PID
 	sessions             *actor.PID
 	persistence          *actor.PID
 	chat                 *actor.PID
@@ -214,6 +215,7 @@ func NewWithRepository(config Config, snapshot *gamecontent.Snapshot, repository
 	if err != nil {
 		return nil, err
 	}
+	metrics := &serverMetrics{}
 	app := &Application{
 		ready:                make(chan struct{}),
 		stopped:              make(chan struct{}),
@@ -222,10 +224,10 @@ func NewWithRepository(config Config, snapshot *gamecontent.Snapshot, repository
 		chatConfig:           config.Chat,
 		worldConfig:          config.World,
 		explorationTileSize:  config.ExplorationTileSize,
-		metrics:              &serverMetrics{},
+		metrics:              metrics,
 		compatibilityVersion: config.CompatibilityVersion,
 		identityProvider:     config.IdentityProvider,
-		repository:           repository,
+		repository:           metricsRepository{next: repository, metrics: metrics},
 		logger:               logger,
 		activator:            activator,
 	}
@@ -255,7 +257,7 @@ func (a *Application) ProposeContent(snapshot *gamecontent.Snapshot) error {
 	if a.engine == nil || a.world == nil || a.closing {
 		return fmt.Errorf("server application is not running")
 	}
-	a.engine.Send(a.world, proposeContent{snapshot: snapshot})
+	sendWorldEngine(a.engine, a.world, a.metrics, proposeContent{snapshot: snapshot})
 	return nil
 }
 
@@ -278,6 +280,7 @@ func (a *Application) Start() error {
 		a.producer = newWorldActor(a.ready, a.stopped, a.config, a.worldConfig, a.explorationTileSize, a.metrics, a.activator, a.persistence, a.recovery)
 	}
 	a.world = engine.Spawn(a.producer, "world", actor.WithID("root"))
+	a.worldTicker = engine.Spawn(newWorldTickerActor(a.world, a.metrics), "world-ticker", actor.WithID("root"))
 	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.chat, a.identityProvider, a.metrics, a.explorationTileSize), "sessions", actor.WithID("root"))
 	a.started = true
 	return nil
@@ -308,12 +311,13 @@ func (a *Application) Close(ctx context.Context) error {
 	}
 	a.closing = true
 	if a.shutdown == nil {
-		engine, worldActor, persistenceActor, chatActor, recoveryActor := a.engine, a.world, a.persistence, a.chat, a.recovery
+		engine, worldActor, worldTicker, persistenceActor, chatActor, recoveryActor := a.engine, a.world, a.worldTicker, a.persistence, a.chat, a.recovery
 		combined := make(chan struct{})
 		go func() {
 			// HTTP ingress has already stopped before Application.Close. Drain the
 			// authoritative world first, then give persistence its independent ADR
 			// deadline, and finally stop the remaining connection/chat actors.
+			<-engine.Poison(worldTicker).Done()
 			<-engine.Poison(worldActor).Done()
 			persistenceCtx, cancelPersistence := context.WithTimeout(context.Background(), 10*time.Second)
 			drained := make(chan struct{})
@@ -383,7 +387,6 @@ type worldActor struct {
 	grid                *interest.Grid
 	config              InterestConfig
 	tick                uint64
-	ticker              actor.SendRepeater
 	metrics             *serverMetrics
 	lastTickAt          time.Time
 	lastRadiationAt     time.Time
@@ -514,6 +517,11 @@ type requestSafeLogout struct {
 	queuedAt  time.Time
 }
 type simulationTick struct{}
+type trackedWorldMessage struct {
+	queuedAt time.Time
+	payload  any
+}
+type worldTickPulse struct{}
 type forceRecoverySnapshot struct{ done chan<- struct{} }
 type recoverySnapshotStored struct{ done chan<- struct{} }
 type panicWorldActor struct{}
@@ -617,6 +625,44 @@ const (
 	maxRadiationStep  = time.Second
 )
 
+func sendWorld(ctx *actor.Context, world *actor.PID, metrics *serverMetrics, payload any) {
+	if metrics == nil {
+		ctx.Send(world, payload)
+		return
+	}
+	metrics.worldMessageQueued()
+	ctx.Send(world, trackedWorldMessage{queuedAt: time.Now(), payload: payload})
+}
+
+func sendWorldEngine(engine *actor.Engine, world *actor.PID, metrics *serverMetrics, payload any) {
+	if metrics == nil {
+		engine.Send(world, payload)
+		return
+	}
+	metrics.worldMessageQueued()
+	engine.Send(world, trackedWorldMessage{queuedAt: time.Now(), payload: payload})
+}
+
+type worldTickerActor struct {
+	world   *actor.PID
+	metrics *serverMetrics
+	ticker  actor.SendRepeater
+}
+
+func newWorldTickerActor(world *actor.PID, metrics *serverMetrics) actor.Producer {
+	return func() actor.Receiver { return &worldTickerActor{world: world, metrics: metrics} }
+}
+func (a *worldTickerActor) Receive(ctx *actor.Context) {
+	switch ctx.Message().(type) {
+	case actor.Started:
+		a.ticker = ctx.SendRepeat(ctx.PID(), worldTickPulse{}, worldTickInterval)
+	case worldTickPulse:
+		sendWorld(ctx, a.world, a.metrics, simulationTick{})
+	case actor.Stopped:
+		a.ticker.Stop()
+	}
+}
+
 func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldConfig WorldConfig, explorationTileSize float64, metrics *serverMetrics, content *gamecontent.Activator, persistenceActor, recoveryActor *actor.PID) actor.Producer {
 	readyOnce, stoppedOnce := &sync.Once{}, &sync.Once{}
 	return func() actor.Receiver {
@@ -635,26 +681,30 @@ func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldC
 }
 
 func (w *worldActor) Receive(ctx *actor.Context) {
+	message := ctx.Message()
+	if tracked, ok := message.(trackedWorldMessage); ok {
+		w.metrics.worldMessageHandled(tracked.queuedAt)
+		message = tracked.payload
+	}
 	if w.recovering {
-		switch ctx.Message().(type) {
+		switch message.(type) {
 		case actor.Started, actor.Stopped, loadedWorldRecoverySnapshot:
 		default:
-			w.recoveryPending = append(w.recoveryPending, ctx.Message())
+			w.recoveryPending = append(w.recoveryPending, message)
 			return
 		}
 	}
-	switch ctx.Message().(type) {
+	switch message.(type) {
 	case actor.Started:
 		// The Ark world is created and remains reachable only inside WorldActor.
 		w.world = ecs.NewWorld()
 		w.asteroidMap = ecs.NewMap1[asteroidComponent](w.world)
 		w.lastTickAt = time.Now()
 		w.lastRadiationAt = w.lastTickAt
-		w.ticker = ctx.SendRepeat(ctx.PID(), simulationTick{}, worldTickInterval)
 		w.recovering = true
-		ctx.Send(w.recovery, loadWorldRecoverySnapshot{replyTo: ctx.PID()})
+		ctx.Send(w.recovery, loadWorldRecoverySnapshot{replyTo: ctx.PID(), worldMetrics: w.metrics})
 	case loadedWorldRecoverySnapshot:
-		loaded := ctx.Message().(loadedWorldRecoverySnapshot)
+		loaded := message.(loadedWorldRecoverySnapshot)
 		if loaded.found {
 			w.restoreRecoverySnapshot(loaded.snapshot)
 		}
@@ -664,15 +714,13 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		pending := w.recoveryPending
 		w.recoveryPending = nil
 		for _, message := range pending {
-			ctx.Send(ctx.PID(), message)
+			sendWorld(ctx, ctx.PID(), w.metrics, message)
 		}
 	case actor.Stopped:
-		w.ticker.Stop()
 		w.world = nil
 		w.stoppedOnce.Do(func() { close(w.stopped) })
 	case enterUniverse:
-		request := ctx.Message().(enterUniverse)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(enterUniverse)
 		w.nextSession++
 		if request.identity.AccountID == "" {
 			identity, err := session.AuthenticateDevelopment(request.localIdentity, w.nextSession)
@@ -689,9 +737,9 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			w.finishUniverseEntry(ctx, pending, account)
 			return
 		}
-		ctx.Send(w.persistence, loadAccount{accountID: request.identity.AccountID, replyTo: ctx.PID(), request: pending})
+		ctx.Send(w.persistence, loadAccount{accountID: request.identity.AccountID, replyTo: ctx.PID(), request: pending, worldMetrics: w.metrics})
 	case accountLoaded:
-		loaded := ctx.Message().(accountLoaded)
+		loaded := message.(accountLoaded)
 		if loaded.err != nil {
 			ctx.Send(loaded.request.session, universeEntryRejected{reason: "could not load account progression"})
 			return
@@ -703,12 +751,12 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.progression[loaded.account.AccountID] = loaded.account
 		w.finishUniverseEntry(ctx, loaded.request, loaded.account)
 	case purchaseShip:
-		r := ctx.Message().(purchaseShip)
+		r := message.(purchaseShip)
 		w.beginPurchase(ctx, r)
 	case purchaseReserved:
-		w.finishPurchase(ctx, ctx.Message().(purchaseReserved))
+		w.finishPurchase(ctx, message.(purchaseReserved))
 	case selectHangarShip:
-		r := ctx.Message().(selectHangarShip)
+		r := message.(selectHangarShip)
 		connected, live := w.sessions[r.sessionID]
 		if !live {
 			break
@@ -731,18 +779,17 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		ctx.Send(connected.actor, ShipSelectionResult{Accepted: true, ShipID: r.shipID})
 		w.publishStationState(ctx, connected)
 	case socialQuery:
-		q := ctx.Message().(socialQuery)
-		ctx.Send(w.persistence, loadSocialProgression{replyTo: ctx.PID(), request: q})
+		q := message.(socialQuery)
+		ctx.Send(w.persistence, loadSocialProgression{replyTo: ctx.PID(), request: q, worldMetrics: w.metrics})
 	case socialProgressionLoaded:
-		w.publishSocial(ctx, ctx.Message().(socialProgressionLoaded))
+		w.publishSocial(ctx, message.(socialProgressionLoaded))
 	case requestStationState:
-		request := ctx.Message().(requestStationState)
+		request := message.(requestStationState)
 		if connected, ok := w.sessions[request.sessionID]; ok {
 			w.publishStationState(ctx, connected)
 		}
 	case moveTo:
-		request := ctx.Message().(moveTo)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(moveTo)
 		connected, exists := w.sessions[request.sessionID]
 		if !exists {
 			return
@@ -752,8 +799,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		}
 		w.startTravel(ctx, connected, request.destination, request.at, "")
 	case startAutopilot:
-		request := ctx.Message().(startAutopilot)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(startAutopilot)
 		connected, exists := w.sessions[request.sessionID]
 		if !exists || request.savedDestinationID == "" {
 			return
@@ -765,14 +811,12 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		}
 		w.startTravel(ctx, connected, saved.Point, request.at, request.savedDestinationID)
 	case stopAutopilot:
-		request := ctx.Message().(stopAutopilot)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(stopAutopilot)
 		if connected, exists := w.sessions[request.sessionID]; exists {
 			w.interruptAutopilot(connected.shipID, time.Now())
 		}
 	case selectTarget:
-		request := ctx.Message().(selectTarget)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(selectTarget)
 		connected, exists := w.sessions[request.sessionID]
 		if !exists || (request.asteroidID != "" && w.asteroids[request.asteroidID] == nil) {
 			return
@@ -780,20 +824,16 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.interruptAutopilot(connected.shipID, time.Now())
 		w.selectTarget(ctx, request.sessionID, request.asteroidID)
 	case startMining:
-		request := ctx.Message().(startMining)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(startMining)
 		w.setMiningIntent(ctx, request.sessionID, true)
 	case stopMining:
-		request := ctx.Message().(stopMining)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(stopMining)
 		w.setMiningIntent(ctx, request.sessionID, false)
 	case sellCargo:
-		request := ctx.Message().(sellCargo)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(sellCargo)
 		w.sellCargo(ctx, request.sessionID, time.Now())
 	case saveCoordinate:
-		request := ctx.Message().(saveCoordinate)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(saveCoordinate)
 		connected, ok := w.sessions[request.sessionID]
 		if !ok {
 			return
@@ -813,8 +853,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		ctx.Send(w.persistence, persistCoordinate{accountID: connected.accountID, kind: request.kind, value: request.value})
 		ctx.Send(connected.actor, PersonalMapUpdate{Map: account.PersonalMap.Clone()})
 	case leaveUniverse:
-		request := ctx.Message().(leaveUniverse)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(leaveUniverse)
 		connected, exists := w.sessions[request.sessionID]
 		if !exists {
 			return
@@ -829,8 +868,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			w.disconnected[connected.shipID] = time.Now().Add(w.config.DisconnectGrace)
 		}
 	case requestSafeLogout:
-		request := ctx.Message().(requestSafeLogout)
-		w.metrics.worldMessageHandled(request.queuedAt)
+		request := message.(requestSafeLogout)
 		w.safeLogout(ctx, request)
 	case simulationTick:
 		startedAt := time.Now()
@@ -903,24 +941,27 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			w.publishDueMovement(ctx, &connected, now)
 			w.sessions[sessionID] = connected
 		}
+		w.metrics.authoritativeShips.Store(int64(len(w.ships)))
+		w.metrics.authoritativeAsteroids.Store(int64(len(w.asteroids)))
+		w.metrics.materializedWorldCells.Store(int64(w.cells.ActiveCellCount()))
 		w.metrics.observeWorldTick(time.Since(startedAt))
 	case forceRecoverySnapshot:
-		request := ctx.Message().(forceRecoverySnapshot)
-		ctx.Send(w.recovery, storeWorldRecoverySnapshot{snapshot: w.recoverySnapshot(time.Now()), replyTo: ctx.PID(), done: request.done})
+		request := message.(forceRecoverySnapshot)
+		ctx.Send(w.recovery, storeWorldRecoverySnapshot{snapshot: w.recoverySnapshot(time.Now()), replyTo: ctx.PID(), done: request.done, worldMetrics: w.metrics})
 	case recoverySnapshotStored:
-		close(ctx.Message().(recoverySnapshotStored).done)
+		close(message.(recoverySnapshotStored).done)
 	case panicWorldActor:
 		panic("injected world actor panic")
 	case proposeContent:
-		_ = w.content.Propose(ctx.Message().(proposeContent).snapshot)
+		_ = w.content.Propose(message.(proposeContent).snapshot)
 	case setShipCondition:
-		request := ctx.Message().(setShipCondition)
+		request := message.(setShipCondition)
 		if player := w.miners[request.shipID]; player != nil {
 			player.Hull = max(0, min(request.hull, player.MaxHull))
 			player.Energy = max(0, min(request.energy, player.BatteryCapacity))
 		}
 	case setShipCargo:
-		request := ctx.Message().(setShipCargo)
+		request := message.(setShipCargo)
 		if player := w.miners[request.shipID]; player != nil {
 			player.Cargo = maps.Clone(request.items)
 			player.CargoUsed = 0
@@ -929,7 +970,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			}
 		}
 	case inspectExpedition:
-		request := ctx.Message().(inspectExpedition)
+		request := message.(inspectExpedition)
 		shipID := "ship:" + request.accountID
 		player := w.miners[shipID]
 		value := expeditionSnapshot{Docked: w.expeditions[shipID] == nil, ShipID: w.shipDefinitions[shipID], Account: w.progression[request.accountID]}
@@ -1139,7 +1180,7 @@ func (w *worldActor) beginPurchase(ctx *actor.Context, request purchaseShip) {
 	}
 	operationID := fmt.Sprintf("%x", b)
 	p := persistence.Purchase{OperationID: operationID, AccountID: accountID, ShipID: shipID, Cost: definition.CreditCost}
-	ctx.Send(w.persistence, reservePurchase{purchase: p, replyTo: ctx.PID(), request: request})
+	ctx.Send(w.persistence, reservePurchase{purchase: p, replyTo: ctx.PID(), request: request, worldMetrics: w.metrics})
 }
 
 func (w *worldActor) finishPurchase(ctx *actor.Context, reserved purchaseReserved) {
