@@ -1,4 +1,4 @@
-.PHONY: download build format test vet validate run-server run-client run-two-clients run-showcase run-bot load-test performance-gate run-test
+.PHONY: download build format test vet validate run-server run-client run-two-clients run-showcase run-bot load-test performance-gate release-server release-smoke run-test
 
 SERVER_ARGS ?=
 CLIENT_ARGS ?=
@@ -53,5 +53,12 @@ load-test:
 
 performance-gate:
 	@scripts/run-performance-gate.sh
+
+release-server:
+	@scripts/build-linux-server.sh
+	@scripts/verify-release.sh dist/linux-server
+
+release-smoke:
+	@scripts/run-release-smoke.sh
 
 run-test: test

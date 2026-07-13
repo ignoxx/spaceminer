@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/presentation"
 	"github.com/ignoxx/spaceminer/internal/presentation/ebitenapp"
 	"github.com/ignoxx/spaceminer/internal/session"
+	"github.com/ignoxx/spaceminer/internal/steamclient"
 )
 
 func main() {
@@ -24,6 +26,8 @@ func main() {
 	serverAddress := flag.String("server", foundation.DefaultServerAddress, "selected game server WebSocket address")
 	assetRoot := flag.String("assets", defaultAssetRoot, "loose client asset directory")
 	localIdentity := flag.String("identity", session.DefaultLocalIdentity, "local development player identity")
+	authMode := flag.String("auth", "dev", "identity provider: dev or steam")
+	steamIdentity := flag.String("steam-web-api-identity", "", "identity passed to Steam GetAuthTicketForWebApi")
 	windowWidth := flag.Int("window-width", foundation.DefaultWindowWidth, "client window width")
 	windowHeight := flag.Int("window-height", foundation.DefaultWindowHeight, "client window height")
 	windowX := flag.Int("window-x", -1, "client window horizontal position; requires -window-y")
@@ -51,7 +55,24 @@ func main() {
 		os.Exit(1)
 	}
 	connectCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	connected, err := gameclient.Connect(connectCtx, *serverAddress, *localIdentity)
+	var connected *gameclient.GameSession
+	switch *authMode {
+	case "dev":
+		connected, err = gameclient.Connect(connectCtx, *serverAddress, *localIdentity)
+	case "steam":
+		if *steamIdentity == "" {
+			err = fmt.Errorf("Steam Web API identity is required")
+			break
+		}
+		var tickets *steamclient.TicketSource
+		tickets, err = steamclient.NewTicketSource()
+		if err == nil {
+			defer tickets.Close()
+			connected, err = gameclient.ConnectAuthenticated(connectCtx, *serverAddress, gameclient.SteamAuthenticator{Identity: *steamIdentity, Tickets: tickets})
+		}
+	default:
+		err = fmt.Errorf("invalid authentication mode %q", *authMode)
+	}
 	cancel()
 	if err != nil {
 		slog.Error("could not enter universe", "err", err)

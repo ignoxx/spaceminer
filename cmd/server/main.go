@@ -15,9 +15,11 @@ import (
 
 func main() {
 	config := server.DefaultConfig()
+	flag.BoolVar(&config.Production, "production", false, "enforce fail-closed production startup requirements")
 	authMode := flag.String("auth", "dev", "identity provider: dev or steam")
 	steamAppID := flag.Uint("steam-app-id", 0, "Steam application ID (production Steam auth)")
 	steamIdentity := flag.String("steam-web-api-identity", "", "identity passed to Steam GetAuthTicketForWebApi and AuthenticateUserTicket")
+	preflight := flag.Bool("preflight", false, "validate production startup without opening player ingress")
 	flag.DurationVar(&config.ShutdownTimeout, "shutdown-timeout", config.ShutdownTimeout, "maximum graceful shutdown time")
 	flag.StringVar(&config.ListenAddress, "listen", config.ListenAddress, "HTTP address for the game WebSocket")
 	flag.StringVar(&config.MetricsListenAddress, "metrics-listen", config.MetricsListenAddress, "loopback HTTP address for load metrics")
@@ -41,6 +43,10 @@ func main() {
 	flag.Uint64Var(&config.Interest.FarUpdateEveryTicks, "interest-far-update-ticks", config.Interest.FarUpdateEveryTicks, "far-tier update interval in world ticks")
 	flag.DurationVar(&config.Interest.DisconnectGrace, "disconnect-grace", config.Interest.DisconnectGrace, "time an unexpectedly disconnected ship remains in the live world")
 	flag.Parse()
+	if config.Production && *authMode == "dev" {
+		slog.Error("invalid production configuration", "err", "production requires -auth steam")
+		os.Exit(1)
+	}
 	switch *authMode {
 	case "dev":
 		config.IdentityProvider = session.DevAuthProvider{}
@@ -53,9 +59,32 @@ func main() {
 	if chatAdmins != "" {
 		config.Chat.AdministratorAccountIDs = strings.Split(chatAdmins, ",")
 	}
+	if config.Production {
+		reloadSignals := make(chan os.Signal, 1)
+		signal.Notify(reloadSignals, syscall.Signal(1)) // SIGHUP on the Linux release host.
+		defer signal.Stop(reloadSignals)
+		updates := make(chan struct{}, 1)
+		config.ContentUpdates = updates
+		go func() {
+			for range reloadSignals {
+				select {
+				case updates <- struct{}{}:
+				default:
+				}
+			}
+		}()
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *preflight {
+		if err := server.Preflight(ctx, config, slog.Default()); err != nil {
+			slog.Error("server preflight failed", "err", err)
+			os.Exit(1)
+		}
+		slog.Info("server preflight passed")
+		return
+	}
 
 	if err := server.Run(ctx, config, slog.Default()); err != nil {
 		slog.Error("server stopped with an error", "err", err)

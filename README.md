@@ -66,3 +66,7 @@ the loopback-only address `127.0.0.1:8081`.
 ```sh
 make validate
 ```
+
+Production Windows/Steam packaging, Linux single-host startup, live balance
+updates, backup/restore verification, and release smoke are documented in
+[`docs/release.md`](docs/release.md).

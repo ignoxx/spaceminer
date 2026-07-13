@@ -147,6 +147,24 @@ func TestSQLiteMigrationFailurePreventsRepositoryStartup(t *testing.T) {
 	}
 }
 
+func TestSQLiteUnknownFutureMigrationPreventsRepositoryStartup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "future.db")
+	repository, err := OpenSQLite(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.db.Exec("INSERT INTO schema_migrations(version, name) VALUES(99, '099_future.sql')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if reopened, err := OpenSQLite(context.Background(), path); err == nil {
+		_ = reopened.Close()
+		t.Fatal("database with unknown future migration unexpectedly opened")
+	}
+}
+
 func TestMigrationPlanSortsNumericVersions(t *testing.T) {
 	entries, err := fstest.MapFS{
 		"10_tenth.sql": &fstest.MapFile{},

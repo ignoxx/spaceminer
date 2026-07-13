@@ -13,28 +13,55 @@ import (
 )
 
 func Run(ctx context.Context, config Config, logger *slog.Logger) error {
-	if err := config.Validate(); err != nil {
+	snapshot, repository, err := prepare(ctx, config, logger)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
 	}
+	defer repository.Close()
+	return runPrepared(ctx, config, logger, snapshot, repository)
+}
+
+// Preflight executes every fail-closed startup check through content loading,
+// compatibility validation, migrations, and SQLite integrity without opening
+// player ingress.
+func Preflight(ctx context.Context, config Config, logger *slog.Logger) error {
+	_, repository, err := prepare(ctx, config, logger)
+	if err != nil {
+		return err
+	}
+	return repository.Close()
+}
+
+func prepare(ctx context.Context, config Config, logger *slog.Logger) (*gamecontent.Snapshot, *persistence.SQLiteRepository, error) {
+	if err := config.Validate(); err != nil {
+		return nil, nil, err
+	}
 	if ctx.Err() != nil {
-		return nil
+		return nil, nil, ctx.Err()
 	}
 	sourceRoot, assetRoot := config.ContentDirectory, config.ContentAssetDirectory
 	snapshot, err := gamecontent.Load(sourceRoot, assetRoot)
 	if err != nil {
-		return fmt.Errorf("load startup content: %w", err)
+		return nil, nil, fmt.Errorf("load startup content: %w", err)
 	}
 	if snapshot.CompatibilityVersion() != config.CompatibilityVersion {
-		return fmt.Errorf("load startup content: compatibility version %d does not match server version %d", snapshot.CompatibilityVersion(), config.CompatibilityVersion)
+		return nil, nil, fmt.Errorf("load startup content: compatibility version %d does not match server version %d", snapshot.CompatibilityVersion(), config.CompatibilityVersion)
 	}
 	for _, warning := range snapshot.Warnings() {
 		logger.Warn("content validation warning", "warning", warning)
 	}
 	repository, err := persistence.OpenSQLite(ctx, config.DatabasePath)
 	if err != nil {
-		return fmt.Errorf("prepare progression persistence before player ingress: %w", err)
+		return nil, nil, fmt.Errorf("prepare progression persistence before player ingress: %w", err)
 	}
-	defer repository.Close()
+	return snapshot, repository, nil
+}
+
+func runPrepared(ctx context.Context, config Config, logger *slog.Logger, snapshot *gamecontent.Snapshot, repository *persistence.SQLiteRepository) error {
+	sourceRoot, assetRoot := config.ContentDirectory, config.ContentAssetDirectory
 	app, err := NewWithRepository(config, snapshot, repository, logger)
 	if err != nil {
 		return fmt.Errorf("configure content activation: %w", err)
@@ -68,11 +95,30 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 			}
 		}()
 	}
+	if config.ContentUpdates != nil {
+		go func() {
+			for range config.ContentUpdates {
+				candidate, loadErr := gamecontent.Load(sourceRoot, assetRoot)
+				if loadErr != nil {
+					logger.Error("production content update rejected; previous snapshot remains active", "err", loadErr)
+					continue
+				}
+				if proposeErr := app.ProposeContent(candidate); proposeErr != nil {
+					logger.Error("production content update rejected; previous snapshot remains active", "err", proposeErr)
+					continue
+				}
+				logger.Info("validated production content update queued for the next world-tick boundary", "version", candidate.Version(), "public_version", candidate.PublicVersion())
+			}
+		}()
+	}
 	gameServer := &http.Server{Addr: config.ListenAddress, Handler: NewHTTPHandler(app, logger, config.CompatibilityVersion)}
-	metricsServer := &http.Server{Addr: config.MetricsListenAddress, Handler: NewMetricsHTTPHandler(app, logger)}
+	var metricsServer *http.Server
 	serveErrors := make(chan error, 2)
 	go func() { serveErrors <- gameServer.ListenAndServe() }()
-	go func() { serveErrors <- metricsServer.ListenAndServe() }()
+	if config.MetricsListenAddress != "" {
+		metricsServer = &http.Server{Addr: config.MetricsListenAddress, Handler: NewMetricsHTTPHandler(app, logger)}
+		go func() { serveErrors <- metricsServer.ListenAndServe() }()
+	}
 
 	select {
 	case <-app.Ready():
@@ -94,7 +140,10 @@ func Run(ctx context.Context, config Config, logger *slog.Logger) error {
 
 	serverShutdownCtx, cancelServer := context.WithTimeout(context.Background(), config.ShutdownTimeout)
 	gameServerShutdownErr := gameServer.Shutdown(serverShutdownCtx)
-	metricsServerShutdownErr := metricsServer.Shutdown(serverShutdownCtx)
+	var metricsServerShutdownErr error
+	if metricsServer != nil {
+		metricsServerShutdownErr = metricsServer.Shutdown(serverShutdownCtx)
+	}
 	cancelServer()
 	actorShutdownCtx, cancelActor := context.WithTimeout(context.Background(), config.ShutdownTimeout)
 	actorShutdownErr := app.Close(actorShutdownCtx)
