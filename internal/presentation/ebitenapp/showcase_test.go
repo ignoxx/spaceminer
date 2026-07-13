@@ -2,9 +2,14 @@ package ebitenapp
 
 import (
 	"math"
+	"path/filepath"
+	"reflect"
 	"testing"
+	"time"
 
+	"github.com/ignoxx/spaceminer/internal/assets"
 	"github.com/ignoxx/spaceminer/internal/presentation"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
 func TestShowcaseMotionUsesElapsedSeconds(t *testing.T) {
@@ -37,3 +42,63 @@ func TestConnectedSceneCannotAcquireShowcaseFixtures(t *testing.T) {
 		t.Fatal("offline scene missing showcase fixture state")
 	}
 }
+
+func TestConnectedRuntimeUsesConfiguredAssetRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "selected-assets")
+	if runtime := newConnectedAssetRuntime(root); runtime.root != root {
+		t.Fatalf("connected asset root = %q, want %q", runtime.root, root)
+	}
+}
+
+func TestSelectableShowcaseUIStatesHaveDistinctTruthfulRendererInput(t *testing.T) {
+	expedition := showcaseHUDFor("EXPEDITION HUD")
+	full := showcaseHUDFor("CARGO FULL")
+	discovery := showcaseHUDFor("DISCOVERY")
+	achievement := showcaseHUDFor("ACHIEVEMENT")
+	if full.Cargo != full.CargoCapacity || full.Notice == "" {
+		t.Fatalf("cargo-full renderer input = %+v", full)
+	}
+	if discovery.NoticeKind != notificationDiscovery || discovery.Notice == "" {
+		t.Fatalf("discovery renderer input = %+v", discovery)
+	}
+	if achievement.NoticeKind != notificationAchievement || achievement.Notice == "" {
+		t.Fatalf("achievement renderer input = %+v", achievement)
+	}
+	if reflect.DeepEqual(expedition, full) || reflect.DeepEqual(discovery, achievement) {
+		t.Fatal("selectable UI states resolve to identical renderer input")
+	}
+}
+
+func TestProductionFactsTriggerEveryRepresentativeCueOnce(t *testing.T) {
+	var triggered []assets.Cue
+	g := &game{settings: DefaultSettings(), cueSink: func(cue assets.Cue) { triggered = append(triggered, cue) }}
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{MiningActive: true})
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{MiningActive: true})
+	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 24, Capacity: 24})
+	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 24, Capacity: 24})
+	g.applyProgressNotification(&spaceminerpb.ProgressNotification{Id: "discovery", Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY, Label: "Ferrite"}, testTime)
+	g.applyProgressNotification(&spaceminerpb.ProgressNotification{Id: "achievement", Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_ACHIEVEMENT, Label: "First Haul"}, testTime)
+	g.applySaleResult(&spaceminerpb.SaleResult{Accepted: true})
+	g.applyShipSelectionResult(&spaceminerpb.ShipSelectionResult{Accepted: true, ShipId: "starter"})
+	want := []assets.Cue{assets.CueMining, assets.CueCargoFull, assets.CueDiscovery, assets.CueAchievement, assets.CueSelling, assets.CueShipSelection}
+	if !reflect.DeepEqual(triggered, want) {
+		t.Fatalf("triggered cues = %v, want %v", triggered, want)
+	}
+}
+
+func TestEffectTimeMatchesWallTimeAcrossFramePartitions(t *testing.T) {
+	oneFrame := advanceEffectTime(0, 1)
+	manyFrames := 0.0
+	for range 20 {
+		manyFrames = advanceEffectTime(manyFrames, .05)
+	}
+	if math.Abs(oneFrame-manyFrames) > 1e-9 {
+		t.Fatalf("effect time one=%v partitioned=%v", oneFrame, manyFrames)
+	}
+	object := presentation.FixtureObject{At: presentation.Point{X: 10, Y: 10}, Orbital: true, OrbitX: 4, OrbitY: 2, PeriodSec: 5}
+	if a, b := fixturePosition(object, oneFrame), fixturePosition(object, manyFrames); math.Abs(float64(a.X-b.X)) > 1e-6 || math.Abs(float64(a.Y-b.Y)) > 1e-6 {
+		t.Fatalf("partitioned orbit positions = %+v and %+v", a, b)
+	}
+}
+
+var testTime = time.Unix(100, 0)

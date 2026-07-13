@@ -42,6 +42,10 @@ func newAssetRuntime(root string) *assetRuntime {
 	return &assetRuntime{root: root, images: map[string]*imageResource{}, shaders: map[string]*shaderResource{}, audio: map[assets.Cue]*assets.CachedFile[io.ReadSeeker]{}, reported: map[string]string{}}
 }
 
+// newConnectedAssetRuntime is the wiring seam that keeps the production
+// renderer on the exact loose asset root selected and validated by cmd/client.
+func newConnectedAssetRuntime(root string) *assetRuntime { return newAssetRuntime(root) }
+
 func (r *assetRuntime) report(key string, err error) {
 	if err == nil {
 		delete(r.reported, key)

@@ -17,6 +17,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	"golang.org/x/image/font/basicfont"
 
+	"github.com/ignoxx/spaceminer/internal/assets"
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/foundation"
@@ -70,6 +71,8 @@ type game struct {
 	starsSurface        *ebiten.Image
 	assets              *assetRuntime
 	showcase            *presentation.ShowcaseFixture
+	currentShipID       string
+	cueSink             func(assets.Cue)
 	effectTime          float64
 	lastShowcaseUpdate  time.Time
 	settings            Settings
@@ -116,7 +119,7 @@ func Run(scene presentation.Scene, window foundation.Window, assetRoot string) e
 	return ebiten.RunGame(&game{scene: scene, showcase: scene.Showcase.Clone(), settings: DefaultSettings(), width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newAssetRuntime(assetRoot)})
 }
 
-func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession) error {
+func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession, assetRoot string) error {
 	if err := window.Validate(); err != nil {
 		return err
 	}
@@ -151,12 +154,11 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	if settings.WindowPositioned {
 		ebiten.SetWindowPosition(settings.WindowX, settings.WindowY)
 	}
-	assetRoot, _ := foundation.ExecutableAssetRoot()
 	ebiten.SetVsyncEnabled(settings.VSync)
 	g := &game{
 		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
 		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
-		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newAssetRuntime(assetRoot),
+		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
 	}
 	runErr := ebiten.RunGame(g)
 	w, h := ebiten.WindowSize()
@@ -231,11 +233,11 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.PlayerMining != nil {
-				g.mining = event.PlayerMining
+				g.applyMiningState(event.PlayerMining)
 				continue
 			}
 			if event.Cargo != nil {
-				g.cargo = event.Cargo
+				g.applyCargoUpdate(event.Cargo)
 				continue
 			}
 			if event.PersonalMap != nil {
@@ -243,15 +245,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.ProgressNotification != nil {
-				if g.seenNotifications == nil {
-					g.seenNotifications = map[string]struct{}{}
-				}
-				if _, seen := g.seenNotifications[event.ProgressNotification.Id]; !seen {
-					if value, ok := notificationFromWire(event.ProgressNotification, now); ok {
-						g.notifications = append(g.notifications, value)
-						g.seenNotifications[event.ProgressNotification.Id] = struct{}{}
-					}
-				}
+				g.applyProgressNotification(event.ProgressNotification, now)
 				continue
 			}
 			if event.ChatMessage != nil {
@@ -277,7 +271,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.SaleResult != nil {
-				g.saleResult = event.SaleResult
+				g.applySaleResult(event.SaleResult)
 				continue
 			}
 			if event.PurchaseResult != nil {
@@ -285,7 +279,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.ShipSelectionResult != nil {
-				g.selectionResult = event.ShipSelectionResult
+				g.applyShipSelectionResult(event.ShipSelectionResult)
 				continue
 			}
 			if event.Profile != nil {
@@ -557,11 +551,89 @@ func (g *game) applyStationState(state *spaceminerpb.StationState) {
 	}
 	changed := g.station == nil || g.station.Docked != state.Docked
 	g.station = state
+	g.currentShipID = state.SelectedShipId
 	g.credits = state.Credits
 	g.stationOpen = state.Docked
 	if changed {
 		slog.Info("station workspace state", "docked", state.Docked, "open", g.stationOpen)
 	}
+}
+
+func (g *game) triggerCue(cue assets.Cue) {
+	if g.cueSink != nil {
+		g.cueSink(cue)
+	}
+	if g.assets != nil {
+		g.assets.play(cue, g.settings.MasterVolume)
+	}
+}
+
+func (g *game) applyMiningState(next *spaceminerpb.PlayerMiningState) {
+	if next == nil {
+		return
+	}
+	if next.MiningActive && (g.mining == nil || !g.mining.MiningActive) {
+		g.triggerCue(assets.CueMining)
+	}
+	g.mining = next
+}
+
+func (g *game) applyCargoUpdate(next *spaceminerpb.CargoUpdate) {
+	if next == nil {
+		return
+	}
+	wasFull := g.cargo != nil && g.cargo.Capacity > 0 && g.cargo.Used >= g.cargo.Capacity
+	isFull := next.Capacity > 0 && next.Used >= next.Capacity
+	if isFull && !wasFull {
+		g.triggerCue(assets.CueCargoFull)
+	}
+	g.cargo = next
+}
+
+func (g *game) applyProgressNotification(value *spaceminerpb.ProgressNotification, now time.Time) {
+	if value == nil {
+		return
+	}
+	if g.seenNotifications == nil {
+		g.seenNotifications = map[string]struct{}{}
+	}
+	if _, seen := g.seenNotifications[value.Id]; seen {
+		return
+	}
+	notification, ok := notificationFromWire(value, now)
+	if !ok {
+		return
+	}
+	g.notifications = append(g.notifications, notification)
+	g.seenNotifications[value.Id] = struct{}{}
+	switch value.Kind {
+	case spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY:
+		g.triggerCue(assets.CueDiscovery)
+	case spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_ACHIEVEMENT:
+		g.triggerCue(assets.CueAchievement)
+	}
+}
+
+func (g *game) applySaleResult(result *spaceminerpb.SaleResult) {
+	if result == nil {
+		return
+	}
+	g.saleResult = result
+	if result.Accepted {
+		g.triggerCue(assets.CueSelling)
+	}
+}
+
+func (g *game) applyShipSelectionResult(result *spaceminerpb.ShipSelectionResult) {
+	if result == nil {
+		return
+	}
+	g.selectionResult = result
+	if !result.Accepted {
+		return
+	}
+	g.currentShipID = result.ShipId
+	g.triggerCue(assets.CueShipSelection)
 }
 
 func (g *game) applyProfile(profile *spaceminerpb.PublicProfile) {
@@ -809,7 +881,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 			clr = palette.amber
 		}
 		if visibleInViewport(at, 56, g.width, g.height) {
-			g.drawPresentationObject(screen, at, 56, "SHIP", "", clr, palette)
+			g.drawPresentationObject(screen, at, 56, "SHIP", shipVisualForEntity(id, g.session.Initial.World.PlayerShipID, g.currentShipID, g.content.ships), clr, palette)
 		}
 	}
 	for _, asteroid := range g.asteroids {
@@ -854,6 +926,18 @@ func (g *game) Draw(screen *ebiten.Image) {
 	g.drawInterface(screen, palette, now, position, biome)
 	g.frame.Draw = time.Since(drawStarted)
 	g.frame.finish(now)
+}
+
+func shipVisualForEntity(entityID, playerEntityID, selectedShipID string, ships []session.ShipDefinition) string {
+	if entityID != playerEntityID || selectedShipID == "" {
+		return ""
+	}
+	for _, ship := range ships {
+		if ship.ID == selectedShipID {
+			return ship.Visual
+		}
+	}
+	return ""
 }
 
 func biomeAt(position movement.Point, world session.WorldDefinition, biomes []session.BiomeDefinition) session.BiomeDefinition {

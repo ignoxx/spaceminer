@@ -16,6 +16,28 @@ import (
 
 var showcaseUIStates = []string{"EXPEDITION HUD", "CARGO FULL", "DISCOVERY", "ACHIEVEMENT"}
 
+type showcaseHUDState struct {
+	Hull, MaxHull        float32
+	Energy, MaxEnergy    float32
+	Cargo, CargoCapacity float32
+	NoticeKind           notificationKind
+	Notice               string
+}
+
+func showcaseHUDFor(name string) showcaseHUDState {
+	state := showcaseHUDState{Hull: 82, MaxHull: 100, Energy: 61, MaxEnergy: 100, Cargo: 18, CargoCapacity: 24}
+	switch name {
+	case "CARGO FULL":
+		state.Cargo = state.CargoCapacity
+		state.NoticeKind, state.Notice = notificationCargo, "Cargo hold full · return to station"
+	case "DISCOVERY":
+		state.NoticeKind, state.Notice = notificationDiscovery, "New discovery · Ferrite"
+	case "ACHIEVEMENT":
+		state.NoticeKind, state.Notice = notificationAchievement, "Achievement unlocked · First Haul"
+	}
+	return state
+}
+
 func (g *game) updateShowcase() error {
 	fixture := g.showcase
 	if fixture == nil {
@@ -25,9 +47,9 @@ func (g *game) updateShowcase() error {
 	if g.lastShowcaseUpdate.IsZero() {
 		g.lastShowcaseUpdate = now
 	}
-	delta := min(.1, now.Sub(g.lastShowcaseUpdate).Seconds())
+	delta := now.Sub(g.lastShowcaseUpdate).Seconds()
 	g.lastShowcaseUpdate = now
-	g.effectTime += delta
+	g.effectTime = advanceEffectTime(g.effectTime, delta)
 	if inpututil.IsKeyJustPressed(ebiten.Key1) {
 		fixture.SelectedShip = (fixture.SelectedShip + 1) % len(fixture.Ships)
 		fixture.Cue = assets.CueShipSelection
@@ -69,9 +91,16 @@ func (g *game) updateShowcase() error {
 		fixture.Bloom = !fixture.Bloom
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeySpace) {
-		g.assets.play(fixture.Cue, g.settings.MasterVolume)
+		g.triggerCue(fixture.Cue)
 	}
 	return nil
+}
+
+func advanceEffectTime(current, elapsedSeconds float64) float64 {
+	if elapsedSeconds <= 0 {
+		return current
+	}
+	return current + elapsedSeconds
 }
 
 func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
@@ -176,16 +205,24 @@ func (g *game) drawShowcaseLab(screen *ebiten.Image, p uiPalette, ship, asteroid
 		}
 		drawText(screen, line, 84, float64(158+i*28), .98, clr)
 	}
-	status := rectangle{x: 1870, y: 60, width: 620, height: 246}
+	state := showcaseHUDFor(g.showcase.UIState)
+	status := rectangle{x: 1870, y: 60, width: 620, height: 320}
 	fillPanel(screen, status, p.panel, p.cyanSoft)
 	drawText(screen, g.showcase.UIState, float64(status.x+26), float64(status.y+24), 1.35, p.text)
-	drawText(screen, "HULL  82 / 100", float64(status.x+26), float64(status.y+72), 1.0, p.text)
-	drawBar(screen, status.x+220, status.y+76, 360, 14, .82, p.amber, p.cyanSoft)
-	drawText(screen, "ENERGY  61 / 100", float64(status.x+26), float64(status.y+112), 1.0, p.text)
-	drawBar(screen, status.x+220, status.y+116, 360, 14, .61, p.cyan, p.cyanSoft)
-	drawText(screen, "CARGO  18 / 24", float64(status.x+26), float64(status.y+152), 1.0, p.text)
-	drawBar(screen, status.x+220, status.y+156, 360, 14, .75, p.text, p.cyanSoft)
-	drawText(screen, "FIXTURE VALUES · SHOWCASE ONLY", float64(status.x+26), float64(status.y+202), .9, p.muted)
+	drawText(screen, fmt.Sprintf("HULL  %.0f / %.0f", state.Hull, state.MaxHull), float64(status.x+26), float64(status.y+72), 1.0, p.text)
+	drawBar(screen, status.x+220, status.y+76, 360, 14, state.Hull/state.MaxHull, p.amber, p.cyanSoft)
+	drawText(screen, fmt.Sprintf("ENERGY  %.0f / %.0f", state.Energy, state.MaxEnergy), float64(status.x+26), float64(status.y+112), 1.0, p.text)
+	drawBar(screen, status.x+220, status.y+116, 360, 14, state.Energy/state.MaxEnergy, p.cyan, p.cyanSoft)
+	drawText(screen, fmt.Sprintf("CARGO  %.0f / %.0f", state.Cargo, state.CargoCapacity), float64(status.x+26), float64(status.y+152), 1.0, p.text)
+	cargoColor := p.text
+	if state.Cargo == state.CargoCapacity {
+		cargoColor = p.amber
+	}
+	drawBar(screen, status.x+220, status.y+156, 360, 14, state.Cargo/state.CargoCapacity, cargoColor, p.cyanSoft)
+	if state.Notice != "" {
+		drawNotificationCard(screen, rectangle{x: status.x + 24, y: status.y + 196, width: status.width - 48, height: 62}, state.NoticeKind, state.Notice, p, 1)
+	}
+	drawText(screen, "FIXTURE VALUES · SHOWCASE ONLY", float64(status.x+26), float64(status.y+280), .9, p.muted)
 }
 
 func fixturePosition(object presentation.FixtureObject, elapsed float64) presentation.Point {

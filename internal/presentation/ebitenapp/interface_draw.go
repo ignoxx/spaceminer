@@ -250,10 +250,14 @@ func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
 func (g *game) drawNotifications(screen *ebiten.Image, p uiPalette, now time.Time) {
 	for i, n := range g.notifications {
 		y := float32(440 + i*72)
-		vector.FillRect(screen, float32(g.width)-520, y, 470, 58, p.panel, false)
-		drawText(screen, string(n.Kind)+"  ◆", float64(g.width-500), float64(y+10), .9*g.settings.TextScale, p.amber)
-		drawText(screen, n.Message, float64(g.width-500), float64(y+32), g.settings.TextScale, p.text)
+		drawNotificationCard(screen, rectangle{x: float32(g.width) - 520, y: y, width: 470, height: 58}, n.Kind, n.Message, p, g.settings.TextScale)
 	}
+}
+
+func drawNotificationCard(screen *ebiten.Image, r rectangle, kind notificationKind, message string, p uiPalette, scale float64) {
+	vector.FillRect(screen, r.x, r.y, r.width, r.height, p.panel, false)
+	drawText(screen, string(kind)+"  ◆", float64(r.x+20), float64(r.y+10), .9*scale, p.amber)
+	drawText(screen, message, float64(r.x+20), float64(r.y+32), scale, p.text)
 }
 
 func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {

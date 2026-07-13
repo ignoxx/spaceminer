@@ -63,7 +63,7 @@ func main() {
 	scene := presentation.NewConnectedScene()
 	reportMissingAssets(*assetRoot, state.Content)
 	slog.Info("client entered universe", "address", *serverAddress, "account_id", state.Identity.AccountID, "content_version", state.Content.Version, "universe_id", state.World.UniverseID)
-	if err := ebitenapp.RunConnected(scene, window, connected); err != nil {
+	if err := ebitenapp.RunConnected(scene, window, connected, *assetRoot); err != nil {
 		slog.Error("client stopped with an error", "err", err)
 		os.Exit(1)
 	}
