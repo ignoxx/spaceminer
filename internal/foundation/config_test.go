@@ -6,12 +6,17 @@ import (
 )
 
 func TestDefaultWindowsUseReferenceAspectRatio(t *testing.T) {
-	for _, window := range []Window{ClientWindow(), ShowcaseWindow()} {
+	windows := []struct {
+		window Window
+		title  string
+	}{{ClientWindow(), "debug"}, {ShowcaseWindow(), "Spaceminer · Presentation Lab"}}
+	for _, fixture := range windows {
+		window := fixture.window
 		if err := window.Validate(); err != nil {
 			t.Fatalf("default window is invalid: %v", err)
 		}
-		if window.Title != "debug" {
-			t.Fatalf("window title = %q, want debug", window.Title)
+		if window.Title != fixture.title {
+			t.Fatalf("window title = %q, want %q", window.Title, fixture.title)
 		}
 		if window.Width*ReferenceHeight != window.Height*ReferenceWidth {
 			t.Fatalf("window %q does not preserve reference aspect ratio", window.Title)

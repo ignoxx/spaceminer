@@ -1,0 +1,11 @@
+//kage:unit pixels
+
+package main
+
+var Time float
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	base := imageSrc0At(srcPos)
+	pulse := 0.985 + 0.015*sin(Time*0.7)
+	return vec4(base.rgb*vec3(pulse, pulse, 1.0), base.a)
+}

@@ -25,7 +25,7 @@ func main() {
 		slog.Warn(ebitenapp.MissingAssetMessage(path))
 	}
 	slog.Info("starting serverless showcase", "networking", false, "authentication", false)
-	if err := ebitenapp.Run(scene, foundation.ShowcaseWindow()); err != nil {
+	if err := ebitenapp.Run(scene, foundation.ShowcaseWindow(), *assetRoot); err != nil {
 		slog.Error("showcase stopped with an error", "err", err)
 		os.Exit(1)
 	}

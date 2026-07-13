@@ -1,6 +1,44 @@
 # Client asset bundle
 
 Loose client images, shaders, fonts, and audio live in this directory. Keep the
-same logical layout in development and beside release executables. The current
-foundation reports missing fixture assets and renders explicit programmatic
-placeholders until authored assets are available.
+same logical layout in development and beside release executables.
+
+## Presentation lab workflow
+
+Run the offline artist laboratory from the repository root:
+
+```sh
+go run ./cmd/showcase -assets ./assets
+```
+
+The laboratory is deterministic, never connects to a server, and labels every
+fixture value as showcase-only. Its on-screen controls select ships, static or
+orbital asteroids, mining, crowds, UI feedback states, bloom, and the six MVP
+audio cues. Image and Kage files are checked while drawing and reload after a
+valid edit. An invalid or incomplete edit is reported while the previous valid
+resource remains active. Missing images use a conspicuous crossed-box fallback.
+
+Audio uses the same loose logical paths under `audio/`. Cue files are Ogg
+Vorbis at any source sample rate; playback is resampled to 48 kHz. Audio is
+decoded when the cue is triggered. Replace a file, then trigger that cue again
+or restart the showcase. Playback already in progress is never mutated, which
+keeps rapid edits from destabilizing the audio device.
+
+Expected cue paths are:
+
+- `audio/mining.ogg`
+- `audio/discovery.ogg`
+- `audio/cargo_full.ogg`
+- `audio/achievement.ogg`
+- `audio/selling.ogg`
+- `audio/ship_selection.ogg`
+
+Missing or invalid cue files are logged and do not crash the laboratory. No
+procedural substitute is played, so artists cannot mistake fallback audio for
+an authored asset.
+
+The world pass and immutable generated star layer are cached by dimensions.
+Decoded images and compiled shaders are replaced only when the source file
+changes. Objects outside the viewport are culled before drawing. Draw batching
+is intentionally deferred until diagnostics identify a repeated-draw hotspot;
+the current fixture does not justify coupling presentation data to ECS handles.
