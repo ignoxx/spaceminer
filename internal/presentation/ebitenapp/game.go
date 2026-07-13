@@ -83,6 +83,7 @@ type game struct {
 	seenNotifications   map[string]struct{}
 	width, height       int
 	frame               frameStats
+	render              renderFrameStats
 	updateStarted       time.Time
 	rebindingAction     string
 	bindingFeedback     string
@@ -865,6 +866,8 @@ func (g *game) Draw(screen *ebiten.Image) {
 		return
 	}
 	camera := g.camera(now)
+	worldStarted := time.Now()
+	g.render = renderFrameStats{TotalObjects: 1 + len(g.flights) + len(g.asteroids), TotalPlayerShips: len(g.flights)}
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
 	stationAt := camera.WorldToScreen(station)
 	if visibleInViewport(stationAt, float32(g.content.world.SafeZoneRadius*camera.Scale*2), g.width, g.height) {
@@ -872,6 +875,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 	}
 	if visibleInViewport(stationAt, 80, g.width, g.height) {
 		g.drawPresentationObject(screen, stationAt, 80, g.content.world.StationName, g.content.world.StationVisual, palette.cyan, palette)
+		g.render.DrawnObjects++
 	}
 	for id, flight := range g.flights {
 		state := flight.State.At(now)
@@ -882,6 +886,8 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 		if visibleInViewport(at, 56, g.width, g.height) {
 			g.drawPresentationObject(screen, at, 56, "SHIP", shipVisualForEntity(id, g.session.Initial.World.PlayerShipID, g.currentShipID, g.content.ships), clr, palette)
+			g.render.DrawnObjects++
+			g.render.DrawnPlayerShips++
 		}
 	}
 	for _, asteroid := range g.asteroids {
@@ -893,6 +899,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 		at := camera.WorldToScreen(position)
 		if visibleInViewport(at, 44, g.width, g.height) {
 			g.drawPresentationObject(screen, at, 44, label, g.content.asteroidVisuals[asteroid.state.FamilyId], palette.amber, palette)
+			g.render.DrawnObjects++
 		}
 	}
 	for id, saved := range g.personalMap.Destinations {
@@ -923,7 +930,10 @@ func (g *game) Draw(screen *ebiten.Image) {
 		position = flight.State.At(now).Position
 	}
 	biome := biomeAt(position, g.content.world, g.content.biomes)
+	g.render.World = time.Since(worldStarted)
+	uiStarted := time.Now()
 	g.drawInterface(screen, palette, now, position, biome)
+	g.render.UI = time.Since(uiStarted)
 	g.frame.Draw = time.Since(drawStarted)
 	g.frame.finish(now)
 }

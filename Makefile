@@ -1,4 +1,4 @@
-.PHONY: download build format test vet validate run-server run-client run-two-clients run-showcase run-bot load-test run-test
+.PHONY: download build format test vet validate run-server run-client run-two-clients run-showcase run-bot load-test performance-gate run-test
 
 SERVER_ARGS ?=
 CLIENT_ARGS ?=
@@ -12,7 +12,7 @@ download:
 	@go mod download
 
 build:
-	@go build ./cmd/server ./cmd/client ./cmd/showcase ./cmd/bot
+	@go build ./cmd/server ./cmd/client ./cmd/showcase ./cmd/bot ./cmd/clientbench
 
 format:
 	@gofmt -w cmd internal
@@ -50,5 +50,8 @@ load-test:
 	@trap 'kill $$server_pid 2>/dev/null || true; wait $$server_pid 2>/dev/null || true' INT TERM EXIT; \
 		/tmp/spaceminer-load-server -listen $(LOAD_LISTEN) -metrics-listen $(LOAD_METRICS_LISTEN) 1>&2 & server_pid=$$!; \
 		/tmp/spaceminer-load-bot -server ws://$(LOAD_LISTEN) -metrics http://$(LOAD_METRICS_LISTEN)/debug/load-metrics $(LOAD_ARGS)
+
+performance-gate:
+	@scripts/run-performance-gate.sh
 
 run-test: test

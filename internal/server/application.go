@@ -214,6 +214,7 @@ func NewWithRepository(config Config, snapshot *gamecontent.Snapshot, repository
 	if err != nil {
 		return nil, err
 	}
+	metrics := &serverMetrics{}
 	app := &Application{
 		ready:                make(chan struct{}),
 		stopped:              make(chan struct{}),
@@ -222,10 +223,10 @@ func NewWithRepository(config Config, snapshot *gamecontent.Snapshot, repository
 		chatConfig:           config.Chat,
 		worldConfig:          config.World,
 		explorationTileSize:  config.ExplorationTileSize,
-		metrics:              &serverMetrics{},
+		metrics:              metrics,
 		compatibilityVersion: config.CompatibilityVersion,
 		identityProvider:     config.IdentityProvider,
-		repository:           repository,
+		repository:           metricsRepository{next: repository, metrics: metrics},
 		logger:               logger,
 		activator:            activator,
 	}
@@ -903,6 +904,9 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			w.publishDueMovement(ctx, &connected, now)
 			w.sessions[sessionID] = connected
 		}
+		w.metrics.authoritativeShips.Store(int64(len(w.ships)))
+		w.metrics.authoritativeAsteroids.Store(int64(len(w.asteroids)))
+		w.metrics.materializedWorldCells.Store(int64(w.cells.ActiveCellCount()))
 		w.metrics.observeWorldTick(time.Since(startedAt))
 	case forceRecoverySnapshot:
 		request := ctx.Message().(forceRecoverySnapshot)

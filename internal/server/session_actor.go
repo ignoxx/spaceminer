@@ -15,7 +15,11 @@ import (
 )
 
 const (
-	sessionEssentialCapacity = 16
+	// One healthy session must absorb a full 100-player discrete-event burst
+	// (for example colocated mining transitions) while its writer drains. The
+	// queue remains strictly bounded and the existing timeout still disconnects
+	// a client that cannot drain this headroom.
+	sessionEssentialCapacity = 512
 	sessionMovementCapacity  = 256
 	serverPingInterval       = 10 * time.Second
 	serverPongTimeout        = 30 * time.Second
@@ -434,6 +438,7 @@ func (s *sessionActor) enqueueMovement(update MovementUpdate) {
 	}
 	// Each ship retains only its newest authoritative movement state.
 	s.movement[update.ShipID] = payload
+	s.metrics.observeSessionLocalDepth(len(s.essential) + len(s.movement) + boolInt(s.writerBusy))
 }
 
 func (s *sessionActor) enqueueEssential(payloads ...[]byte) bool {
@@ -443,6 +448,7 @@ func (s *sessionActor) enqueueEssential(payloads ...[]byte) bool {
 	}
 	s.essential = append(s.essential, payloads...)
 	s.metrics.observeSessionQueue(int64(len(payloads)))
+	s.metrics.observeSessionLocalDepth(len(s.essential) + len(s.movement) + boolInt(s.writerBusy))
 	s.flushOutbound()
 	return true
 }

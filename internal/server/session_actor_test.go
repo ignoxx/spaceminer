@@ -36,6 +36,21 @@ func TestSessionActorBoundsEssentialOutboundWork(t *testing.T) {
 	}
 }
 
+func TestSessionActorAbsorbsTwoFullHundredPlayerDiscreteBursts(t *testing.T) {
+	metrics := &serverMetrics{}
+	session := &sessionActor{outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), writerBusy: true, metrics: metrics}
+	payloads := make([][]byte, 200)
+	if !session.enqueueEssential(payloads...) {
+		t.Fatal("two 100-player start/stop bursts exceeded healthy bounded headroom")
+	}
+	if got := metrics.snapshot().SessionOutboundMaxPerSessionDepth; got != 201 {
+		t.Fatalf("per-session burst depth = %d, want 201 including in-flight writer", got)
+	}
+	if session.enqueueEssential(make([][]byte, sessionEssentialCapacity-len(payloads)+1)...) {
+		t.Fatal("queue accepted work above its 512-message bound")
+	}
+}
+
 func TestSessionActorAccountsForCompletedWriteOnActor(t *testing.T) {
 	metrics := &serverMetrics{}
 	metrics.observeSessionQueue(1)

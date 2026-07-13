@@ -120,6 +120,12 @@ type frameStats struct {
 	FPS          float64
 }
 
+type renderFrameStats struct {
+	World, Effects, UI                 time.Duration
+	TotalObjects, DrawnObjects         int
+	TotalPlayerShips, DrawnPlayerShips int
+}
+
 func (s *frameStats) finish(now time.Time) {
 	if !s.Last.IsZero() {
 		delta := now.Sub(s.Last)

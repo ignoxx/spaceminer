@@ -1,5 +1,5 @@
 // Package loadtest drives independent headless clients through the production
-// WebSocket and Protobuf boundary and reports a bounded baseline run.
+// WebSocket and Protobuf boundary and emits a machine-readable release report.
 package loadtest
 
 import (
@@ -21,22 +21,36 @@ import (
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
+const (
+	ScenarioColocated    = "colocated_mvp_loop"
+	ScenarioSpread       = "spread_interest_transitions"
+	ScenarioActorNetwork = "actor_network_stress"
+	ScenarioEndurance    = "endurance_accumulation"
+)
+
+var ReleaseScenarios = []string{ScenarioColocated, ScenarioSpread, ScenarioActorNetwork, ScenarioEndurance}
+
 type Config struct {
-	ServerAddress     string
-	MetricsAddress    string
-	Clients           int
-	Duration          time.Duration
-	ConnectTimeout    time.Duration
-	MoveInterval      time.Duration
-	PingInterval      time.Duration
-	RequireServerPing bool
+	ServerAddress      string
+	MetricsAddress     string
+	Scenario           string
+	Clients            int
+	Duration           time.Duration
+	ConnectTimeout     time.Duration
+	ActionInterval     time.Duration
+	PingInterval       time.Duration
+	ReconnectFraction  float64
+	SafeLogoutFraction float64
+	RequireServerPing  bool
+	RequireBehaviors   bool
 }
 
 func DefaultConfig() Config {
 	return Config{
-		ServerAddress: "ws://127.0.0.1:8080", MetricsAddress: "http://127.0.0.1:8081/debug/load-metrics", Clients: 100, Duration: 15 * time.Second,
-		ConnectTimeout: 10 * time.Second, MoveInterval: time.Second, PingInterval: 2 * time.Second,
-		RequireServerPing: true,
+		ServerAddress: "ws://127.0.0.1:8080", MetricsAddress: "http://127.0.0.1:8081/debug/load-metrics",
+		Scenario: ScenarioColocated, Clients: 100, Duration: 30 * time.Second, ConnectTimeout: 10 * time.Second,
+		ActionInterval: 500 * time.Millisecond, PingInterval: 2 * time.Second,
+		ReconnectFraction: .10, SafeLogoutFraction: .10, RequireServerPing: true, RequireBehaviors: true,
 	}
 }
 
@@ -44,10 +58,30 @@ func (c Config) Validate() error {
 	if _, err := url.ParseRequestURI(c.ServerAddress); err != nil {
 		return fmt.Errorf("invalid server address: %w", err)
 	}
-	if c.Clients <= 0 || c.Duration <= 0 || c.ConnectTimeout <= 0 || c.MoveInterval <= 0 || c.PingInterval <= 0 {
+	validScenario := false
+	for _, scenario := range ReleaseScenarios {
+		validScenario = validScenario || c.Scenario == scenario
+	}
+	if !validScenario {
+		return fmt.Errorf("unknown scenario %q", c.Scenario)
+	}
+	if c.Clients <= 0 || c.Duration <= 0 || c.ConnectTimeout <= 0 || c.ActionInterval <= 0 || c.PingInterval <= 0 {
 		return fmt.Errorf("clients and all durations must be positive")
 	}
+	if c.ReconnectFraction < 0 || c.ReconnectFraction > 1 || c.SafeLogoutFraction < 0 || c.SafeLogoutFraction > 1 {
+		return fmt.Errorf("reconnect and safe-logout fractions must be between zero and one")
+	}
 	return nil
+}
+
+type Distribution struct {
+	Samples uint64  `json:"samples"`
+	Min     float64 `json:"min_millis"`
+	Mean    float64 `json:"mean_millis"`
+	P50     float64 `json:"p50_millis"`
+	P95     float64 `json:"p95_millis"`
+	P99     float64 `json:"p99_millis"`
+	Max     float64 `json:"max_millis"`
 }
 
 type RateSummary struct {
@@ -65,19 +99,39 @@ type TrafficResult struct {
 	OutboundMessages RateSummary `json:"outbound_messages"`
 }
 
-type RTTResult struct {
-	Samples uint64  `json:"samples"`
-	Min     float64 `json:"min_millis"`
-	Mean    float64 `json:"mean_millis"`
-	P50     float64 `json:"p50_millis"`
-	P95     float64 `json:"p95_millis"`
-	Max     float64 `json:"max_millis"`
+type ReplicationResult struct {
+	ExpectedPlayers       int    `json:"expected_players"`
+	MinimumPlayersSeen    int    `json:"minimum_players_seen"`
+	ClientsSeeingAll      int    `json:"clients_seeing_all_players"`
+	InterestEntries       uint64 `json:"interest_entries"`
+	InterestLeaves        uint64 `json:"interest_leaves"`
+	AuthoritativeOnlyNote string `json:"authoritative_only_note"`
 }
 
-type ReplicationResult struct {
-	ExpectedPlayers    int `json:"expected_players"`
-	MinimumPlayersSeen int `json:"minimum_players_seen"`
-	ClientsSeeingAll   int `json:"clients_seeing_all_players"`
+type BehaviorResult struct {
+	MovementCommands     uint64 `json:"movement_commands"`
+	TargetCommands       uint64 `json:"target_commands"`
+	MiningCommands       uint64 `json:"mining_commands"`
+	MiningActiveObserved uint64 `json:"mining_active_observed"`
+	LootOrCargoObserved  uint64 `json:"loot_or_cargo_observed"`
+	ChatCommands         uint64 `json:"chat_commands"`
+	ChatMessagesObserved uint64 `json:"chat_messages_observed"`
+	ReconnectAttempts    uint64 `json:"reconnect_attempts"`
+	ReconnectsSucceeded  uint64 `json:"reconnects_succeeded"`
+	RecoveryObserved     uint64 `json:"recovery_observed"`
+	SafeLogoutCommands   uint64 `json:"safe_logout_commands"`
+	SafeLogoutsAccepted  uint64 `json:"safe_logouts_accepted"`
+	SellCommands         uint64 `json:"sell_commands"`
+	ProgressionObserved  uint64 `json:"progression_observed"`
+}
+
+type RuntimeDelta struct {
+	HeapAllocBytesStart uint64 `json:"heap_alloc_bytes_start"`
+	HeapAllocBytesEnd   uint64 `json:"heap_alloc_bytes_end"`
+	HeapObjectsStart    uint64 `json:"heap_objects_start"`
+	HeapObjectsEnd      uint64 `json:"heap_objects_end"`
+	TotalAllocBytes     uint64 `json:"total_alloc_bytes_delta"`
+	GCCount             uint32 `json:"gc_count_delta"`
 }
 
 type LivenessResult struct {
@@ -106,37 +160,52 @@ type Result struct {
 	ConnectedClients   int                    `json:"connected_clients"`
 	ConnectionFailures []string               `json:"connection_failures"`
 	Traffic            TrafficResult          `json:"traffic"`
-	RTT                RTTResult              `json:"rtt"`
+	RTT                Distribution           `json:"rtt"`
+	Jitter             Distribution           `json:"jitter"`
 	Replication        ReplicationResult      `json:"replication"`
+	Behaviors          BehaviorResult         `json:"behaviors"`
 	Liveness           LivenessResult         `json:"liveness"`
 	Server             server.MetricsSnapshot `json:"server"`
+	Runtime            RuntimeDelta           `json:"runtime"`
 	Clients            []ClientResult         `json:"clients"`
 	Passed             bool                   `json:"passed"`
 	Failures           []string               `json:"failures,omitempty"`
 }
 
+type asteroidTarget struct {
+	id       string
+	position movement.Point
+}
+
+type behaviorCounters struct {
+	movement, target, mining, miningActive, lootCargo, chat, chatObserved atomic.Uint64
+	reconnectAttempts, reconnectSuccess, recovery                         atomic.Uint64
+	safeCommands, safeAccepted, sell, progression                         atomic.Uint64
+	interestEntries, interestLeaves                                       atomic.Uint64
+}
+
 type botClient struct {
-	identity    string
-	index       int
-	conn        *websocket.Conn
-	entitiesMu  sync.Mutex
-	entities    map[string]struct{}
-	maxEntities int
-	inBytes     atomic.Uint64
-	inMessages  atomic.Uint64
-	outBytes    atomic.Uint64
-	outMessages atomic.Uint64
-	clientPings atomic.Uint64
-	serverPings atomic.Uint64
-	rttMu       sync.Mutex
-	rtts        []float64
-	errMu       sync.Mutex
-	err         error
+	identity                                   string
+	index                                      int
+	conn                                       *websocket.Conn
+	stateMu                                    sync.Mutex
+	entities                                   map[string]struct{}
+	asteroids                                  map[string]asteroidTarget
+	maxEntities                                int
+	inBytes, inMessages, outBytes, outMessages atomic.Uint64
+	clientPings, serverPings                   atomic.Uint64
+	rttMu                                      sync.Mutex
+	rtts, jitter                               []float64
+	errMu                                      sync.Mutex
+	err                                        error
+	reconnecting                               atomic.Bool
+	safeAccepted                               atomic.Bool
+	behaviors                                  *behaviorCounters
 }
 
 func Run(ctx context.Context, config Config) Result {
 	started := time.Now()
-	result := Result{SchemaVersion: 1, Scenario: "colocated_destination_movement", StartedAt: started, ConfiguredClients: config.Clients}
+	result := Result{SchemaVersion: 2, Scenario: config.Scenario, StartedAt: started, ConfiguredClients: config.Clients}
 	if err := config.Validate(); err != nil {
 		result.Failures = []string{err.Error()}
 		return result
@@ -146,7 +215,13 @@ func Run(ctx context.Context, config Config) Result {
 		result.Failures = []string{err.Error()}
 		return result
 	}
+	var before server.MetricsSnapshot
+	metricsCtx, cancelMetrics := context.WithTimeout(ctx, 2*time.Second)
+	_ = fetchMetrics(metricsCtx, metricsAddress, &before)
+	cancelMetrics()
+	result.Runtime = RuntimeDelta{HeapAllocBytesStart: before.HeapAllocBytes, HeapObjectsStart: before.HeapObjects}
 
+	behaviors := &behaviorCounters{}
 	clients := make([]*botClient, config.Clients)
 	connectErrors := make([]error, config.Clients)
 	var connectWG sync.WaitGroup
@@ -154,8 +229,7 @@ func Run(ctx context.Context, config Config) Result {
 		connectWG.Add(1)
 		go func(index int) {
 			defer connectWG.Done()
-			identity := fmt.Sprintf("load-%03d", index)
-			client := &botClient{identity: identity, index: index, entities: make(map[string]struct{})}
+			client := &botClient{identity: fmt.Sprintf("load-%03d", index), index: index, entities: make(map[string]struct{}), asteroids: make(map[string]asteroidTarget), behaviors: behaviors}
 			connectCtx, cancel := context.WithTimeout(ctx, config.ConnectTimeout)
 			defer cancel()
 			if err := client.connect(connectCtx, config.ServerAddress); err != nil {
@@ -180,30 +254,29 @@ func Run(ctx context.Context, config Config) Result {
 	runCtx, cancelRun := context.WithTimeout(ctx, config.Duration)
 	var runWG sync.WaitGroup
 	for _, client := range active {
-		runWG.Add(3)
-		go func(c *botClient) { defer runWG.Done(); c.read(runCtx) }(client)
-		go func(c *botClient) { defer runWG.Done(); c.move(runCtx, config.MoveInterval) }(client)
-		go func(c *botClient) { defer runWG.Done(); c.ping(runCtx, config.PingInterval) }(client)
+		runWG.Add(1)
+		go func(c *botClient) { defer runWG.Done(); c.run(runCtx, config) }(client)
 	}
 	<-runCtx.Done()
 	cancelRun()
-	metricsCtx, cancelMetrics := context.WithTimeout(context.Background(), 2*time.Second)
-	metricsErr := fetchMetrics(metricsCtx, metricsAddress, &result.Server)
-	cancelMetrics()
+	runWG.Wait()
 	for _, client := range active {
 		client.close()
 	}
-	runWG.Wait()
+	metricsCtx, cancelMetrics = context.WithTimeout(context.Background(), 2*time.Second)
+	metricsErr := fetchMetrics(metricsCtx, metricsAddress, &result.Server)
+	cancelMetrics()
 	result.DurationSeconds = time.Since(started).Seconds()
-	result.summarize(active, config, metricsErr)
+	result.Runtime.HeapAllocBytesEnd = result.Server.HeapAllocBytes
+	result.Runtime.HeapObjectsEnd = result.Server.HeapObjects
+	result.Runtime.TotalAllocBytes = saturatingDelta(result.Server.TotalAllocBytes, before.TotalAllocBytes)
+	result.Runtime.GCCount = uint32(saturatingDelta(uint64(result.Server.GCCount), uint64(before.GCCount)))
+	result.summarize(active, config, behaviors, metricsErr)
 	return result
 }
 
 func (c *botClient) connect(ctx context.Context, address string) error {
-	options := &websocket.DialOptions{OnPingReceived: func(context.Context, []byte) bool {
-		c.serverPings.Add(1)
-		return true
-	}}
+	options := &websocket.DialOptions{OnPingReceived: func(context.Context, []byte) bool { c.serverPings.Add(1); return true }}
 	connection, _, err := websocket.Dial(ctx, address, options)
 	if err != nil {
 		return fmt.Errorf("dial: %w", err)
@@ -252,78 +325,234 @@ func (c *botClient) connect(ctx context.Context, address string) error {
 	}
 }
 
-func (c *botClient) read(ctx context.Context) {
+func (c *botClient) run(ctx context.Context, config Config) {
+	readDone := c.startReader(ctx, c.conn)
+	actionOffset := time.Duration(c.index) * config.ActionInterval / time.Duration(max(1, config.Clients))
+	pingOffset := time.Duration(c.index) * config.PingInterval / time.Duration(max(1, config.Clients))
+	actions := time.NewTimer(config.ActionInterval + actionOffset)
+	pings := time.NewTimer(config.PingInterval + pingOffset)
+	defer actions.Stop()
+	defer pings.Stop()
+	step := 0
+	reconnected := false
+	started := time.Now()
 	for {
-		messageType, data, err := c.conn.Read(ctx)
-		if err != nil {
-			if ctx.Err() == nil && websocket.CloseStatus(err) == -1 {
-				c.setError(fmt.Errorf("read inbound: %w", err))
+		select {
+		case <-ctx.Done():
+			return
+		case <-actions.C:
+			actions.Reset(config.ActionInterval)
+			safeCohort := c.inFraction(config.SafeLogoutFraction, config.Clients)
+			if !reconnected && safeCohort && step > 0 && !c.safeAccepted.Load() {
+				step++
+				continue
 			}
-			return
+			if !reconnected && safeCohort && step > 0 && c.safeAccepted.Load() {
+				var reconnectErr error
+				readDone, reconnectErr = c.reconnect(ctx, config, readDone)
+				if reconnectErr != nil {
+					c.setError(reconnectErr)
+					return
+				}
+				reconnected = true
+			}
+			if !reconnected && c.shouldReconnect(config) && time.Since(started) >= config.Duration/2 {
+				var reconnectErr error
+				readDone, reconnectErr = c.reconnect(ctx, config, readDone)
+				if reconnectErr != nil {
+					c.setError(reconnectErr)
+					return
+				}
+				reconnected = true
+			}
+			if err := c.act(ctx, config, step); err != nil {
+				if ctx.Err() == nil {
+					c.setError(err)
+				}
+				return
+			}
+			step++
+		case <-pings.C:
+			pings.Reset(config.PingInterval)
+			if !reconnected && c.inFraction(config.SafeLogoutFraction, config.Clients) {
+				continue
+			}
+			if err := c.ping(ctx, config.PingInterval); err != nil {
+				if ctx.Err() == nil {
+					c.setError(err)
+				}
+				return
+			}
 		}
-		c.recordInbound(data)
-		if messageType != websocket.MessageBinary {
-			c.setError(fmt.Errorf("server sent non-binary message"))
-			return
-		}
-		envelope, err := protocol.UnmarshalServer(data)
-		if err != nil {
-			c.setError(err)
-			return
-		}
-		c.observe(envelope)
 	}
 }
 
-func (c *botClient) move(ctx context.Context, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	step := 0
-	for {
-		angle := float64((c.index*37+step*23)%360) * math.Pi / 180
-		radius := 200.0 + float64((c.index+step)%5)*10
-		payload, err := protocol.MarshalMoveTo(movement.Point{X: math.Cos(angle) * radius, Y: math.Sin(angle) * radius})
-		if err != nil || c.write(ctx, payload) != nil {
+func (c *botClient) reconnect(ctx context.Context, config Config, readDone <-chan struct{}) (<-chan struct{}, error) {
+	c.behaviors.reconnectAttempts.Add(1)
+	c.close()
+	select {
+	case <-readDone:
+	case <-time.After(time.Second):
+	}
+	reconnectCtx, cancel := context.WithTimeout(ctx, config.ConnectTimeout)
+	defer cancel()
+	c.reconnecting.Store(true)
+	if err := c.connect(reconnectCtx, config.ServerAddress); err != nil {
+		return nil, fmt.Errorf("reconnect: %w", err)
+	}
+	c.behaviors.reconnectSuccess.Add(1)
+	return c.startReader(ctx, c.conn), nil
+}
+
+func (c *botClient) startReader(ctx context.Context, connection *websocket.Conn) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			messageType, data, err := connection.Read(ctx)
+			if err != nil {
+				return
+			}
+			c.recordInbound(data)
+			if messageType != websocket.MessageBinary {
+				c.setError(fmt.Errorf("server sent non-binary message"))
+				return
+			}
+			envelope, err := protocol.UnmarshalServer(data)
 			if err != nil {
 				c.setError(err)
-			} else if ctx.Err() == nil {
-				c.setError(fmt.Errorf("write movement failed"))
+				return
 			}
-			return
+			c.observe(envelope)
 		}
-		step++
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
+	}()
+	return done
 }
 
-func (c *botClient) ping(ctx context.Context, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		started := time.Now()
-		pingCtx, cancel := context.WithTimeout(ctx, interval)
-		err := c.conn.Ping(pingCtx)
-		cancel()
+func (c *botClient) act(ctx context.Context, config Config, step int) error {
+	if step == 0 && c.inFraction(config.SafeLogoutFraction, config.Clients) {
+		payload, err := protocol.MarshalSafeLogout()
 		if err != nil {
-			if ctx.Err() == nil {
-				c.setError(fmt.Errorf("liveness ping: %w", err))
-			}
-			return
+			return err
 		}
-		c.clientPings.Add(1)
-		c.rttMu.Lock()
-		c.rtts = append(c.rtts, float64(time.Since(started))/float64(time.Millisecond))
-		c.rttMu.Unlock()
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
+		c.behaviors.safeCommands.Add(1)
+		return c.write(ctx, payload)
+	}
+	var payload []byte
+	var err error
+	switch step % 10 {
+	case 0:
+		payload, err = protocol.MarshalMoveTo(c.destination(config, step))
+		c.behaviors.movement.Add(1)
+	case 1:
+		target := c.target()
+		if target.id == "" {
+			return nil
+		}
+		payload, err = protocol.MarshalSelectTarget(target.id)
+		c.behaviors.target.Add(1)
+	case 2:
+		payload, err = protocol.MarshalStartMining()
+		c.behaviors.mining.Add(1)
+	case 3:
+		if c.index%20 != 0 {
+			return nil
+		}
+		payload, err = protocol.MarshalPublishChat(fmt.Sprintf("load %03d step %d", c.index, step))
+		c.behaviors.chat.Add(1)
+	case 4:
+		payload, err = protocol.MarshalStopMining()
+		c.behaviors.mining.Add(1)
+	case 5:
+		if config.Scenario == ScenarioSpread {
+			return nil
+		}
+		payload, err = protocol.MarshalMoveTo(movement.Point{})
+		c.behaviors.movement.Add(1)
+	case 6:
+		return nil
+	case 7:
+		return nil
+	case 8:
+		payload, err = protocol.MarshalSellCargo()
+		c.behaviors.sell.Add(1)
+	case 9:
+		if config.Scenario == ScenarioSpread {
+			return nil
+		}
+		payload, err = protocol.MarshalMoveTo(c.destination(config, step+17))
+		c.behaviors.movement.Add(1)
+	}
+	if err != nil {
+		return err
+	}
+	if payload == nil {
+		return nil
+	}
+	if err := c.write(ctx, payload); err != nil {
+		return fmt.Errorf("write action: %w", err)
+	}
+	return nil
+}
+
+func (c *botClient) destination(config Config, step int) movement.Point {
+	angle := float64((c.index*137+step*29)%360) * math.Pi / 180
+	radius := 140.0
+	switch config.Scenario {
+	case ScenarioSpread:
+		radius = 2400 + float64(c.index%5)*300
+	case ScenarioActorNetwork:
+		radius = 850 + float64((c.index+step)%4)*120
+	case ScenarioEndurance:
+		radius = 450 + float64((c.index+step)%8)*80
+	}
+	return movement.Point{X: math.Cos(angle) * radius, Y: math.Sin(angle) * radius}
+}
+
+func (c *botClient) target() asteroidTarget {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	bestDistance := math.Inf(1)
+	var best asteroidTarget
+	for _, target := range c.asteroids {
+		distance := math.Hypot(target.position.X, target.position.Y)
+		if distance < bestDistance {
+			best, bestDistance = target, distance
 		}
 	}
+	return best
+}
+
+func (c *botClient) shouldReconnect(config Config) bool {
+	if config.ReconnectFraction <= 0 {
+		return false
+	}
+	return float64(c.index)/float64(max(1, config.Clients)) >= 1-config.ReconnectFraction
+}
+func (c *botClient) inFraction(fraction float64, clients int) bool {
+	if fraction <= 0 {
+		return false
+	}
+	return float64(c.index)/float64(max(1, clients)) < fraction
+}
+
+func (c *botClient) ping(ctx context.Context, timeout time.Duration) error {
+	started := time.Now()
+	pingCtx, cancel := context.WithTimeout(ctx, timeout)
+	err := c.conn.Ping(pingCtx)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("liveness ping: %w", err)
+	}
+	c.clientPings.Add(1)
+	value := float64(time.Since(started)) / float64(time.Millisecond)
+	c.rttMu.Lock()
+	if len(c.rtts) > 0 {
+		c.jitter = append(c.jitter, math.Abs(value-c.rtts[len(c.rtts)-1]))
+	}
+	c.rtts = append(c.rtts, value)
+	c.rttMu.Unlock()
+	return nil
 }
 
 func (c *botClient) write(ctx context.Context, payload []byte) error {
@@ -335,36 +564,86 @@ func (c *botClient) write(ctx context.Context, payload []byte) error {
 	return nil
 }
 
-func (c *botClient) recordInbound(data []byte) {
-	c.inMessages.Add(1)
-	c.inBytes.Add(uint64(len(data)))
-}
+func (c *botClient) recordInbound(data []byte) { c.inMessages.Add(1); c.inBytes.Add(uint64(len(data))) }
 
 func (c *botClient) observe(envelope *spaceminerpb.ServerEnvelope) {
-	c.entitiesMu.Lock()
-	defer c.entitiesMu.Unlock()
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	add := func(id string) {
+		if id == "" {
+			return
+		}
+		if _, exists := c.entities[id]; !exists {
+			c.behaviors.interestEntries.Add(1)
+		}
+		c.entities[id] = struct{}{}
+	}
 	if update := envelope.GetMovement(); update != nil {
-		c.entities[update.ShipId] = struct{}{}
+		add(update.ShipId)
 	}
 	if snapshot := envelope.GetInterestSnapshot(); snapshot != nil {
+		if c.reconnecting.CompareAndSwap(true, false) {
+			c.behaviors.recovery.Add(1)
+		}
 		for _, update := range snapshot.Entities {
-			c.entities[update.ShipId] = struct{}{}
+			add(update.ShipId)
+		}
+		for _, asteroid := range snapshot.Asteroids {
+			c.observeAsteroid(asteroid)
 		}
 	}
+	if asteroid := envelope.GetAsteroid(); asteroid != nil {
+		c.observeAsteroid(asteroid)
+	}
 	if left := envelope.GetEntityLeft(); left != nil {
+		if _, exists := c.entities[left.EntityId]; exists {
+			c.behaviors.interestLeaves.Add(1)
+		}
 		delete(c.entities, left.EntityId)
+		delete(c.asteroids, left.EntityId)
+	}
+	if mining := envelope.GetPlayerMining(); mining != nil && mining.MiningActive {
+		c.behaviors.miningActive.Add(1)
+	}
+	if envelope.GetLoot() != nil {
+		c.behaviors.lootCargo.Add(1)
+	}
+	if cargo := envelope.GetCargo(); cargo != nil && cargo.Used > 0 {
+		c.behaviors.lootCargo.Add(1)
+	}
+	if envelope.GetChatMessage() != nil {
+		c.behaviors.chatObserved.Add(1)
+	}
+	if value := envelope.GetSafeLogoutResult(); value != nil && value.Accepted {
+		c.behaviors.safeAccepted.Add(1)
+		c.safeAccepted.Store(true)
+	}
+	if envelope.GetRecoverySnapshot() != nil || envelope.GetRecoveryStarted() != nil {
+		c.behaviors.recovery.Add(1)
+	}
+	if sale := envelope.GetSaleResult(); sale != nil && sale.Accepted {
+		c.behaviors.progression.Add(1)
+	}
+	if progression := envelope.GetProgression(); progression != nil && (progression.Credits > 0 || progression.LifetimeScore > 0) {
+		c.behaviors.progression.Add(1)
 	}
 	if len(c.entities) > c.maxEntities {
 		c.maxEntities = len(c.entities)
 	}
 }
 
-func (c *botClient) close() {
-	if c.conn != nil {
-		_ = c.conn.Close(websocket.StatusNormalClosure, "load run complete")
+func (c *botClient) observeAsteroid(value *spaceminerpb.AsteroidState) {
+	if value == nil || value.Position == nil {
+		return
 	}
+	c.asteroids[value.AsteroidId] = asteroidTarget{id: value.AsteroidId, position: movement.Dequantize(value.Position.X, value.Position.Y)}
 }
 
+func (c *botClient) close() {
+	if c.conn != nil {
+		_ = c.conn.CloseNow()
+	}
+}
 func (c *botClient) setError(err error) {
 	c.errMu.Lock()
 	if c.err == nil {
@@ -373,18 +652,18 @@ func (c *botClient) setError(err error) {
 	c.errMu.Unlock()
 }
 
-func (r *Result) summarize(clients []*botClient, config Config, metricsErr error) {
+func (r *Result) summarize(clients []*botClient, config Config, b *behaviorCounters, metricsErr error) {
 	seconds := config.Duration.Seconds()
 	var inBytes, inMessages, outBytes, outMessages, pings, serverPings uint64
 	byteRates, messageRates, outByteRates, outMessageRates := make([]float64, 0, len(clients)), make([]float64, 0, len(clients)), make([]float64, 0, len(clients)), make([]float64, 0, len(clients))
-	allRTT := make([]float64, 0)
+	allRTT, allJitter := make([]float64, 0), make([]float64, 0)
 	minimumSeen := config.Clients
 	for _, client := range clients {
-		client.entitiesMu.Lock()
+		client.stateMu.Lock()
 		seen, maxSeen := len(client.entities), client.maxEntities
-		client.entitiesMu.Unlock()
+		client.stateMu.Unlock()
 		client.rttMu.Lock()
-		samples := append([]float64(nil), client.rtts...)
+		rtts, jitter := append([]float64(nil), client.rtts...), append([]float64(nil), client.jitter...)
 		client.rttMu.Unlock()
 		client.errMu.Lock()
 		runErr := client.err
@@ -400,35 +679,38 @@ func (r *Result) summarize(clients []*botClient, config Config, metricsErr error
 		messageRates = append(messageRates, float64(im)/seconds)
 		outByteRates = append(outByteRates, float64(ob)/seconds)
 		outMessageRates = append(outMessageRates, float64(om)/seconds)
-		allRTT = append(allRTT, samples...)
+		allRTT = append(allRTT, rtts...)
+		allJitter = append(allJitter, jitter...)
 		if maxSeen < minimumSeen {
 			minimumSeen = maxSeen
 		}
 		if maxSeen >= config.Clients {
 			r.Replication.ClientsSeeingAll++
 		}
-		clientResult := ClientResult{Identity: client.identity, PlayersSeen: seen, MaxPlayersSeen: maxSeen, InboundBytes: ib, InboundMessages: im, OutboundBytes: ob, OutboundMessages: om, RTTMeanMillis: mean(samples)}
+		value := ClientResult{Identity: client.identity, PlayersSeen: seen, MaxPlayersSeen: maxSeen, InboundBytes: ib, InboundMessages: im, OutboundBytes: ob, OutboundMessages: om, RTTMeanMillis: mean(rtts)}
 		if runErr != nil {
-			clientResult.Error = runErr.Error()
+			value.Error = runErr.Error()
 			r.Failures = append(r.Failures, client.identity+": "+runErr.Error())
 		}
-		r.Clients = append(r.Clients, clientResult)
+		r.Clients = append(r.Clients, value)
 	}
 	if len(clients) == 0 {
 		minimumSeen = 0
 	}
-	r.Replication.ExpectedPlayers, r.Replication.MinimumPlayersSeen = config.Clients, minimumSeen
-	r.Traffic = TrafficResult{
-		InboundBytes: rateSummary(inBytes, seconds, byteRates), InboundMessages: rateSummary(inMessages, seconds, messageRates),
-		OutboundBytes: rateSummary(outBytes, seconds, outByteRates), OutboundMessages: rateSummary(outMessages, seconds, outMessageRates),
-	}
-	r.RTT = rttSummary(allRTT)
+	r.Replication.ExpectedPlayers = config.Clients
+	r.Replication.MinimumPlayersSeen = minimumSeen
+	r.Replication.InterestEntries = b.interestEntries.Load()
+	r.Replication.InterestLeaves = b.interestLeaves.Load()
+	r.Replication.AuthoritativeOnlyNote = "counts come only from real server movement/interest envelopes; bots do not inject render fixtures"
+	r.Traffic = TrafficResult{InboundBytes: rateSummary(inBytes, seconds, byteRates), InboundMessages: rateSummary(inMessages, seconds, messageRates), OutboundBytes: rateSummary(outBytes, seconds, outByteRates), OutboundMessages: rateSummary(outMessages, seconds, outMessageRates)}
+	r.RTT, r.Jitter = distribution(allRTT), distribution(allJitter)
 	r.Liveness = LivenessResult{ClientPings: pings, ServerPingsConsumed: serverPings}
+	r.Behaviors = BehaviorResult{MovementCommands: b.movement.Load(), TargetCommands: b.target.Load(), MiningCommands: b.mining.Load(), MiningActiveObserved: b.miningActive.Load(), LootOrCargoObserved: b.lootCargo.Load(), ChatCommands: b.chat.Load(), ChatMessagesObserved: b.chatObserved.Load(), ReconnectAttempts: b.reconnectAttempts.Load(), ReconnectsSucceeded: b.reconnectSuccess.Load(), RecoveryObserved: b.recovery.Load(), SafeLogoutCommands: b.safeCommands.Load(), SafeLogoutsAccepted: b.safeAccepted.Load(), SellCommands: b.sell.Load(), ProgressionObserved: b.progression.Load()}
 	if len(r.ConnectionFailures) > 0 {
 		r.Failures = append(r.Failures, "one or more DevAuth sessions failed to connect")
 	}
-	if r.Replication.ClientsSeeingAll != config.Clients {
-		r.Failures = append(r.Failures, "not every client replicated all colocated players")
+	if config.Scenario == ScenarioColocated && r.Replication.ClientsSeeingAll != config.Clients {
+		r.Failures = append(r.Failures, "not every client replicated all colocated authoritative players")
 	}
 	if inMessages == 0 || pings == 0 {
 		r.Failures = append(r.Failures, "clients did not consume inbound traffic and liveness responses")
@@ -442,57 +724,76 @@ func (r *Result) summarize(clients []*botClient, config Config, metricsErr error
 	if r.Server.DroppedEssentialMessages > 0 {
 		r.Failures = append(r.Failures, "server dropped essential outbound messages")
 	}
+	if config.RequireBehaviors {
+		r.requireMVPBehaviors(config)
+	}
 	r.Passed = len(r.Failures) == 0
 }
 
-func rateSummary(total uint64, seconds float64, clientRates []float64) RateSummary {
-	summary := RateSummary{Total: total, PerSecond: float64(total) / seconds}
-	if len(clientRates) == 0 {
-		return summary
-	}
-	summary.PerClientMin, summary.PerClientMax = clientRates[0], clientRates[0]
-	for _, rate := range clientRates {
-		summary.PerClientMean += rate
-		if rate < summary.PerClientMin {
-			summary.PerClientMin = rate
-		}
-		if rate > summary.PerClientMax {
-			summary.PerClientMax = rate
+func (r *Result) requireMVPBehaviors(config Config) {
+	b := r.Behaviors
+	require := func(ok bool, message string) {
+		if !ok {
+			r.Failures = append(r.Failures, message)
 		}
 	}
-	summary.PerClientMean /= float64(len(clientRates))
-	return summary
+	require(b.MovementCommands > 0, "movement path was not exercised")
+	require(b.TargetCommands > 0 && b.MiningCommands > 0 && b.MiningActiveObserved > 0, "mining path was not accepted and observed")
+	require(b.ChatCommands > 0 && b.ChatMessagesObserved > 0, "chat path was not accepted and observed")
+	require(b.ReconnectAttempts > 0 && b.ReconnectsSucceeded == b.ReconnectAttempts, "reconnect path was not completed")
+	require(b.RecoveryObserved > 0, "reconnect did not provide a current authoritative interest snapshot")
+	require(b.SafeLogoutCommands > 0 && b.SafeLogoutsAccepted > 0, "safe logout path was not accepted")
+	require(b.SellCommands > 0 && (b.LootOrCargoObserved > 0 || b.ProgressionObserved > 0), "representative progression path was not observed")
+	if config.Scenario == ScenarioSpread {
+		require(r.Replication.InterestLeaves > 0, "spread scenario produced no interest leave transitions")
+	}
 }
 
-func rttSummary(samples []float64) RTTResult {
-	result := RTTResult{Samples: uint64(len(samples))}
-	if len(samples) == 0 {
+func rateSummary(total uint64, seconds float64, rates []float64) RateSummary {
+	value := RateSummary{Total: total, PerSecond: float64(total) / seconds}
+	if len(rates) == 0 {
+		return value
+	}
+	value.PerClientMin, value.PerClientMax = rates[0], rates[0]
+	for _, rate := range rates {
+		value.PerClientMean += rate
+		value.PerClientMin = min(value.PerClientMin, rate)
+		value.PerClientMax = max(value.PerClientMax, rate)
+	}
+	value.PerClientMean /= float64(len(rates))
+	return value
+}
+
+func distribution(values []float64) Distribution {
+	result := Distribution{Samples: uint64(len(values))}
+	if len(values) == 0 {
 		return result
 	}
-	sort.Float64s(samples)
-	result.Min, result.Max, result.Mean = samples[0], samples[len(samples)-1], mean(samples)
-	result.P50 = percentile(samples, .50)
-	result.P95 = percentile(samples, .95)
+	sort.Float64s(values)
+	result.Min, result.Max, result.Mean = values[0], values[len(values)-1], mean(values)
+	result.P50, result.P95, result.P99 = percentile(values, .50), percentile(values, .95), percentile(values, .99)
 	return result
 }
 
 func percentile(sorted []float64, p float64) float64 {
 	index := int(math.Ceil(float64(len(sorted))*p)) - 1
-	if index < 0 {
-		index = 0
-	}
-	return sorted[index]
+	return sorted[max(0, index)]
 }
-
 func mean(values []float64) float64 {
 	if len(values) == 0 {
 		return 0
 	}
-	var total float64
+	total := 0.0
 	for _, value := range values {
 		total += value
 	}
 	return total / float64(len(values))
+}
+func saturatingDelta(after, before uint64) uint64 {
+	if after < before {
+		return 0
+	}
+	return after - before
 }
 
 func resolveMetricsAddress(config Config) (string, error) {
