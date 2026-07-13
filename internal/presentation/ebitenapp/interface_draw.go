@@ -34,6 +34,12 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	if g.settingsOpen {
 		g.drawSettings(screen, l.Map, p)
 	}
+	if g.stationOpen {
+		g.drawStation(screen, l.Station, p)
+	}
+	if g.profileOpen {
+		g.drawProfileOverlay(screen, l.Profile, p)
+	}
 	g.drawNotifications(screen, p, now)
 }
 
@@ -83,16 +89,43 @@ func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome 
 func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 	vector.FillRect(screen, r.x, r.y, r.width, r.height, p.panel, false)
 	drawText(screen, "CHAT", float64(r.x+20), float64(r.y+16), 1.2*g.settings.TextScale, p.cyan)
-	count := int((r.height - 70) / 24)
+	muteRows := 0
+	if g.chatAdministrator {
+		muteRows = min(2, len(g.activeMutes))
+	}
+	muteHeight := muteRows * 22
+	if muteRows > 0 {
+		muteHeight += 22
+	}
+	count := int((r.height - 70 - float32(muteHeight)) / 24)
 	start := max(0, len(g.chat)-count)
 	for i, m := range g.chat[start:] {
-		drawText(screen, m.DisplayName+": "+m.Text, float64(r.x+20), float64(r.y+48+float32(i)*24), g.settings.TextScale, p.text)
+		marker := ""
+		if m.AccountId == g.selectedChatAccount {
+			marker = "▶ "
+		}
+		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+20), float64(r.y+48+float32(i)*24), g.settings.TextScale, p.text)
 	}
 	composer := "Enter · chat"
 	if g.chatTyping {
 		composer = "> " + g.chatInput
 	}
 	drawText(screen, composer, float64(r.x+20), float64(r.y+r.height-28), g.settings.TextScale, p.cyan)
+	if g.chatAdministrator {
+		drawText(screen, "ADMIN  ·  select identity  ·  M mute 10m  ·  U unmute  ·  L list", float64(r.x+190), float64(r.y+16), .78*g.settings.TextScale, p.amber)
+		if muteRows > 0 {
+			muteStart, muteEnd, page, pages := mutePageWindow(len(g.activeMutes), g.mutePage, 2)
+			startY := r.y + r.height - 52 - float32(muteRows*22)
+			drawText(screen, fmt.Sprintf("ACTIVE MUTES  %d/%d  ·  PgUp/PgDn", page+1, pages), float64(r.x+20), float64(startY), .78*g.settings.TextScale, p.amber)
+			for i, mute := range g.activeMutes[muteStart:muteEnd] {
+				marker := ""
+				if mute.AccountId == g.selectedChatAccount {
+					marker = "▶ "
+				}
+				drawText(screen, fmt.Sprintf("%s%s  ·  until %s", marker, mute.DisplayName, time.UnixMilli(mute.ExpiresAtMillis).Format("15:04")), float64(r.x+20), float64(startY+20+float32(i)*22), .82*g.settings.TextScale, p.text)
+			}
+		}
+	}
 }
 
 func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {

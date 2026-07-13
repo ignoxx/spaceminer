@@ -541,6 +541,7 @@ type socialQuery struct {
 	sessionID, profileAccountID string
 	leaderboard                 *protocol.LeaderboardQuery
 }
+type requestStationState struct{ sessionID string }
 type expeditionSnapshot struct {
 	Docked                           bool
 	ShipID                           string
@@ -604,6 +605,12 @@ type LeaderboardResult struct {
 	Ranks              []progression.Rank
 	RequesterAccountID string
 }
+type StationStateUpdate struct {
+	Docked       bool
+	Account      persistence.Account
+	Achievements []gamecontent.Achievement
+}
+type ExpeditionSummaryUpdate struct{ Summary protocol.ExpeditionSummary }
 
 const (
 	worldTickInterval = 100 * time.Millisecond
@@ -722,11 +729,17 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.progression[connected.accountID] = a
 		ctx.Send(w.persistence, persistAccountFacts{account: a.Clone()})
 		ctx.Send(connected.actor, ShipSelectionResult{Accepted: true, ShipID: r.shipID})
+		w.publishStationState(ctx, connected)
 	case socialQuery:
 		q := ctx.Message().(socialQuery)
 		ctx.Send(w.persistence, loadSocialProgression{replyTo: ctx.PID(), request: q})
 	case socialProgressionLoaded:
 		w.publishSocial(ctx, ctx.Message().(socialProgressionLoaded))
+	case requestStationState:
+		request := ctx.Message().(requestStationState)
+		if connected, ok := w.sessions[request.sessionID]; ok {
+			w.publishStationState(ctx, connected)
+		}
 	case moveTo:
 		request := ctx.Message().(moveTo)
 		w.metrics.worldMessageHandled(request.queuedAt)
@@ -737,7 +750,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		if !validDestination(request.destination) {
 			return
 		}
-		w.startTravel(connected, request.destination, request.at, "")
+		w.startTravel(ctx, connected, request.destination, request.at, "")
 	case startAutopilot:
 		request := ctx.Message().(startAutopilot)
 		w.metrics.worldMessageHandled(request.queuedAt)
@@ -750,7 +763,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		if !exists || !account.PersonalMap.Knows(saved.Point, w.explorationTileSize) || !validDestination(saved.Point) {
 			return
 		}
-		w.startTravel(connected, saved.Point, request.at, request.savedDestinationID)
+		w.startTravel(ctx, connected, saved.Point, request.at, request.savedDestinationID)
 	case stopAutopilot:
 		request := ctx.Message().(stopAutopilot)
 		w.metrics.worldMessageHandled(request.queuedAt)
@@ -1027,7 +1040,7 @@ func safeLogoutReason(state movement.State, player *mining.Player, radiation, re
 	return ""
 }
 
-func (w *worldActor) startTravel(connected worldSession, destination movement.Point, at time.Time, autopilotID string) bool {
+func (w *worldActor) startTravel(ctx *actor.Context, connected worldSession, destination movement.Point, at time.Time, autopilotID string) bool {
 	state := w.ships[connected.shipID].At(at)
 	if _, active := w.expeditions[connected.shipID]; !active && destination != w.cells.World().Station {
 		if state.Position != w.cells.World().Station || state.Speed != 0 {
@@ -1044,6 +1057,7 @@ func (w *worldActor) startTravel(connected worldSession, destination movement.Po
 		w.shipDefinitions[connected.shipID] = account.SelectedShipID
 		w.applyMinerBalance(connected.shipID, w.miners[connected.shipID])
 		w.expeditions[connected.shipID] = &expedition{StartedAt: at, LastPosition: state.Position, ShipDefinitionID: account.SelectedShipID, Extracted: make(map[string]uint32)}
+		ctx.Send(connected.actor, StationStateUpdate{Docked: false, Account: account.Clone(), Achievements: w.content.Active().Public().Achievements})
 	}
 	state.Destination, state.Speed, state.UpdatedAt = destination, w.activeShipSpeed(connected.shipID), at
 	if state.Position == state.Destination {
@@ -1057,6 +1071,14 @@ func (w *worldActor) startTravel(connected worldSession, destination movement.Po
 	w.ships[connected.shipID] = state
 	w.versions[connected.shipID]++
 	return true
+}
+
+func (w *worldActor) publishStationState(ctx *actor.Context, connected worldSession) {
+	account, ok := w.progression[connected.accountID]
+	if !ok {
+		return
+	}
+	ctx.Send(connected.actor, StationStateUpdate{Docked: w.accountDocked(connected.accountID), Account: account.Clone(), Achievements: w.content.Active().Public().Achievements})
 }
 
 func (w *worldActor) interruptAutopilot(shipID string, at time.Time) {
@@ -1155,6 +1177,7 @@ func (w *worldActor) finishPurchase(ctx *actor.Context, reserved purchaseReserve
 	ctx.Send(w.persistence, persistAccountFacts{account: a.Clone()})
 	ctx.Send(connected.actor, PurchaseResult{Accepted: true, OperationID: operationID, ShipID: shipID, Cost: definitionCost, Credits: a.Credits})
 	ctx.Send(connected.actor, ProgressionUpdate{Credits: a.Credits, LifetimeScore: a.LifetimeScore})
+	w.publishStationState(ctx, connected)
 	for _, event := range progressionNotificationUpdates(beforeProgress, a, newlyEarned, w.content.Active().Public()) {
 		ctx.Send(connected.actor, event)
 	}
@@ -1197,7 +1220,7 @@ func (w *worldActor) publishSocial(ctx *actor.Context, loaded socialProgressionL
 	}
 	category := progression.Category(q.Category)
 	switch category {
-	case progression.LifetimeScore, progression.ShipsCollected, progression.DiscoveriesCollected, progression.FurthestExpedition:
+	case progression.LifetimeScore, progression.ShipsCollected, progression.DiscoveriesCollected, progression.FurthestExpedition, progression.LargestCargoHaul:
 	default:
 		return
 	}
@@ -1272,6 +1295,7 @@ func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniv
 		}},
 		Progression: session.AccountProgression{Credits: account.Credits, LifetimeScore: account.LifetimeScore},
 	}, movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[shipID]), cargo: cargoUpdate(w.miners[shipID]), progression: ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore}, activeMining: activeMining, personalMap: account.PersonalMap.Clone()})
+	w.publishStationState(ctx, connected)
 }
 
 func (w *worldActor) ensureUsableSelectedShip(account *persistence.Account) {
@@ -1403,6 +1427,7 @@ func (w *worldActor) destroyShip(ctx *actor.Context, shipID string, now time.Tim
 		if connected, exists := w.sessions[sessionID]; exists {
 			ctx.Send(connected.actor, playerMiningUpdate(player))
 			ctx.Send(connected.actor, cargoUpdate(player))
+			w.publishStationState(ctx, connected)
 		}
 	}
 }
@@ -1442,6 +1467,7 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 		account.Discoveries[resourceID] = struct{}{}
 	}
 	account.Statistics.CargoUnits += extracted
+	account.Statistics.LargestCargoHaul = max(account.Statistics.LargestCargoHaul, extracted)
 	ship := account.Ships[journey.ShipDefinitionID]
 	if ship.Discoveries == nil {
 		ship.Discoveries = make(map[string]struct{})
@@ -1453,6 +1479,7 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 	ship.DurationMillis += duration
 	ship.Distance += journey.Distance
 	ship.CargoUnits += extracted
+	ship.LargestCargoHaul = max(ship.LargestCargoHaul, extracted)
 	account.Ships[journey.ShipDefinitionID] = ship
 	newlyEarned := progression.Evaluate(&account, w.content.Active().Public().Achievements)
 	w.progression[accountID] = account
@@ -1464,12 +1491,58 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 		if connected, exists := w.sessions[sessionID]; exists {
 			ctx.Send(connected.actor, playerMiningUpdate(player))
 			ctx.Send(connected.actor, cargoUpdate(player))
+			newDiscoveries := make([]string, 0)
+			for resourceID := range account.Discoveries {
+				if _, known := beforeProgress.Discoveries[resourceID]; !known {
+					newDiscoveries = append(newDiscoveries, resourceID)
+				}
+			}
+			var cargoValue uint64
+			prices := make(map[string]uint32)
+			for _, resource := range w.content.Active().Public().Resources {
+				prices[resource.ID] = resource.CreditValue
+			}
+			for resourceID, quantity := range player.Cargo {
+				cargoValue += uint64(quantity) * uint64(prices[resourceID])
+			}
+			discoveries := make([]string, 0, len(account.Discoveries))
+			for id := range account.Discoveries {
+				discoveries = append(discoveries, id)
+			}
+			shipFacts := account.Ships[journey.ShipDefinitionID]
+			shipStats := persistence.Statistics{Expeditions: shipFacts.Expeditions, DurationMillis: shipFacts.DurationMillis, CargoUnits: shipFacts.CargoUnits, CreditsEarned: shipFacts.CreditsEarned, Distance: shipFacts.Distance, LargestCargoHaul: shipFacts.LargestCargoHaul}
+			ctx.Send(connected.actor, ExpeditionSummaryUpdate{Summary: protocol.ExpeditionSummary{ID: fmt.Sprintf("%s:%d", accountID, account.Statistics.Expeditions), ShipID: journey.ShipDefinitionID, CompletedAt: now, DurationMillis: duration, Distance: journey.Distance, FurthestPoint: journey.FurthestPoint, Cargo: maps.Clone(player.Cargo), NewDiscoveryIDs: newDiscoveries, AchievementIDs: append([]string(nil), newlyEarned...), ExpeditionNumber: account.Statistics.Expeditions, Credits: account.Credits, LifetimeScore: account.LifetimeScore, CargoCreditValue: cargoValue, AccountStatistics: account.Statistics, ShipStatistics: shipStats, AchievementProgress: authoritativeAchievementProgress(account, w.content.Active().Public().Achievements), DiscoveryIDs: discoveries}})
+			if w.ships[shipID].At(now).Position == w.cells.World().Station {
+				w.publishStationState(ctx, connected)
+			}
 			for _, event := range progressionNotificationUpdates(beforeProgress, account, newlyEarned, w.content.Active().Public()) {
 				ctx.Send(connected.actor, event)
 			}
 		}
 	}
 	ctx.Send(w.persistence, persistAccountFacts{account: account.Clone()})
+}
+
+func authoritativeAchievementProgress(account persistence.Account, definitions []gamecontent.Achievement) []protocol.AchievementProgress {
+	result := make([]protocol.AchievementProgress, 0, len(definitions))
+	for _, definition := range definitions {
+		var current uint64
+		switch definition.Condition {
+		case "discoveries":
+			current = uint64(len(account.Discoveries))
+		case "expeditions":
+			current = account.Statistics.Expeditions
+		case "credits_earned":
+			current = account.Statistics.CreditsEarned
+		case "ships_collected":
+			current = uint64(len(account.Ships))
+		case "deaths":
+			current = account.Statistics.Deaths
+		}
+		_, earned := account.Achievements[definition.ID]
+		result = append(result, protocol.AchievementProgress{ID: definition.ID, Current: current, Threshold: definition.Threshold, Earned: earned})
+	}
+	return result
 }
 
 func (w *worldActor) reveal(ctx *actor.Context, accountID string, position movement.Point, notify bool) {
@@ -1576,6 +1649,7 @@ func (w *worldActor) sellCargo(ctx *actor.Context, sessionID string, now time.Ti
 	ctx.Send(connected.actor, cargoUpdate(player))
 	ctx.Send(connected.actor, ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore})
 	ctx.Send(connected.actor, result)
+	w.publishStationState(ctx, connected)
 	for _, event := range progressionNotificationUpdates(beforeProgress, account, newlyEarned, w.content.Active().Public()) {
 		ctx.Send(connected.actor, event)
 	}
@@ -1654,7 +1728,7 @@ func (w *worldActor) applyActiveShipBalance(now time.Time) {
 func sessionContent(value gamecontent.Public) session.PublicContent {
 	result := session.PublicContent{Version: value.Version, World: session.WorldDefinition{ID: value.World.ID, StationID: value.World.StationID, StationName: value.World.StationName, StationVisual: value.World.StationVisual, StationX: value.World.StationX, StationY: value.World.StationY, SafeZoneRadius: value.World.SafeZoneRadius}}
 	for _, v := range value.Ships {
-		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementID})
+		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementID, InsuranceMode: v.InsuranceMode, InsurancePricePercent: v.InsurancePricePercent})
 	}
 	for _, v := range value.Biomes {
 		biome := session.BiomeDefinition{ID: v.ID, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}

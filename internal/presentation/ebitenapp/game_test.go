@@ -2,6 +2,7 @@ package ebitenapp
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,8 +38,97 @@ func TestShipHitTestingExcludesOwnShipAndCapturesOtherEntity(t *testing.T) {
 	if !shipAt(movement.Point{X: 101}, flights, "me", now, 28) {
 		t.Fatal("other ship not interactive")
 	}
+	if id, hit := shipIDAt(movement.Point{X: 101}, flights, "me", now, 28); !hit || id != "other" {
+		t.Fatalf("profile ship hit=%q, %v", id, hit)
+	}
 	if shipAt(movement.Point{}, flights, "me", now, 28) {
 		t.Fatal("own ship captured movement")
+	}
+}
+
+func TestStationWorkspaceOwnsInputAndUsesProgressiveTabs(t *testing.T) {
+	g := &game{settings: DefaultSettings(), stationOpen: true, station: &spaceminerpb.StationState{Docked: true, OwnedShips: []*spaceminerpb.OwnedShip{{ShipId: "starter", Usable: true}}}}
+	layout := layoutFor(2560, 1440, 1)
+	if !g.uiAt(layout.Station.x+10, layout.Station.y+10, layout) {
+		t.Fatal("station workspace leaked input to world")
+	}
+	if len(stationTabs) != 6 || stationTabs[0] != "CARGO" || stationTabs[5] != "PROFILE" {
+		t.Fatalf("station tabs=%v", stationTabs)
+	}
+	if g.ownedShip("starter") == nil || g.ownedShip("hidden") != nil {
+		t.Fatal("hangar ownership projection is not authoritative")
+	}
+}
+
+func TestFreshStationStateOpensAndDepartureWinsOverProfileReply(t *testing.T) {
+	g := &game{}
+	g.applyStationState(&spaceminerpb.StationState{Docked: true, Credits: 12})
+	if !g.stationOpen || g.credits != 12 {
+		t.Fatalf("fresh docked state open=%v credits=%d", g.stationOpen, g.credits)
+	}
+	g.applyStationState(&spaceminerpb.StationState{Docked: false})
+	g.applyProfile(&spaceminerpb.PublicProfile{DisplayName: "Neighbour"})
+	if g.stationOpen || !g.profileOpen || g.profile.DisplayName != "Neighbour" {
+		t.Fatalf("undocked profile station=%v profile=%v", g.stationOpen, g.profileOpen)
+	}
+	layout := layoutFor(2560, 1440, 1)
+	if g.uiAt(1200, 700, layout) {
+		t.Fatal("lightweight profile overlay captured unrelated world input")
+	}
+	if !g.uiAt(layout.Profile.x+2, layout.Profile.y+2, layout) {
+		t.Fatal("profile overlay did not own its own input")
+	}
+}
+
+func TestMutePagingReachesEveryAuthoritativeEntry(t *testing.T) {
+	if start, end, page, pages := mutePageWindow(5, 2, 2); start != 4 || end != 5 || page != 2 || pages != 3 {
+		t.Fatalf("window=%d:%d page=%d/%d", start, end, page, pages)
+	}
+	if got := clampMutePage(99, 5, 2); got != 2 {
+		t.Fatalf("clamped page=%d", got)
+	}
+}
+
+func TestStationLogicalCanvasScalesAtSupportedSizes(t *testing.T) {
+	for _, scale := range []float64{.75, 1, 1.5} {
+		layout := layoutFor(2560, 1440, scale)
+		if got := layout.Station.width / 1120; got != float32(scale) {
+			t.Fatalf("scale %.2f ratio %.2f", scale, got)
+		}
+		logicalBody := rectangle{x: 34, y: 160, width: 1052, height: 590}
+		action := stationHangarActionRect(logicalBody)
+		if action.y < logicalBody.y || action.y+action.height > logicalBody.y+logicalBody.height {
+			t.Fatalf("scale %.2f action outside logical body: %+v", scale, action)
+		}
+	}
+	if got := elide(strings.Repeat("界", 100), 12); len([]rune(got)) != 12 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("elide=%q", got)
+	}
+}
+
+func TestDisabledHangarActionsShareDrawAndInputPredicate(t *testing.T) {
+	ship := session.ShipDefinition{ID: "scout", CreditCost: 100, RequiredAchievementID: "earned"}
+	g := &game{station: &spaceminerpb.StationState{Docked: true, Credits: 99}}
+	if _, enabled, purchase := g.hangarAction(ship); enabled || !purchase {
+		t.Fatalf("locked action enabled=%v purchase=%v", enabled, purchase)
+	}
+	g.station.AchievementIds = []string{"earned"}
+	if _, enabled, _ := g.hangarAction(ship); enabled {
+		t.Fatal("unaffordable action enabled")
+	}
+	g.station.Credits = 100
+	if _, enabled, _ := g.hangarAction(ship); !enabled {
+		t.Fatal("valid purchase disabled")
+	}
+	g.station.OwnedShips = []*spaceminerpb.OwnedShip{{ShipId: "scout", Usable: true}}
+	g.station.SelectedShipId = "scout"
+	if label, enabled, purchase := g.hangarAction(ship); label != "SELECTED" || enabled || purchase {
+		t.Fatalf("selected action=%q %v %v", label, enabled, purchase)
+	}
+	g.station.Docked = false
+	g.station.SelectedShipId = "starter"
+	if _, enabled, _ := g.hangarAction(ship); enabled {
+		t.Fatal("undocked selection enabled")
 	}
 }
 

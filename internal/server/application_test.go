@@ -560,10 +560,26 @@ func TestExpeditionLifecycleRecoveryStatisticsAndRepeat(t *testing.T) {
 	probe := connectWorldProbe(t, app, "expedition", "expedition")
 	shipID, sessionID := probe.entered.state.World.PlayerShipID, probe.entered.state.Identity.SessionID
 	accountID := probe.entered.state.Identity.AccountID
+	select {
+	case state := <-probe.stationStates:
+		if !state.Docked || state.Account.SelectedShipID != "starter" {
+			t.Fatalf("initial station state=%+v", state)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("initial station state timeout")
+	}
 	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 120}, at: time.Now().Add(-time.Second)})
 	active := inspectExpeditionState(t, app, accountID, false)
 	if active.ShipID != "starter" {
 		t.Fatalf("active ship = %q", active.ShipID)
+	}
+	select {
+	case state := <-probe.stationStates:
+		if state.Docked {
+			t.Fatalf("departure station state=%+v", state)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("departure station state timeout")
 	}
 	time.Sleep(150 * time.Millisecond)
 	mineCargoForSale(t, app, probe)
@@ -577,12 +593,20 @@ func TestExpeditionLifecycleRecoveryStatisticsAndRepeat(t *testing.T) {
 	if docked.Account.Statistics.Expeditions != 1 || docked.Account.Statistics.Distance < 200 || docked.Account.Statistics.FurthestPoint < 100 || docked.Account.Statistics.DurationMillis == 0 || docked.Account.Statistics.CargoUnits == 0 || len(docked.Account.Discoveries) == 0 {
 		t.Fatalf("facts = %+v", docked.Account.Statistics)
 	}
+	select {
+	case summary := <-probe.summaries:
+		if summary.Summary.ID == "" || summary.Summary.ShipID != "starter" || len(summary.Summary.Cargo) == 0 || summary.Summary.ExpeditionNumber != 1 || summary.Summary.CargoCreditValue == 0 || summary.Summary.AccountStatistics.LargestCargoHaul == 0 || summary.Summary.ShipStatistics.LargestCargoHaul == 0 || len(summary.Summary.DiscoveryIDs) == 0 || len(summary.Summary.AchievementProgress) == 0 {
+			t.Fatalf("summary=%+v", summary.Summary)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expedition summary timeout")
+	}
 	firstCargoUnits := docked.Account.Statistics.CargoUnits
 	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 20}, at: time.Now().Add(-time.Second)})
 	inspectExpeditionState(t, app, accountID, false)
 	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{}, at: time.Now().Add(-time.Second)})
 	repeated := inspectExpeditionState(t, app, accountID, true)
-	if repeated.Account.Statistics.Expeditions != 2 || repeated.Account.Statistics.CargoUnits != firstCargoUnits {
+	if repeated.Account.Statistics.Expeditions != 2 || repeated.Account.Statistics.CargoUnits != firstCargoUnits || repeated.Account.Statistics.LargestCargoHaul != firstCargoUnits {
 		t.Fatalf("repeat expedition facts = %+v", repeated.Account.Statistics)
 	}
 	app.engine.Send(app.world, sellCargo{sessionID: sessionID})
@@ -597,6 +621,28 @@ func TestExpeditionLifecycleRecoveryStatisticsAndRepeat(t *testing.T) {
 	account := inspectExpeditionState(t, app, accountID, true).Account
 	if account.Statistics.CreditsEarned == 0 || account.Ships["starter"].CreditsEarned == 0 || len(account.Ships["starter"].Discoveries) == 0 {
 		t.Fatalf("ship outcomes = %+v", account.Ships["starter"])
+	}
+drainStationStates:
+	for {
+		select {
+		case <-probe.stationStates:
+		default:
+			break drainStationStates
+		}
+	}
+	for range 2 {
+		app.engine.Send(app.world, requestStationState{sessionID: sessionID})
+	}
+	lastLifetime := account.LifetimeScore
+	for range 2 {
+		select {
+		case state := <-probe.stationStates:
+			if state.Account.LifetimeScore != lastLifetime {
+				t.Fatalf("reopening station duplicated rewards: %+v", state.Account)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("station reopen timeout")
+		}
 	}
 }
 
@@ -659,7 +705,7 @@ func TestShipPurchaseSelectionAndSocialQueriesUseAuthoritativeWorldState(t *test
 	config.ContentAssetDirectory = t.TempDir()
 	config.ContentReload = false
 	repo := persistence.NewMemoryRepository()
-	funded := persistence.Account{AccountID: "dev:funded", DisplayName: "funded", Credits: 75, LifetimeScore: 75, PersonalMap: exploration.NewMap(), SelectedShipID: "starter", Ships: map[string]persistence.Ship{"starter": {Usable: true, Discoveries: map[string]struct{}{}}}, Discoveries: map[string]struct{}{}, Achievements: map[string]struct{}{}, Titles: map[string]struct{}{}}
+	funded := persistence.Account{AccountID: "dev:funded", DisplayName: "funded", Credits: 75, LifetimeScore: 75, PersonalMap: exploration.NewMap(), SelectedShipID: "starter", Ships: map[string]persistence.Ship{"starter": {Usable: true, Discoveries: map[string]struct{}{}}}, Discoveries: map[string]struct{}{}, Achievements: map[string]struct{}{}, Titles: map[string]struct{}{}, Statistics: persistence.Statistics{LargestCargoHaul: 8}}
 	if err = repo.SaveAccountFacts(context.Background(), funded); err != nil {
 		t.Fatal(err)
 	}
@@ -727,6 +773,15 @@ func TestShipPurchaseSelectionAndSocialQueriesUseAuthoritativeWorldState(t *test
 		}
 	case <-time.After(time.Second):
 		t.Fatal("leaderboard timeout")
+	}
+	app.engine.Send(app.world, socialQuery{sessionID: poor.entered.state.Identity.SessionID, leaderboard: &protocol.LeaderboardQuery{Category: string(progression.LargestCargoHaul), Radius: 2}})
+	select {
+	case got := <-poor.leaderboards:
+		if got.Category != string(progression.LargestCargoHaul) || len(got.Ranks) != 2 || got.Ranks[0].DisplayName != "funded" || got.Ranks[0].Value != 8 {
+			t.Fatalf("largest haul leaderboard=%+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("largest haul leaderboard timeout")
 	}
 }
 
@@ -1458,6 +1513,8 @@ type probeConnection struct {
 	profiles        <-chan ProfileResult
 	leaderboards    <-chan LeaderboardResult
 	safeLogouts     <-chan SafeLogoutResult
+	stationStates   <-chan StationStateUpdate
+	summaries       <-chan ExpeditionSummaryUpdate
 }
 
 type worldProbe struct {
@@ -1478,6 +1535,8 @@ type worldProbe struct {
 	profiles        chan<- ProfileResult
 	leaderboards    chan<- LeaderboardResult
 	safeLogouts     chan<- SafeLogoutResult
+	stationStates   chan<- StationStateUpdate
+	summaries       chan<- ExpeditionSummaryUpdate
 }
 
 func (p *worldProbe) Receive(ctx *actor.Context) {
@@ -1516,6 +1575,10 @@ func (p *worldProbe) Receive(ctx *actor.Context) {
 		p.leaderboards <- message
 	case SafeLogoutResult:
 		p.safeLogouts <- message
+	case StationStateUpdate:
+		p.stationStates <- message
+	case ExpeditionSummaryUpdate:
+		p.summaries <- message
 	}
 }
 
@@ -1538,15 +1601,17 @@ func connectWorldProbe(t *testing.T, app *Application, id, identity string) prob
 	profiles := make(chan ProfileResult, 8)
 	leaderboards := make(chan LeaderboardResult, 8)
 	safeLogouts := make(chan SafeLogoutResult, 2)
+	stationStates := make(chan StationStateUpdate, 16)
+	summaries := make(chan ExpeditionSummaryUpdate, 8)
 	pid := app.engine.Spawn(func() actor.Receiver {
-		return &worldProbe{entered: entered, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards, safeLogouts: safeLogouts}
+		return &worldProbe{entered: entered, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards, safeLogouts: safeLogouts, stationStates: stationStates, summaries: summaries}
 	}, "probe", actor.WithID(id))
 	engine := app.engine
 	t.Cleanup(func() { engine.Stop(pid) })
 	app.engine.Send(app.world, enterUniverse{localIdentity: identity, session: pid})
 	select {
 	case state := <-entered:
-		return probeConnection{entered: state, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards, safeLogouts: safeLogouts}
+		return probeConnection{entered: state, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards, safeLogouts: safeLogouts, stationStates: stationStates, summaries: summaries}
 	case <-time.After(time.Second):
 		t.Fatal("probe did not enter universe")
 		return probeConnection{}

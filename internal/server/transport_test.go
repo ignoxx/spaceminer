@@ -38,6 +38,32 @@ func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
 	}
 }
 
+func TestFreshLoginReceivesDockedStationStateWithoutRequest(t *testing.T) {
+	app := startedTestApplication(t)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	connected, err := gameclient.Connect(ctx, websocketURL(server.URL), "fresh-station")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connected.Close()
+	for {
+		select {
+		case event := <-connected.Events:
+			if event.StationState != nil {
+				if !event.StationState.Docked || event.StationState.SelectedShipId != "starter" {
+					t.Fatalf("initial station=%+v", event.StationState)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("fresh login dropped pre-input station state")
+		}
+	}
+}
+
 func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 	app := startedTestApplication(t)
 	server := httptest.NewServer(testSessionHandler(app))
@@ -61,8 +87,8 @@ func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 	if err = connected.GetLeaderboard(ctx, "lifetime_score", "", 2); err != nil {
 		t.Fatal(err)
 	}
-	var selected, purchased, profile, leaderboard bool
-	for !(selected && purchased && profile && leaderboard) {
+	var selected, purchased, profile, leaderboard, station, permissions bool
+	for !(selected && purchased && profile && leaderboard && station && permissions) {
 		select {
 		case e := <-connected.Events:
 			if e.ShipSelectionResult != nil {
@@ -77,8 +103,14 @@ func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 			if e.Leaderboard != nil {
 				leaderboard = len(e.Leaderboard.Ranks) == 1 && e.Leaderboard.Ranks[0].IsRequester
 			}
+			if e.StationState != nil {
+				station = e.StationState.Docked && e.StationState.SelectedShipId == "starter" && len(e.StationState.OwnedShips) == 1
+			}
+			if e.ChatPermissions != nil {
+				permissions = !e.ChatPermissions.Administrator
+			}
 		case <-ctx.Done():
-			t.Fatalf("results selected=%v purchased=%v profile=%v leaderboard=%v", selected, purchased, profile, leaderboard)
+			t.Fatalf("results selected=%v purchased=%v profile=%v leaderboard=%v station=%v permissions=%v", selected, purchased, profile, leaderboard, station, permissions)
 		}
 	}
 }

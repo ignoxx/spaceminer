@@ -26,6 +26,7 @@ message ClientEnvelope {
     UnmuteAccount unmute_account = 18;
     SteamAuth steam_auth = 19;
     SafeLogout safe_logout = 20;
+    GetStationState get_station_state = 21;
   }
 }
 
@@ -54,6 +55,7 @@ message SelectTarget { string asteroid_id = 1; }
 message StartMining {}
 message StopMining {}
 message SafeLogout {}
+message GetStationState {}
 message PurchaseShip { string ship_id = 1; }
 message SelectShip { string ship_id = 1; }
 message GetProfile { string account_id = 1; }
@@ -89,6 +91,9 @@ message ServerEnvelope {
     RecoveryStarted recovery_started = 26;
     RecoverySnapshot recovery_snapshot = 27;
     ProgressNotification progress_notification = 28;
+    StationState station_state = 29;
+    ExpeditionSummary expedition_summary = 30;
+    ChatPermissions chat_permissions = 31;
   }
 }
 
@@ -151,6 +156,8 @@ message ShipDefinition {
   double max_hull = 15;
   uint64 credit_cost = 16;
   string required_achievement_id = 17;
+  string insurance_mode = 18;
+  double insurance_price_percent = 19;
 }
 
 message BiomeDefinition {
@@ -302,6 +309,62 @@ message AccountProgression {
   uint64 credits = 1;
   uint64 lifetime_score = 2;
 }
+message AccountStatistics {
+  uint64 expeditions = 1;
+  uint64 duration_millis = 2;
+  uint64 cargo_units = 3;
+  uint64 credits_earned = 4;
+  uint64 deaths = 5;
+  double distance = 6;
+  double furthest_point = 7;
+  uint64 largest_cargo_haul = 8;
+}
+message OwnedShip {
+  string ship_id = 1;
+  bool usable = 2;
+  bool insured = 3;
+  AccountStatistics statistics = 4;
+  repeated string discovery_ids = 5;
+}
+message AchievementProgress {
+  string achievement_id = 1;
+  uint64 current = 2;
+  uint64 threshold = 3;
+  bool earned = 4;
+}
+message StationState {
+  bool docked = 1;
+  uint64 credits = 2;
+  uint64 lifetime_score = 3;
+  string selected_ship_id = 4;
+  repeated OwnedShip owned_ships = 5;
+  repeated string discovery_ids = 6;
+  repeated string achievement_ids = 7;
+  repeated string titles = 8;
+  string selected_title = 9;
+  AccountStatistics statistics = 10;
+  repeated AchievementProgress achievement_progress = 11;
+}
+message ExpeditionSummary {
+  string id = 1;
+  int64 completed_at_millis = 2;
+  string ship_id = 3;
+  uint64 duration_millis = 4;
+  double distance = 5;
+  double furthest_point = 6;
+  repeated CargoItem cargo = 7;
+  repeated string new_discovery_ids = 8;
+  repeated string achievement_ids = 9;
+  uint64 expedition_number = 10;
+  uint64 credits = 11;
+  uint64 lifetime_score = 12;
+  uint64 cargo_credit_value = 13;
+  AccountStatistics account_statistics = 14;
+  AccountStatistics ship_statistics = 15;
+  repeated AchievementProgress achievement_progress = 16;
+  repeated string discovery_ids = 17;
+}
+message ChatPermissions { bool administrator = 1; }
 message SaleResult {
   bool accepted = 1;
   string reason = 2;
@@ -312,7 +375,7 @@ message SaleResult {
 }
 message PurchaseResult { bool accepted = 1; string reason = 2; string operation_id = 3; string ship_id = 4; uint64 cost = 5; uint64 credits = 6; }
 message ShipSelectionResult { bool accepted = 1; string reason = 2; string ship_id = 3; }
-message PublicProfile { string display_name = 1; string current_ship_id = 2; string title = 3; string latest_achievement_id = 4; uint64 lifetime_score = 5; uint64 ships_collected = 6; uint64 discoveries_collected = 7; double furthest_expedition = 8; }
+message PublicProfile { string display_name = 1; string current_ship_id = 2; string title = 3; string latest_achievement_id = 4; uint64 lifetime_score = 5; uint64 ships_collected = 6; uint64 discoveries_collected = 7; double furthest_expedition = 8; uint64 largest_cargo_haul = 9; }
 message LeaderboardRank { uint64 rank = 1; string display_name = 2; double value = 3; bool is_requester = 4; }
 message Leaderboard { string category = 1; repeated LeaderboardRank ranks = 2; }
 message ChatMessage { uint64 id = 1; int64 timestamp_millis = 2; string display_name = 3; string account_id = 4; string text = 5; }

@@ -86,10 +86,21 @@ type Profile struct {
 	LifetimeScore                                          uint64
 	ShipsCollected, DiscoveriesCollected                   uint64
 	FurthestExpedition                                     float64
+	LargestCargoHaul                                       uint64
 }
 
 func PublicProfile(a persistence.Account, displayName, latestAchievement string) Profile {
-	return Profile{DisplayName: displayName, CurrentShipID: a.SelectedShipID, Title: a.SelectedTitle, LatestAchievementID: latestAchievement, LifetimeScore: a.LifetimeScore, ShipsCollected: uint64(len(a.Ships)), DiscoveriesCollected: uint64(len(a.Discoveries)), FurthestExpedition: a.Statistics.FurthestPoint}
+	if latestAchievement == "" && len(a.Achievements) > 0 {
+		// Achievement chronology is not durable yet. Issue #57 records the
+		// provisional choice to expose a stable featured accomplishment.
+		ids := make([]string, 0, len(a.Achievements))
+		for id := range a.Achievements {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		latestAchievement = ids[len(ids)-1]
+	}
+	return Profile{DisplayName: displayName, CurrentShipID: a.SelectedShipID, Title: a.SelectedTitle, LatestAchievementID: latestAchievement, LifetimeScore: a.LifetimeScore, ShipsCollected: uint64(len(a.Ships)), DiscoveriesCollected: uint64(len(a.Discoveries)), FurthestExpedition: a.Statistics.FurthestPoint, LargestCargoHaul: a.Statistics.LargestCargoHaul}
 }
 
 type Category string
@@ -99,6 +110,7 @@ const (
 	ShipsCollected       Category = "ships_collected"
 	DiscoveriesCollected Category = "discoveries_collected"
 	FurthestExpedition   Category = "furthest_expedition"
+	LargestCargoHaul     Category = "largest_cargo_haul"
 )
 
 type Rank struct {
@@ -124,6 +136,8 @@ func Leaderboard(category Category, entries []LeaderboardEntry) []Rank {
 			v = float64(p.DiscoveriesCollected)
 		case FurthestExpedition:
 			v = p.FurthestExpedition
+		case LargestCargoHaul:
+			v = float64(p.LargestCargoHaul)
 		}
 		r[i] = Rank{AccountID: entry.AccountID, DisplayName: p.DisplayName, Value: v}
 	}

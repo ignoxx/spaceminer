@@ -14,12 +14,14 @@ type Identity struct {
 
 type ShipDefinition struct {
 	ID, Name, Description, Role, Visual                          string
+	InsuranceMode                                                string
 	Speed, BatteryCapacity, MaxHull, EnergyRegeneration          float64
 	MiningSpeed, MiningRange, DrillStrength, RadiationResistance float64
 	MiningEnergyPerSecond                                        float64
 	CargoCapacity                                                uint32
 	CreditCost                                                   uint64
 	RequiredAchievementID                                        string
+	InsurancePricePercent                                        float64
 }
 
 type BiomeDefinition struct {

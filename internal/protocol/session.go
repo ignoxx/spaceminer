@@ -7,16 +7,18 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ignoxx/spaceminer/internal/content"
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/persistence"
 	"github.com/ignoxx/spaceminer/internal/progression"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 11
+const CurrentCompatibilityVersion uint64 = 12
 
 type TravelMode uint8
 
@@ -44,6 +46,7 @@ type ClientMessage struct {
 	ListActiveMutes                            bool
 	UnmuteAccount                              *string
 	SafeLogout                                 bool
+	GetStationState                            bool
 }
 type MuteAccount struct {
 	AccountID       string
@@ -61,6 +64,26 @@ type ActiveMute struct {
 type LeaderboardQuery struct {
 	Category, NearbyAccountID string
 	Radius                    uint32
+}
+
+type ExpeditionSummary struct {
+	ID, ShipID                        string
+	CompletedAt                       time.Time
+	DurationMillis, ExpeditionNumber  uint64
+	Distance, FurthestPoint           float64
+	Cargo                             map[string]uint32
+	NewDiscoveryIDs, AchievementIDs   []string
+	Credits, LifetimeScore            uint64
+	CargoCreditValue                  uint64
+	AccountStatistics, ShipStatistics persistence.Statistics
+	AchievementProgress               []AchievementProgress
+	DiscoveryIDs                      []string
+}
+
+type AchievementProgress struct {
+	ID                 string
+	Current, Threshold uint64
+	Earned             bool
 }
 
 type SaveCoordinate struct {
@@ -95,6 +118,10 @@ func MarshalStopMining() ([]byte, error) {
 
 func MarshalSafeLogout() ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SafeLogout{SafeLogout: &spaceminerpb.SafeLogout{}}})
+}
+
+func MarshalGetStationState() ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_GetStationState{GetStationState: &spaceminerpb.GetStationState{}}})
 }
 
 func MarshalSellCargo() ([]byte, error) {
@@ -180,6 +207,8 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		return ClientMessage{StopMining: true}, nil
 	case *spaceminerpb.ClientEnvelope_SafeLogout:
 		return ClientMessage{SafeLogout: true}, nil
+	case *spaceminerpb.ClientEnvelope_GetStationState:
+		return ClientMessage{GetStationState: true}, nil
 	case *spaceminerpb.ClientEnvelope_SellCargo:
 		return ClientMessage{SellCargo: true}, nil
 	case *spaceminerpb.ClientEnvelope_SaveCoordinate:
@@ -237,6 +266,75 @@ func MarshalActiveMutes(values []ActiveMute) ([]byte, error) {
 		mutes[i] = &spaceminerpb.ActiveMute{AccountId: v.AccountID, DisplayName: v.DisplayName, ExpiresAtMillis: v.ExpiresAt.UnixMilli()}
 	}
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ActiveMutes{ActiveMutes: &spaceminerpb.ActiveMutes{Mutes: mutes}}})
+}
+
+func MarshalChatPermissions(administrator bool) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ChatPermissions{ChatPermissions: &spaceminerpb.ChatPermissions{Administrator: administrator}}})
+}
+
+func accountStatistics(value persistence.Statistics) *spaceminerpb.AccountStatistics {
+	return &spaceminerpb.AccountStatistics{Expeditions: value.Expeditions, DurationMillis: value.DurationMillis, CargoUnits: value.CargoUnits, CreditsEarned: value.CreditsEarned, Deaths: value.Deaths, Distance: value.Distance, FurthestPoint: value.FurthestPoint, LargestCargoHaul: value.LargestCargoHaul}
+}
+
+func MarshalStationState(docked bool, account persistence.Account, definitions []content.Achievement) ([]byte, error) {
+	value := &spaceminerpb.StationState{Docked: docked, Credits: account.Credits, LifetimeScore: account.LifetimeScore, SelectedShipId: account.SelectedShipID, SelectedTitle: account.SelectedTitle, Statistics: accountStatistics(account.Statistics)}
+	for id, ship := range account.Ships {
+		stats := &spaceminerpb.AccountStatistics{Expeditions: ship.Expeditions, DurationMillis: ship.DurationMillis, CargoUnits: ship.CargoUnits, CreditsEarned: ship.CreditsEarned, Distance: ship.Distance, LargestCargoHaul: ship.LargestCargoHaul}
+		owned := &spaceminerpb.OwnedShip{ShipId: id, Usable: ship.Usable, Insured: ship.Insured, Statistics: stats}
+		for discoveryID := range ship.Discoveries {
+			owned.DiscoveryIds = append(owned.DiscoveryIds, discoveryID)
+		}
+		sort.Strings(owned.DiscoveryIds)
+		value.OwnedShips = append(value.OwnedShips, owned)
+	}
+	sort.Slice(value.OwnedShips, func(i, j int) bool { return value.OwnedShips[i].ShipId < value.OwnedShips[j].ShipId })
+	for id := range account.Discoveries {
+		value.DiscoveryIds = append(value.DiscoveryIds, id)
+	}
+	for id := range account.Achievements {
+		value.AchievementIds = append(value.AchievementIds, id)
+	}
+	for id := range account.Titles {
+		value.Titles = append(value.Titles, id)
+	}
+	sort.Strings(value.DiscoveryIds)
+	sort.Strings(value.AchievementIds)
+	sort.Strings(value.Titles)
+	for _, definition := range definitions {
+		var current uint64
+		switch definition.Condition {
+		case "discoveries":
+			current = uint64(len(account.Discoveries))
+		case "expeditions":
+			current = account.Statistics.Expeditions
+		case "credits_earned":
+			current = account.Statistics.CreditsEarned
+		case "ships_collected":
+			current = uint64(len(account.Ships))
+		case "deaths":
+			current = account.Statistics.Deaths
+		}
+		_, earned := account.Achievements[definition.ID]
+		value.AchievementProgress = append(value.AchievementProgress, &spaceminerpb.AchievementProgress{AchievementId: definition.ID, Current: current, Threshold: definition.Threshold, Earned: earned})
+	}
+	sort.Slice(value.AchievementProgress, func(i, j int) bool {
+		return value.AchievementProgress[i].AchievementId < value.AchievementProgress[j].AchievementId
+	})
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_StationState{StationState: value}})
+}
+
+func MarshalExpeditionSummary(summary ExpeditionSummary) ([]byte, error) {
+	value := &spaceminerpb.ExpeditionSummary{Id: summary.ID, ShipId: summary.ShipID, CompletedAtMillis: summary.CompletedAt.UnixMilli(), DurationMillis: summary.DurationMillis, Distance: summary.Distance, FurthestPoint: summary.FurthestPoint, Cargo: cargoItems(summary.Cargo), NewDiscoveryIds: append([]string(nil), summary.NewDiscoveryIDs...), AchievementIds: append([]string(nil), summary.AchievementIDs...), ExpeditionNumber: summary.ExpeditionNumber, Credits: summary.Credits, LifetimeScore: summary.LifetimeScore, CargoCreditValue: summary.CargoCreditValue, AccountStatistics: accountStatistics(summary.AccountStatistics), ShipStatistics: accountStatistics(summary.ShipStatistics), DiscoveryIds: append([]string(nil), summary.DiscoveryIDs...)}
+	for _, progress := range summary.AchievementProgress {
+		value.AchievementProgress = append(value.AchievementProgress, &spaceminerpb.AchievementProgress{AchievementId: progress.ID, Current: progress.Current, Threshold: progress.Threshold, Earned: progress.Earned})
+	}
+	sort.Strings(value.NewDiscoveryIds)
+	sort.Strings(value.AchievementIds)
+	sort.Strings(value.DiscoveryIds)
+	sort.Slice(value.AchievementProgress, func(i, j int) bool {
+		return value.AchievementProgress[i].AchievementId < value.AchievementProgress[j].AchievementId
+	})
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ExpeditionSummary{ExpeditionSummary: value}})
 }
 
 func MarshalPersonalMap(value exploration.Map, tileSize float64) ([]byte, error) {
@@ -411,7 +509,7 @@ func MarshalSafeLogoutResult(accepted bool, reason string) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_SafeLogoutResult{SafeLogoutResult: &spaceminerpb.SafeLogoutResult{Accepted: accepted, Reason: reason}}})
 }
 func MarshalProfile(p progression.Profile) ([]byte, error) {
-	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Profile{Profile: &spaceminerpb.PublicProfile{DisplayName: p.DisplayName, CurrentShipId: p.CurrentShipID, Title: p.Title, LatestAchievementId: p.LatestAchievementID, LifetimeScore: p.LifetimeScore, ShipsCollected: p.ShipsCollected, DiscoveriesCollected: p.DiscoveriesCollected, FurthestExpedition: p.FurthestExpedition}}})
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Profile{Profile: &spaceminerpb.PublicProfile{DisplayName: p.DisplayName, CurrentShipId: p.CurrentShipID, Title: p.Title, LatestAchievementId: p.LatestAchievementID, LifetimeScore: p.LifetimeScore, ShipsCollected: p.ShipsCollected, DiscoveriesCollected: p.DiscoveriesCollected, FurthestExpedition: p.FurthestExpedition, LargestCargoHaul: p.LargestCargoHaul}}})
 }
 func MarshalLeaderboard(category string, ranks []progression.Rank, requester string) ([]byte, error) {
 	values := make([]*spaceminerpb.LeaderboardRank, len(ranks))
@@ -485,7 +583,7 @@ func MarshalPublicContent(value session.PublicContent) ([]byte, error) {
 func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnvelope, error) {
 	ships := make([]*spaceminerpb.ShipDefinition, len(value.Ships))
 	for i, ship := range value.Ships {
-		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, MaxHull: ship.MaxHull, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance, MiningEnergyPerSecond: ship.MiningEnergyPerSecond, CreditCost: ship.CreditCost, RequiredAchievementId: ship.RequiredAchievementID}
+		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, MaxHull: ship.MaxHull, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance, MiningEnergyPerSecond: ship.MiningEnergyPerSecond, CreditCost: ship.CreditCost, RequiredAchievementId: ship.RequiredAchievementID, InsuranceMode: ship.InsuranceMode, InsurancePricePercent: ship.InsurancePricePercent}
 	}
 	biomes := make([]*spaceminerpb.BiomeDefinition, len(value.Biomes))
 	for i, v := range value.Biomes {

@@ -92,8 +92,11 @@ func TestChatRateLengthMutePersistenceAndServerAuthorization(t *testing.T) {
 	c.RateLimitWindow = time.Minute
 	c.AdministratorAccountIDs = []string{"admin"}
 	engine, chat := startChatTest(t, c, repo)
-	admin, ap, _ := joinChatTest(t, engine, chat, "admin-session", "admin")
-	player, pp, _ := joinChatTest(t, engine, chat, "player-session", "player")
+	admin, ap, adminJoined := joinChatTest(t, engine, chat, "admin-session", "admin")
+	player, pp, playerJoined := joinChatTest(t, engine, chat, "player-session", "player")
+	if !adminJoined.administrator || playerJoined.administrator {
+		t.Fatalf("chat permissions admin=%v player=%v", adminJoined.administrator, playerJoined.administrator)
+	}
 	now := time.Unix(200, 0)
 	engine.Send(chat, publishChat{session: player, text: "12345", at: now})
 	if receive(t, pp.rejected).Reason != "chat message is too long" {

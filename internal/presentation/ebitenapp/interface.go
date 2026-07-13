@@ -12,8 +12,8 @@ import (
 )
 
 type interfaceLayout struct {
-	Scale                                   float32
-	Status, Chat, Minimap, Map, Diagnostics rectangle
+	Scale                                                     float32
+	Status, Chat, Minimap, Map, Diagnostics, Station, Profile rectangle
 }
 
 func layoutFor(width, height int, userScale float64) interfaceLayout {
@@ -30,6 +30,8 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 		Minimap:     rectangle{x: float32(width) - margin - 360*s, y: margin, width: 360 * s, height: 360 * s},
 		Map:         rectangle{x: float32(width)/2 - mapWidth/2, y: float32(height)/2 - mapHeight/2, width: mapWidth, height: mapHeight},
 		Diagnostics: rectangle{x: float32(width) - margin - 430*s, y: float32(height) - margin - 250*s, width: 430 * s, height: 250 * s},
+		Station:     rectangle{x: float32(width)/2 - 560*s, y: float32(height)/2 - 390*s, width: 1120 * s, height: 780 * s},
+		Profile:     rectangle{x: float32(width) - margin - 600*s, y: 430 * s, width: 600 * s, height: 460 * s},
 	}
 }
 

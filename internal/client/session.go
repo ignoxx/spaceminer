@@ -49,6 +49,9 @@ type EntityEvent struct {
 	SafeLogoutResult     *spaceminerpb.SafeLogoutResult
 	Recovery             *spaceminerpb.RecoverySnapshot
 	ProgressNotification *spaceminerpb.ProgressNotification
+	StationState         *spaceminerpb.StationState
+	ExpeditionSummary    *spaceminerpb.ExpeditionSummary
+	ChatPermissions      *spaceminerpb.ChatPermissions
 }
 
 // Authenticator supplies the provider-specific handshake message. A production
@@ -168,6 +171,8 @@ func ConnectAuthenticated(ctx context.Context, address string, authenticator Aut
 			state.PersonalMap = mapPersonalMap(payload.PersonalMap)
 			state.ExplorationTileSize = payload.PersonalMap.ExplorationTileSize
 			pendingEvents = append(pendingEvents, EntityEvent{PersonalMap: payload.PersonalMap})
+		case *spaceminerpb.ServerEnvelope_StationState:
+			pendingEvents = append(pendingEvents, EntityEvent{StationState: payload.StationState})
 		case *spaceminerpb.ServerEnvelope_ChatHistory:
 			for _, message := range payload.ChatHistory.Messages {
 				state.RecentChat = append(state.RecentChat, session.ChatMessage{ID: message.Id, Timestamp: time.UnixMilli(message.TimestampMillis), DisplayName: message.DisplayName, AccountID: message.AccountId, Text: message.Text})
@@ -247,6 +252,13 @@ func (s *GameSession) StopMining(ctx context.Context) error {
 
 func (s *GameSession) SafeLogout(ctx context.Context) error {
 	payload, err := protocol.MarshalSafeLogout()
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+func (s *GameSession) GetStationState(ctx context.Context) error {
+	payload, err := protocol.MarshalGetStationState()
 	if err != nil {
 		return err
 	}
@@ -455,6 +467,15 @@ func (s *GameSession) readEvents() {
 		if v := envelope.GetProgressNotification(); v != nil {
 			s.Events <- EntityEvent{ProgressNotification: v}
 		}
+		if v := envelope.GetStationState(); v != nil {
+			s.Events <- EntityEvent{StationState: v}
+		}
+		if v := envelope.GetExpeditionSummary(); v != nil {
+			s.Events <- EntityEvent{ExpeditionSummary: v}
+		}
+		if v := envelope.GetChatPermissions(); v != nil {
+			s.Events <- EntityEvent{ChatPermissions: v}
+		}
 	}
 }
 
@@ -481,7 +502,7 @@ func mapPersonalMap(value *spaceminerpb.PersonalMap) exploration.Map {
 func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicContent {
 	result := session.PublicContent{Version: value.Version, World: mapWorldDefinition(value.World)}
 	for _, v := range value.Ships {
-		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementId})
+		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementId, InsuranceMode: v.InsuranceMode, InsurancePricePercent: v.InsurancePricePercent})
 	}
 	for _, v := range value.Biomes {
 		biome := session.BiomeDefinition{ID: v.Id, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}

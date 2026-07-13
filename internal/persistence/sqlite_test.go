@@ -92,8 +92,8 @@ func TestSQLiteProgressionSurvivesProcessRestart(t *testing.T) {
 	if err := second.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&migrations); err != nil {
 		t.Fatal(err)
 	}
-	if migrations != 6 {
-		t.Fatalf("applied migrations = %d, want 6", migrations)
+	if migrations != 7 {
+		t.Fatalf("applied migrations = %d, want 7", migrations)
 	}
 }
 
@@ -106,9 +106,9 @@ func TestSQLiteExpeditionFactsAndShipSelectionSurviveRestart(t *testing.T) {
 	}
 	account := newAccount("captain")
 	account.SelectedShipID = "starter"
-	account.Statistics = Statistics{Expeditions: 2, DurationMillis: 3000, Distance: 450, FurthestPoint: 200, CargoUnits: 7, CreditsEarned: 90}
+	account.Statistics = Statistics{Expeditions: 2, DurationMillis: 3000, Distance: 450, FurthestPoint: 200, CargoUnits: 7, CreditsEarned: 90, LargestCargoHaul: 5}
 	account.Discoveries["ferrite"] = struct{}{}
-	account.Ships["starter"] = Ship{Usable: true, Insured: true, Distance: 450, DurationMillis: 3000, Expeditions: 2, CargoUnits: 7, CreditsEarned: 90, Discoveries: map[string]struct{}{"ferrite": {}}}
+	account.Ships["starter"] = Ship{Usable: true, Insured: true, Distance: 450, DurationMillis: 3000, Expeditions: 2, CargoUnits: 7, CreditsEarned: 90, LargestCargoHaul: 5, Discoveries: map[string]struct{}{"ferrite": {}}}
 	if err := first.SaveAccountFacts(ctx, account); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestSQLiteExpeditionFactsAndShipSelectionSurviveRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantShip, gotShip := account.Ships["starter"], got.Ships["starter"]
-	if got.SelectedShipID != "starter" || got.Statistics != account.Statistics || gotShip.Usable != wantShip.Usable || gotShip.Insured != wantShip.Insured || gotShip.Distance != wantShip.Distance || gotShip.DurationMillis != wantShip.DurationMillis || gotShip.Expeditions != wantShip.Expeditions || gotShip.CargoUnits != wantShip.CargoUnits || gotShip.CreditsEarned != wantShip.CreditsEarned {
+	if got.SelectedShipID != "starter" || got.Statistics != account.Statistics || gotShip.Usable != wantShip.Usable || gotShip.Insured != wantShip.Insured || gotShip.Distance != wantShip.Distance || gotShip.DurationMillis != wantShip.DurationMillis || gotShip.Expeditions != wantShip.Expeditions || gotShip.CargoUnits != wantShip.CargoUnits || gotShip.CreditsEarned != wantShip.CreditsEarned || gotShip.LargestCargoHaul != wantShip.LargestCargoHaul {
 		t.Fatalf("reloaded facts = %+v", got)
 	}
 	if _, ok := gotShip.Discoveries["ferrite"]; !ok {
