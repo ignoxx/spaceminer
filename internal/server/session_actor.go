@@ -121,8 +121,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 			s.reject(ctx, "authentication rejected: "+message.err.Error())
 			return
 		}
-		s.metrics.worldMessageQueued()
-		ctx.Send(s.world, enterUniverse{identity: message.identity, authSequence: s.sequence, session: ctx.PID(), queuedAt: time.Now()})
+		sendWorld(ctx, s.world, s.metrics, enterUniverse{identity: message.identity, authSequence: s.sequence, session: ctx.PID()})
 	case universeEntered:
 		s.sessionID = message.state.Identity.SessionID
 		s.phase = sessionAwaitingChat
@@ -319,8 +318,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		}
 		_ = s.connection.Close(websocket.StatusNormalClosure, "session stopped")
 		if s.sessionID != "" && !s.safeLoggedOut {
-			s.metrics.worldMessageQueued()
-			ctx.Send(s.world, leaveUniverse{sessionID: s.sessionID, queuedAt: time.Now()})
+			sendWorld(ctx, s.world, s.metrics, leaveUniverse{sessionID: s.sessionID})
 			ctx.Send(s.chat, leaveChat{session: ctx.PID()})
 		}
 	}
@@ -371,41 +369,33 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 		now := time.Now()
 		switch {
 		case message.MoveTo != nil:
-			s.metrics.worldMessageQueued()
-			ctx.Send(s.world, moveTo{sessionID: s.sessionID, destination: *message.MoveTo, at: now, queuedAt: now})
+			sendWorld(ctx, s.world, s.metrics, moveTo{sessionID: s.sessionID, destination: *message.MoveTo, at: now})
 		case message.AutopilotDestinationID != nil:
-			s.metrics.worldMessageQueued()
-			ctx.Send(s.world, startAutopilot{sessionID: s.sessionID, savedDestinationID: *message.AutopilotDestinationID, at: now, queuedAt: now})
+			sendWorld(ctx, s.world, s.metrics, startAutopilot{sessionID: s.sessionID, savedDestinationID: *message.AutopilotDestinationID, at: now})
 		case message.StopAutopilot:
-			s.metrics.worldMessageQueued()
-			ctx.Send(s.world, stopAutopilot{sessionID: s.sessionID, queuedAt: now})
+			sendWorld(ctx, s.world, s.metrics, stopAutopilot{sessionID: s.sessionID})
 		case message.SelectTarget != nil:
-			s.metrics.worldMessageQueued()
-			ctx.Send(s.world, selectTarget{sessionID: s.sessionID, asteroidID: *message.SelectTarget, queuedAt: now})
+			sendWorld(ctx, s.world, s.metrics, selectTarget{sessionID: s.sessionID, asteroidID: *message.SelectTarget})
 		case message.StartMining:
-			s.metrics.worldMessageQueued()
-			ctx.Send(s.world, startMining{sessionID: s.sessionID, queuedAt: now})
+			sendWorld(ctx, s.world, s.metrics, startMining{sessionID: s.sessionID})
 		case message.StopMining:
-			s.metrics.worldMessageQueued()
-			ctx.Send(s.world, stopMining{sessionID: s.sessionID, queuedAt: now})
+			sendWorld(ctx, s.world, s.metrics, stopMining{sessionID: s.sessionID})
 		case message.SafeLogout:
-			s.metrics.worldMessageQueued()
-			ctx.Send(s.world, requestSafeLogout{sessionID: s.sessionID, queuedAt: now})
+			sendWorld(ctx, s.world, s.metrics, requestSafeLogout{sessionID: s.sessionID})
 		case message.GetStationState:
-			ctx.Send(s.world, requestStationState{sessionID: s.sessionID})
+			sendWorld(ctx, s.world, s.metrics, requestStationState{sessionID: s.sessionID})
 		case message.SellCargo:
-			s.metrics.worldMessageQueued()
-			ctx.Send(s.world, sellCargo{sessionID: s.sessionID, queuedAt: now})
+			sendWorld(ctx, s.world, s.metrics, sellCargo{sessionID: s.sessionID})
 		case message.SaveCoordinate != nil:
-			ctx.Send(s.world, saveCoordinate{sessionID: s.sessionID, kind: persistence.CoordinateKind(message.SaveCoordinate.Kind), value: message.SaveCoordinate.Value, queuedAt: now})
+			sendWorld(ctx, s.world, s.metrics, saveCoordinate{sessionID: s.sessionID, kind: persistence.CoordinateKind(message.SaveCoordinate.Kind), value: message.SaveCoordinate.Value})
 		case message.PurchaseShip != nil:
-			ctx.Send(s.world, purchaseShip{sessionID: s.sessionID, shipID: *message.PurchaseShip, queuedAt: now})
+			sendWorld(ctx, s.world, s.metrics, purchaseShip{sessionID: s.sessionID, shipID: *message.PurchaseShip})
 		case message.SelectShip != nil:
-			ctx.Send(s.world, selectHangarShip{sessionID: s.sessionID, shipID: *message.SelectShip})
+			sendWorld(ctx, s.world, s.metrics, selectHangarShip{sessionID: s.sessionID, shipID: *message.SelectShip})
 		case message.ProfileAccountID != nil:
-			ctx.Send(s.world, socialQuery{sessionID: s.sessionID, profileAccountID: *message.ProfileAccountID})
+			sendWorld(ctx, s.world, s.metrics, socialQuery{sessionID: s.sessionID, profileAccountID: *message.ProfileAccountID})
 		case message.Leaderboard != nil:
-			ctx.Send(s.world, socialQuery{sessionID: s.sessionID, leaderboard: message.Leaderboard})
+			sendWorld(ctx, s.world, s.metrics, socialQuery{sessionID: s.sessionID, leaderboard: message.Leaderboard})
 		case message.PublishChat != nil:
 			ctx.Send(s.chat, publishChat{session: ctx.PID(), text: *message.PublishChat, at: now})
 		case message.MuteAccount != nil:

@@ -37,8 +37,12 @@ type storeWorldRecoverySnapshot struct {
 	preserveProgression map[string]struct{}
 	replyTo             *actor.PID
 	done                chan<- struct{}
+	worldMetrics        *serverMetrics
 }
-type loadWorldRecoverySnapshot struct{ replyTo *actor.PID }
+type loadWorldRecoverySnapshot struct {
+	replyTo      *actor.PID
+	worldMetrics *serverMetrics
+}
 type loadedWorldRecoverySnapshot struct {
 	snapshot worldRecoverySnapshot
 	found    bool
@@ -66,7 +70,7 @@ func (a *recoveryActor) Receive(ctx *actor.Context) {
 		mergeDurableProgression(&a.snapshot, a.durableAccounts, message.preserveProgression)
 		a.snapshot.DurableSequence = a.durableSequence
 		if message.replyTo != nil {
-			ctx.Send(message.replyTo, recoverySnapshotStored{done: message.done})
+			sendWorld(ctx, message.replyTo, message.worldMetrics, recoverySnapshotStored{done: message.done})
 		}
 	case durabilityPatch:
 		if message.sequence > a.durableSequence {
@@ -79,7 +83,7 @@ func (a *recoveryActor) Receive(ctx *actor.Context) {
 			snapshot.Progression[id] = account.Clone()
 		}
 		snapshot.DurableSequence = a.durableSequence
-		ctx.Send(message.replyTo, loadedWorldRecoverySnapshot{snapshot: snapshot, found: a.found})
+		sendWorld(ctx, message.replyTo, message.worldMetrics, loadedWorldRecoverySnapshot{snapshot: snapshot, found: a.found})
 	}
 }
 

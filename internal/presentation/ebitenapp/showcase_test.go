@@ -41,6 +41,13 @@ func TestBenchmarkDistributionReportsTailLatency(t *testing.T) {
 	}
 }
 
+func TestBenchmarkMinimumCannotBeHiddenByOneGoodFrame(t *testing.T) {
+	minimum := sampledMinimum(101, 99)
+	if minimum != 99 {
+		t.Fatalf("sampled minimum = %d, want 99", minimum)
+	}
+}
+
 func TestConnectedSceneCannotAcquireShowcaseFixtures(t *testing.T) {
 	if presentation.NewConnectedScene().IsShowcase() {
 		t.Fatal("connected scene contains deterministic fixture state")

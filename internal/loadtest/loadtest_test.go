@@ -79,3 +79,30 @@ func TestMVPBehaviorGateRequiresAcceptedResponses(t *testing.T) {
 		t.Fatal("command-only workload passed without authoritative observations")
 	}
 }
+
+func TestMVPBehaviorGateRequiresAcceptedSaleAndCorrelatedProgression(t *testing.T) {
+	b := BehaviorResult{MovementCommands: 1, TargetCommands: 1, MiningCommands: 1, MiningActiveObserved: 1, ChatCommands: 1, ChatMessagesObserved: 1, ReconnectAttempts: 1, ReconnectsSucceeded: 1, RecoveryObserved: 1, SafeLogoutCommands: 1, SafeLogoutsAccepted: 1, SellCommands: 1, LootOrCargoObserved: 1, ProgressionObserved: 1}
+	result := Result{Behaviors: b}
+	result.requireMVPBehaviors(DefaultConfig())
+	if len(result.Failures) == 0 {
+		t.Fatal("rejected sale passed on loot and unrelated progression alone")
+	}
+	result.Failures = nil
+	result.Behaviors.SalesAccepted = 1
+	result.Behaviors.ProgressionTransitions = 1
+	result.requireMVPBehaviors(DefaultConfig())
+	if len(result.Failures) != 0 {
+		t.Fatalf("accepted correlated sale failed: %v", result.Failures)
+	}
+}
+
+func TestResponsivenessGateRejectsTailQueueAndEnduranceGrowth(t *testing.T) {
+	result := Result{RTT: Distribution{P95: releaseRTTP95Millis + 1, P99: releaseRTTP99Millis + 1}, Runtime: RuntimeDelta{HeapAllocBytesEnd: releaseHeapGrowth + 1, HeapObjectsEnd: releaseObjectGrowth + 1}}
+	result.Server.WorldTickOverruns = 1
+	result.Server.WorldTickLatency.P99 = releaseTickP99Millis + 1
+	result.Server.SessionOutboundMaxPerSessionDepth = releaseQueueCapacity
+	result.requireResponsiveness(Config{Scenario: ScenarioEndurance})
+	if len(result.Failures) < 5 {
+		t.Fatalf("responsiveness failures = %v", result.Failures)
+	}
+}

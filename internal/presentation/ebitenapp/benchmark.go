@@ -1,6 +1,7 @@
 package ebitenapp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -43,28 +44,31 @@ type ReferenceScene struct {
 }
 
 type BenchmarkResult struct {
-	SchemaVersion    int                   `json:"schema_version"`
-	MeasuredAt       time.Time             `json:"measured_at"`
-	GoVersion        string                `json:"go_version"`
-	GOOS             string                `json:"goos"`
-	GOARCH           string                `json:"goarch"`
-	Reference        ReferenceScene        `json:"reference_scene"`
-	Update           BenchmarkDistribution `json:"update"`
-	Draw             BenchmarkDistribution `json:"draw"`
-	Frame            BenchmarkDistribution `json:"frame"`
-	FramePacing      BenchmarkDistribution `json:"frame_pacing"`
-	WorldDraw        BenchmarkDistribution `json:"world_draw"`
-	EffectsDraw      BenchmarkDistribution `json:"effects_draw"`
-	UIDraw           BenchmarkDistribution `json:"ui_draw"`
-	TotalObjects     int                   `json:"total_objects"`
-	DrawnObjects     int                   `json:"drawn_objects"`
-	TotalPlayerShips int                   `json:"total_player_ships"`
-	DrawnPlayerShips int                   `json:"drawn_player_ships"`
-	HeapAllocBytes   uint64                `json:"heap_alloc_bytes"`
-	TotalAllocBytes  uint64                `json:"total_alloc_bytes_delta"`
-	GCCount          uint32                `json:"gc_count_delta"`
-	Passed           bool                  `json:"passed"`
-	Failures         []string              `json:"failures,omitempty"`
+	SchemaVersion           int                   `json:"schema_version"`
+	MeasuredAt              time.Time             `json:"measured_at"`
+	GoVersion               string                `json:"go_version"`
+	GOOS                    string                `json:"goos"`
+	GOARCH                  string                `json:"goarch"`
+	Reference               ReferenceScene        `json:"reference_scene"`
+	Update                  BenchmarkDistribution `json:"update"`
+	Draw                    BenchmarkDistribution `json:"draw"`
+	Frame                   BenchmarkDistribution `json:"frame"`
+	FramePacing             BenchmarkDistribution `json:"frame_pacing"`
+	WorldDraw               BenchmarkDistribution `json:"world_draw"`
+	EffectsDraw             BenchmarkDistribution `json:"effects_draw"`
+	UIDraw                  BenchmarkDistribution `json:"ui_draw"`
+	TotalObjects            int                   `json:"total_objects"`
+	DrawnObjects            int                   `json:"drawn_objects"`
+	TotalPlayerShips        int                   `json:"total_player_ships"`
+	DrawnPlayerShips        int                   `json:"drawn_player_ships"`
+	MinimumDrawnPlayerShips int                   `json:"minimum_drawn_player_ships"`
+	MinimumActiveEffects    int                   `json:"minimum_active_effects"`
+	EffectFrames            int                   `json:"effect_frames"`
+	HeapAllocBytes          uint64                `json:"heap_alloc_bytes"`
+	TotalAllocBytes         uint64                `json:"total_alloc_bytes_delta"`
+	GCCount                 uint32                `json:"gc_count_delta"`
+	Passed                  bool                  `json:"passed"`
+	Failures                []string              `json:"failures,omitempty"`
 }
 
 type benchmarkRunner struct {
@@ -75,33 +79,67 @@ type benchmarkRunner struct {
 	updates, draws, framesMillis, pacing, world, effects, ui []float64
 	totalObjects, drawnObjects                               int
 	totalPlayerShips, drawnPlayerShips                       int
+	minimumDrawnPlayerShips, minimumActiveEffects            int
+	ready, miningRequested                                   bool
+	sampled                                                  int
+	effectFrames                                             int
 }
 
 func (b *benchmarkRunner) Update() error {
-	if b.frames >= b.config.WarmupFrames+b.config.SampleFrames {
+	if b.sampled >= b.config.SampleFrames || b.frames >= b.config.WarmupFrames+b.config.SampleFrames+1200 {
 		return ebiten.Termination
 	}
-	return b.game.Update()
+	if err := b.game.Update(); err != nil {
+		return err
+	}
+	if !b.miningRequested && len(b.game.asteroids) > 0 {
+		for id := range b.game.asteroids {
+			if err := b.game.session.SelectTarget(context.Background(), id); err != nil {
+				return err
+			}
+			if err := b.game.session.StartMining(context.Background()); err != nil {
+				return err
+			}
+			b.miningRequested = true
+			break
+		}
+	}
+	return nil
 }
 
 func (b *benchmarkRunner) Draw(screen *ebiten.Image) {
 	b.game.Draw(screen)
 	finished := time.Now()
-	if b.frames >= b.config.WarmupFrames {
+	if b.frames >= b.config.WarmupFrames && !b.ready && b.game.render.DrawnPlayerShips >= 100 {
+		b.ready = true
+		b.minimumDrawnPlayerShips = b.game.render.DrawnPlayerShips
+		b.minimumActiveEffects = b.game.render.ActiveEffects
+	}
+	if b.ready {
 		update, draw := millis(b.game.frame.Update), millis(b.game.frame.Draw)
 		b.updates = append(b.updates, update)
 		b.draws = append(b.draws, draw)
 		b.framesMillis = append(b.framesMillis, update+draw)
 		b.world = append(b.world, millis(b.game.render.World))
-		b.effects = append(b.effects, millis(b.game.render.Effects))
+		if b.game.render.ActiveEffects > 0 {
+			b.effects = append(b.effects, millis(b.game.render.Effects))
+			b.effectFrames++
+			if b.minimumActiveEffects == 0 {
+				b.minimumActiveEffects = b.game.render.ActiveEffects
+			} else {
+				b.minimumActiveEffects = min(b.minimumActiveEffects, b.game.render.ActiveEffects)
+			}
+		}
 		b.ui = append(b.ui, millis(b.game.render.UI))
 		b.totalObjects = max(b.totalObjects, b.game.render.TotalObjects)
 		b.drawnObjects = max(b.drawnObjects, b.game.render.DrawnObjects)
 		b.totalPlayerShips = max(b.totalPlayerShips, b.game.render.TotalPlayerShips)
 		b.drawnPlayerShips = max(b.drawnPlayerShips, b.game.render.DrawnPlayerShips)
+		b.minimumDrawnPlayerShips = sampledMinimum(b.minimumDrawnPlayerShips, b.game.render.DrawnPlayerShips)
 		if !b.lastDraw.IsZero() {
 			b.pacing = append(b.pacing, millis(finished.Sub(b.lastDraw)))
 		}
+		b.sampled++
 	}
 	b.lastDraw = finished
 	b.frames++
@@ -141,10 +179,13 @@ func RunConnectedBenchmark(scene presentation.Scene, connected *gameclient.GameS
 		Reference: ReferenceScene{Width: foundation.ReferenceWidth, Height: foundation.ReferenceHeight, TargetFPS: 120, RequiredNearbyPlayers: 100, Source: "authoritative WebSocket/Protobuf entities rendered by the production connected client"},
 		Update:    benchmarkDistribution(runner.updates), Draw: benchmarkDistribution(runner.draws), Frame: benchmarkDistribution(runner.framesMillis), FramePacing: benchmarkDistribution(runner.pacing),
 		WorldDraw: benchmarkDistribution(runner.world), EffectsDraw: benchmarkDistribution(runner.effects), UIDraw: benchmarkDistribution(runner.ui),
-		TotalObjects: runner.totalObjects, DrawnObjects: runner.drawnObjects, TotalPlayerShips: runner.totalPlayerShips, DrawnPlayerShips: runner.drawnPlayerShips, HeapAllocBytes: after.HeapAlloc, TotalAllocBytes: after.TotalAlloc - before.TotalAlloc, GCCount: after.NumGC - before.NumGC,
+		TotalObjects: runner.totalObjects, DrawnObjects: runner.drawnObjects, TotalPlayerShips: runner.totalPlayerShips, DrawnPlayerShips: runner.drawnPlayerShips, MinimumDrawnPlayerShips: runner.minimumDrawnPlayerShips, MinimumActiveEffects: runner.minimumActiveEffects, EffectFrames: runner.effectFrames, HeapAllocBytes: after.HeapAlloc, TotalAllocBytes: after.TotalAlloc - before.TotalAlloc, GCCount: after.NumGC - before.NumGC,
 	}
-	if result.DrawnPlayerShips < result.Reference.RequiredNearbyPlayers {
-		result.Failures = append(result.Failures, fmt.Sprintf("only %d authoritative player ships were drawn; need at least %d", result.DrawnPlayerShips, result.Reference.RequiredNearbyPlayers))
+	if result.MinimumDrawnPlayerShips < result.Reference.RequiredNearbyPlayers {
+		result.Failures = append(result.Failures, fmt.Sprintf("minimum sampled authoritative player ships was %d; need at least %d on every measured frame", result.MinimumDrawnPlayerShips, result.Reference.RequiredNearbyPlayers))
+	}
+	if result.MinimumActiveEffects < 1 || result.EffectFrames == 0 || result.EffectsDraw.Samples == 0 {
+		result.Failures = append(result.Failures, "no representative authoritative production mining effect was measured")
 	}
 	if result.Frame.P95 > 1000/float64(result.Reference.TargetFPS) {
 		result.Failures = append(result.Failures, fmt.Sprintf("p95 client frame work %.2f ms exceeds 120 FPS budget %.2f ms", result.Frame.P95, 1000/float64(result.Reference.TargetFPS)))
@@ -175,7 +216,7 @@ func benchmarkConnectedGame(scene presentation.Scene, connected *gameclient.Game
 	settings.VSync = false
 	settings.Diagnostics = true
 	return &game{
-		scene: scene, session: connected, input: gameclient.NewDestinationInput(), flights: flights, asteroids: make(map[string]asteroidView),
+		scene: scene, session: connected, input: gameclient.NewDestinationInput(), flights: flights, asteroids: make(map[string]asteroidView), activeMining: make(map[string]string),
 		content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: connected.Initial.Content.Biomes, ships: connected.Initial.Content.Ships, resources: connected.Initial.Content.Resources, achievements: connected.Initial.Content.Achievements, world: connected.Initial.Content.World},
 		credits: connected.Initial.Progression.Credits, personalMap: connected.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
 		settings: settings, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
@@ -198,3 +239,7 @@ func benchmarkDistribution(values []float64) BenchmarkDistribution {
 }
 
 func millis(value time.Duration) float64 { return float64(value) / float64(time.Millisecond) }
+
+func sampledMinimum(current, candidate int) int {
+	return min(current, candidate)
+}

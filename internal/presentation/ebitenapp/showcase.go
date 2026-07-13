@@ -126,8 +126,7 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		drawCracks(g.worldSurface, asteroid, p.amber)
 	}
 	if fixture.Mining {
-		pulse := float32(4 + 2*math.Sin(g.effectTime*8))
-		vector.StrokeLine(g.worldSurface, ship.At.X+ship.Size*.45, ship.At.Y, asteroid.At.X-asteroid.Size*.45, asteroid.At.Y, pulse, p.cyan, true)
+		drawMiningBeam(g.worldSurface, presentation.Point{X: ship.At.X + ship.Size*.45, Y: ship.At.Y}, presentation.Point{X: asteroid.At.X - asteroid.Size*.45, Y: asteroid.At.Y}, g.effectTime, p.cyan)
 	}
 	for i := 0; i < fixture.CrowdSize; i++ {
 		angle := float64(i) * 2 * math.Pi / float64(max(1, fixture.CrowdSize))

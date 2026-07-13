@@ -26,6 +26,12 @@ const (
 	ScenarioSpread       = "spread_interest_transitions"
 	ScenarioActorNetwork = "actor_network_stress"
 	ScenarioEndurance    = "endurance_accumulation"
+	releaseRTTP95Millis  = 250.0
+	releaseRTTP99Millis  = 500.0
+	releaseTickP99Millis = 100.0
+	releaseQueueCapacity = 512
+	releaseHeapGrowth    = 64 << 20
+	releaseObjectGrowth  = 200_000
 )
 
 var ReleaseScenarios = []string{ScenarioColocated, ScenarioSpread, ScenarioActorNetwork, ScenarioEndurance}
@@ -109,20 +115,22 @@ type ReplicationResult struct {
 }
 
 type BehaviorResult struct {
-	MovementCommands     uint64 `json:"movement_commands"`
-	TargetCommands       uint64 `json:"target_commands"`
-	MiningCommands       uint64 `json:"mining_commands"`
-	MiningActiveObserved uint64 `json:"mining_active_observed"`
-	LootOrCargoObserved  uint64 `json:"loot_or_cargo_observed"`
-	ChatCommands         uint64 `json:"chat_commands"`
-	ChatMessagesObserved uint64 `json:"chat_messages_observed"`
-	ReconnectAttempts    uint64 `json:"reconnect_attempts"`
-	ReconnectsSucceeded  uint64 `json:"reconnects_succeeded"`
-	RecoveryObserved     uint64 `json:"recovery_observed"`
-	SafeLogoutCommands   uint64 `json:"safe_logout_commands"`
-	SafeLogoutsAccepted  uint64 `json:"safe_logouts_accepted"`
-	SellCommands         uint64 `json:"sell_commands"`
-	ProgressionObserved  uint64 `json:"progression_observed"`
+	MovementCommands       uint64 `json:"movement_commands"`
+	TargetCommands         uint64 `json:"target_commands"`
+	MiningCommands         uint64 `json:"mining_commands"`
+	MiningActiveObserved   uint64 `json:"mining_active_observed"`
+	LootOrCargoObserved    uint64 `json:"loot_or_cargo_observed"`
+	ChatCommands           uint64 `json:"chat_commands"`
+	ChatMessagesObserved   uint64 `json:"chat_messages_observed"`
+	ReconnectAttempts      uint64 `json:"reconnect_attempts"`
+	ReconnectsSucceeded    uint64 `json:"reconnects_succeeded"`
+	RecoveryObserved       uint64 `json:"recovery_observed"`
+	SafeLogoutCommands     uint64 `json:"safe_logout_commands"`
+	SafeLogoutsAccepted    uint64 `json:"safe_logouts_accepted"`
+	SellCommands           uint64 `json:"sell_commands"`
+	SalesAccepted          uint64 `json:"sales_accepted"`
+	ProgressionObserved    uint64 `json:"progression_observed"`
+	ProgressionTransitions uint64 `json:"authoritative_progression_transitions"`
 }
 
 type RuntimeDelta struct {
@@ -178,10 +186,10 @@ type asteroidTarget struct {
 }
 
 type behaviorCounters struct {
-	movement, target, mining, miningActive, lootCargo, chat, chatObserved atomic.Uint64
-	reconnectAttempts, reconnectSuccess, recovery                         atomic.Uint64
-	safeCommands, safeAccepted, sell, progression                         atomic.Uint64
-	interestEntries, interestLeaves                                       atomic.Uint64
+	movement, target, mining, miningActive, lootCargo, chat, chatObserved                atomic.Uint64
+	reconnectAttempts, reconnectSuccess, recovery                                        atomic.Uint64
+	safeCommands, safeAccepted, sell, salesAccepted, progression, progressionTransitions atomic.Uint64
+	interestEntries, interestLeaves                                                      atomic.Uint64
 }
 
 type botClient struct {
@@ -200,6 +208,7 @@ type botClient struct {
 	err                                        error
 	reconnecting                               atomic.Bool
 	safeAccepted                               atomic.Bool
+	progressionCredits, progressionScore       uint64
 	behaviors                                  *behaviorCounters
 }
 
@@ -622,10 +631,14 @@ func (c *botClient) observe(envelope *spaceminerpb.ServerEnvelope) {
 		c.behaviors.recovery.Add(1)
 	}
 	if sale := envelope.GetSaleResult(); sale != nil && sale.Accepted {
-		c.behaviors.progression.Add(1)
+		c.behaviors.salesAccepted.Add(1)
+		if sale.CreditsEarned > 0 && sale.Credits == c.progressionCredits && sale.LifetimeScore == c.progressionScore {
+			c.behaviors.progressionTransitions.Add(1)
+		}
 	}
 	if progression := envelope.GetProgression(); progression != nil && (progression.Credits > 0 || progression.LifetimeScore > 0) {
 		c.behaviors.progression.Add(1)
+		c.progressionCredits, c.progressionScore = progression.Credits, progression.LifetimeScore
 	}
 	if len(c.entities) > c.maxEntities {
 		c.maxEntities = len(c.entities)
@@ -705,7 +718,7 @@ func (r *Result) summarize(clients []*botClient, config Config, b *behaviorCount
 	r.Traffic = TrafficResult{InboundBytes: rateSummary(inBytes, seconds, byteRates), InboundMessages: rateSummary(inMessages, seconds, messageRates), OutboundBytes: rateSummary(outBytes, seconds, outByteRates), OutboundMessages: rateSummary(outMessages, seconds, outMessageRates)}
 	r.RTT, r.Jitter = distribution(allRTT), distribution(allJitter)
 	r.Liveness = LivenessResult{ClientPings: pings, ServerPingsConsumed: serverPings}
-	r.Behaviors = BehaviorResult{MovementCommands: b.movement.Load(), TargetCommands: b.target.Load(), MiningCommands: b.mining.Load(), MiningActiveObserved: b.miningActive.Load(), LootOrCargoObserved: b.lootCargo.Load(), ChatCommands: b.chat.Load(), ChatMessagesObserved: b.chatObserved.Load(), ReconnectAttempts: b.reconnectAttempts.Load(), ReconnectsSucceeded: b.reconnectSuccess.Load(), RecoveryObserved: b.recovery.Load(), SafeLogoutCommands: b.safeCommands.Load(), SafeLogoutsAccepted: b.safeAccepted.Load(), SellCommands: b.sell.Load(), ProgressionObserved: b.progression.Load()}
+	r.Behaviors = BehaviorResult{MovementCommands: b.movement.Load(), TargetCommands: b.target.Load(), MiningCommands: b.mining.Load(), MiningActiveObserved: b.miningActive.Load(), LootOrCargoObserved: b.lootCargo.Load(), ChatCommands: b.chat.Load(), ChatMessagesObserved: b.chatObserved.Load(), ReconnectAttempts: b.reconnectAttempts.Load(), ReconnectsSucceeded: b.reconnectSuccess.Load(), RecoveryObserved: b.recovery.Load(), SafeLogoutCommands: b.safeCommands.Load(), SafeLogoutsAccepted: b.safeAccepted.Load(), SellCommands: b.sell.Load(), SalesAccepted: b.salesAccepted.Load(), ProgressionObserved: b.progression.Load(), ProgressionTransitions: b.progressionTransitions.Load()}
 	if len(r.ConnectionFailures) > 0 {
 		r.Failures = append(r.Failures, "one or more DevAuth sessions failed to connect")
 	}
@@ -724,10 +737,30 @@ func (r *Result) summarize(clients []*botClient, config Config, b *behaviorCount
 	if r.Server.DroppedEssentialMessages > 0 {
 		r.Failures = append(r.Failures, "server dropped essential outbound messages")
 	}
+	r.requireResponsiveness(config)
 	if config.RequireBehaviors {
 		r.requireMVPBehaviors(config)
 	}
 	r.Passed = len(r.Failures) == 0
+}
+
+func (r *Result) requireResponsiveness(config Config) {
+	require := func(ok bool, message string) {
+		if !ok {
+			r.Failures = append(r.Failures, message)
+		}
+	}
+	require(r.Server.WorldTickOverruns == 0, "world tick overrun budget exceeded")
+	require(r.Server.WorldTickLatency.P99 <= releaseTickP99Millis, fmt.Sprintf("world tick p99 %.2f ms exceeds %.2f ms budget", r.Server.WorldTickLatency.P99, releaseTickP99Millis))
+	require(r.RTT.P95 <= releaseRTTP95Millis && r.RTT.P99 <= releaseRTTP99Millis, fmt.Sprintf("RTT tail p95/p99 %.2f/%.2f ms exceeds %.2f/%.2f ms budget", r.RTT.P95, r.RTT.P99, releaseRTTP95Millis, releaseRTTP99Millis))
+	require(r.Server.SessionOutboundMaxPerSessionDepth < releaseQueueCapacity, "a session outbound queue reached its bounded capacity")
+	require(r.Server.WorldMailboxCurrentDepth >= 0, "world mailbox accounting became negative")
+	if config.Scenario == ScenarioEndurance {
+		heapGrowth := saturatingDelta(r.Runtime.HeapAllocBytesEnd, r.Runtime.HeapAllocBytesStart)
+		objectGrowth := saturatingDelta(r.Runtime.HeapObjectsEnd, r.Runtime.HeapObjectsStart)
+		require(heapGrowth <= releaseHeapGrowth, fmt.Sprintf("endurance heap grew %d bytes; budget is %d", heapGrowth, releaseHeapGrowth))
+		require(objectGrowth <= releaseObjectGrowth, fmt.Sprintf("endurance heap objects grew %d; budget is %d", objectGrowth, releaseObjectGrowth))
+	}
 }
 
 func (r *Result) requireMVPBehaviors(config Config) {
@@ -743,7 +776,7 @@ func (r *Result) requireMVPBehaviors(config Config) {
 	require(b.ReconnectAttempts > 0 && b.ReconnectsSucceeded == b.ReconnectAttempts, "reconnect path was not completed")
 	require(b.RecoveryObserved > 0, "reconnect did not provide a current authoritative interest snapshot")
 	require(b.SafeLogoutCommands > 0 && b.SafeLogoutsAccepted > 0, "safe logout path was not accepted")
-	require(b.SellCommands > 0 && (b.LootOrCargoObserved > 0 || b.ProgressionObserved > 0), "representative progression path was not observed")
+	require(b.SellCommands > 0 && b.SalesAccepted > 0 && b.ProgressionTransitions > 0, "accepted sale and correlated authoritative credits/lifetime-score progression were not observed")
 	if config.Scenario == ScenarioSpread {
 		require(r.Replication.InterestLeaves > 0, "spread scenario produced no interest leave transitions")
 	}

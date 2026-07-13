@@ -124,6 +124,7 @@ type renderFrameStats struct {
 	World, Effects, UI                 time.Duration
 	TotalObjects, DrawnObjects         int
 	TotalPlayerShips, DrawnPlayerShips int
+	ActiveEffects                      int
 }
 
 func (s *frameStats) finish(now time.Time) {

@@ -132,7 +132,11 @@ func (m *serverMetrics) worldMessageHandled(queuedAt time.Time) {
 	if queuedAt.IsZero() {
 		return
 	}
-	m.worldMailboxDepth.Add(-1)
+	for depth := m.worldMailboxDepth.Load(); depth > 0; depth = m.worldMailboxDepth.Load() {
+		if m.worldMailboxDepth.CompareAndSwap(depth, depth-1) {
+			break
+		}
+	}
 	delay := time.Since(queuedAt)
 	updateMaxUint64(&m.worldMailboxMaxDelayNanos, uint64(delay))
 	m.worldMailboxLatency.observe(delay)

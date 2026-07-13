@@ -32,3 +32,14 @@ func TestServerMetricsReportTickMailboxAndQueuePressure(t *testing.T) {
 		t.Fatalf("queue metrics = %+v", snapshot)
 	}
 }
+
+func TestWorldMailboxAccountingNeverBecomesNegative(t *testing.T) {
+	metrics := &serverMetrics{}
+	metrics.worldMessageHandled(time.Now())
+	metrics.worldMessageQueued()
+	metrics.worldMessageHandled(time.Now())
+	metrics.worldMessageHandled(time.Now())
+	if depth := metrics.snapshot().WorldMailboxCurrentDepth; depth != 0 {
+		t.Fatalf("world mailbox depth = %d, want 0", depth)
+	}
+}

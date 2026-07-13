@@ -17,9 +17,10 @@ const (
 )
 
 type loadAccount struct {
-	accountID string
-	replyTo   *actor.PID
-	request   pendingUniverseEntry
+	accountID    string
+	replyTo      *actor.PID
+	request      pendingUniverseEntry
+	worldMetrics *serverMetrics
 }
 
 type accountLoaded struct {
@@ -34,9 +35,10 @@ type persistSale struct {
 }
 type persistPurchase struct{ purchase persistence.Purchase }
 type reservePurchase struct {
-	purchase persistence.Purchase
-	replyTo  *actor.PID
-	request  purchaseShip
+	purchase     persistence.Purchase
+	replyTo      *actor.PID
+	request      purchaseShip
+	worldMetrics *serverMetrics
 }
 type purchaseReserved struct {
 	purchase persistence.Purchase
@@ -45,8 +47,9 @@ type purchaseReserved struct {
 }
 type cancelPurchaseReservation struct{}
 type loadSocialProgression struct {
-	replyTo *actor.PID
-	request socialQuery
+	replyTo      *actor.PID
+	request      socialQuery
+	worldMetrics *serverMetrics
 }
 type socialProgressionLoaded struct {
 	request  socialQuery
@@ -142,7 +145,7 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 		close(message.done)
 	case loadAccount:
 		account, err := a.repository.LoadAccount(context.Background(), message.accountID)
-		ctx.Send(message.replyTo, accountLoaded{request: message.request, account: account, err: err})
+		sendWorld(ctx, message.replyTo, message.worldMetrics, accountLoaded{request: message.request, account: account, err: err})
 	case persistSale:
 		if _, err := a.repository.ApplySale(context.Background(), message.sale); err != nil {
 			a.logger.Error("persist sale failed; retrying asynchronously", "operation_id", message.sale.OperationID, "account_id", message.sale.AccountID, "err", err)
@@ -164,14 +167,14 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 		}
 	case reservePurchase:
 		accepted := a.reservePurchaseSlot()
-		ctx.Send(message.replyTo, purchaseReserved{purchase: message.purchase, request: message.request, accepted: accepted})
+		sendWorld(ctx, message.replyTo, message.worldMetrics, purchaseReserved{purchase: message.purchase, request: message.request, accepted: accepted})
 	case cancelPurchaseReservation:
 		if a.reservedPurchases > 0 {
 			a.reservedPurchases--
 		}
 	case loadSocialProgression:
 		accounts, err := a.repository.ListAccounts(context.Background())
-		ctx.Send(message.replyTo, socialProgressionLoaded{request: message.request, accounts: accounts, err: err})
+		sendWorld(ctx, message.replyTo, message.worldMetrics, socialProgressionLoaded{request: message.request, accounts: accounts, err: err})
 	case persistAccountFacts:
 		a.pendingFacts[message.account.AccountID] = message.account
 		if err := a.repository.SaveAccountFacts(context.Background(), message.account); err != nil {
