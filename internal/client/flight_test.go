@@ -40,7 +40,7 @@ func TestFreshTravelPresentationRestoresOnlyAuthoritativeReconnectState(t *testi
 	}
 }
 
-func TestDestinationInputCapturesHeldLMBAndCapsRate(t *testing.T) {
+func TestDestinationInputCapturesHeldLMBPausesAcrossInteractiveTargetsAndCapsRate(t *testing.T) {
 	input := NewDestinationInput()
 	now := time.Unix(1, 0)
 	if _, sent := input.Update(true, true, movement.Point{X: 1}, false, now); !sent {
@@ -52,11 +52,25 @@ func TestDestinationInputCapturesHeldLMBAndCapsRate(t *testing.T) {
 	if _, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(100*time.Millisecond)); sent {
 		t.Fatal("drag leaked through crossed interactive target")
 	}
-	if _, sent := input.Update(false, true, movement.Point{X: 3}, false, now.Add(200*time.Millisecond)); sent {
-		t.Fatal("cancelled gesture resumed before release")
+	if point, sent := input.Update(false, true, movement.Point{X: 3}, false, now.Add(200*time.Millisecond)); !sent || point.X != 3 {
+		t.Fatalf("world-owned drag did not resume after leaving interactive target: point=%+v sent=%v", point, sent)
 	}
 	if _, sent := input.Update(false, false, movement.Point{}, false, now.Add(101*time.Millisecond)); sent {
 		t.Fatal("release sent stop")
+	}
+}
+
+func TestDestinationInputPressStartedOnInteractiveTargetNeverBecomesWorldMovement(t *testing.T) {
+	input := NewDestinationInput()
+	now := time.Unix(1, 0)
+	if _, sent := input.Update(true, true, movement.Point{X: 1}, true, now); sent {
+		t.Fatal("interactive press leaked to world")
+	}
+	if _, sent := input.Update(false, true, movement.Point{X: 2}, false, now.Add(time.Second)); sent {
+		t.Fatal("interactive-owned gesture became world movement after leaving target")
+	}
+	if _, sent := input.Update(false, false, movement.Point{}, false, now.Add(2*time.Second)); sent {
+		t.Fatal("release sent movement")
 	}
 }
 

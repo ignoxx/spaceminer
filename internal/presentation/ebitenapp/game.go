@@ -351,14 +351,14 @@ input:
 		}
 	}
 	overInteractive := g.uiAt(float32(x), float32(y), layout) || interactiveAt(float32(x), float32(y), g.scene)
+	if shipAt(world, g.flights, g.session.Initial.World.PlayerShipID, now, 28) {
+		overInteractive = true
+	}
 	if !pressed {
 		if _, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
 			overInteractive = true
 		}
 		if _, hit := asteroidAt(world, g.asteroids, now, 28); hit {
-			overInteractive = true
-		}
-		if shipAt(world, g.flights, g.session.Initial.World.PlayerShipID, now, 28) {
 			overInteractive = true
 		}
 	}
