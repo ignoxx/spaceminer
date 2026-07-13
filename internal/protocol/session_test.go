@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ignoxx/spaceminer/internal/content"
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/persistence"
 	"github.com/ignoxx/spaceminer/internal/progression"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
@@ -59,6 +61,42 @@ func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
 	}
 	if strings.Contains(string(payload), "private-key") {
 		t.Fatal("leaderboard leaked account key")
+	}
+}
+
+func TestStationProjectionAndSummaryExposeOnlyAuthoritativePublicFacts(t *testing.T) {
+	account := persistence.Account{Credits: 90, LifetimeScore: 140, SelectedShipID: "starter", SelectedTitle: "Prospector", Ships: map[string]persistence.Ship{"starter": {Usable: true, Insured: true, Expeditions: 2, Discoveries: map[string]struct{}{"ferrite": {}}}}, Discoveries: map[string]struct{}{"ferrite": {}}, Achievements: map[string]struct{}{"first_haul": {}}, Titles: map[string]struct{}{"Prospector": {}}, Statistics: persistence.Statistics{Expeditions: 2, CreditsEarned: 140}}
+	payload, err := MarshalStationState(true, account, []content.Achievement{{ID: "first_haul", Condition: "credits_earned", Threshold: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := UnmarshalServer(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	station := envelope.GetStationState()
+	if station == nil || !station.Docked || station.Credits != 90 || len(station.OwnedShips) != 1 || !station.OwnedShips[0].Insured || !station.AchievementProgress[0].Earned {
+		t.Fatalf("station=%+v", station)
+	}
+	summaryPayload, err := MarshalExpeditionSummary(ExpeditionSummary{ID: "account:2", ShipID: "starter", CompletedAt: time.Unix(10, 0), Cargo: map[string]uint32{"ferrite": 3}, ExpeditionNumber: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summaryEnvelope, err := UnmarshalServer(summaryPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := summaryEnvelope.GetExpeditionSummary()
+	if summary == nil || summary.Id != "account:2" || len(summary.Cargo) != 1 || summary.Cargo[0].Quantity != 3 {
+		t.Fatalf("summary=%+v", summary)
+	}
+	request, err := MarshalGetStationState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := UnmarshalClient(request)
+	if err != nil || !decoded.GetStationState {
+		t.Fatalf("station request=%+v err=%v", decoded, err)
 	}
 }
 

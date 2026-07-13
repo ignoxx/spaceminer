@@ -48,8 +48,20 @@ type game struct {
 	chatTyping          bool
 	selectedChatAccount string
 	activeMutes         []*spaceminerpb.ActiveMute
+	chatAdministrator   bool
 	mining              *spaceminerpb.PlayerMiningState
 	cargo               *spaceminerpb.CargoUpdate
+	station             *spaceminerpb.StationState
+	expeditionSummary   *spaceminerpb.ExpeditionSummary
+	saleResult          *spaceminerpb.SaleResult
+	purchaseResult      *spaceminerpb.PurchaseResult
+	selectionResult     *spaceminerpb.ShipSelectionResult
+	profile             *spaceminerpb.PublicProfile
+	leaderboard         *spaceminerpb.Leaderboard
+	stationOpen         bool
+	stationTab          int
+	stationShipIndex    int
+	leaderboardCategory string
 	settings            Settings
 	settingsPath        string
 	worldMapOpen        bool
@@ -68,6 +80,9 @@ type uiPalette struct{ space, star, cyan, cyanSoft, amber, panel, text, muted co
 type sessionContent struct {
 	asteroidFamilies map[string]string
 	biomes           []session.BiomeDefinition
+	ships            []session.ShipDefinition
+	resources        []session.ResourceDefinition
+	achievements     []session.AchievementDefinition
 	world            session.WorldDefinition
 }
 
@@ -126,7 +141,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	ebiten.SetVsyncEnabled(settings.VSync)
 	g := &game{
 		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
-		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, biomes: session.Initial.Content.Biomes, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat,
+		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
 		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight,
 	}
 	runErr := ebiten.RunGame(g)
@@ -189,6 +204,9 @@ func (g *game) Update() error {
 					g.content.asteroidFamilies[family.ID] = family.Name
 				}
 				g.content.biomes = event.PublicContent.Biomes
+				g.content.ships = event.PublicContent.Ships
+				g.content.resources = event.PublicContent.Resources
+				g.content.achievements = event.PublicContent.Achievements
 				g.content.world = event.PublicContent.World
 				continue
 			}
@@ -229,6 +247,44 @@ func (g *game) Update() error {
 			}
 			if event.ActiveMutes != nil {
 				g.activeMutes = event.ActiveMutes.Mutes
+				continue
+			}
+			if event.StationState != nil {
+				g.station = event.StationState
+				g.credits = event.StationState.Credits
+				g.stationOpen = event.StationState.Docked
+				continue
+			}
+			if event.ExpeditionSummary != nil {
+				g.expeditionSummary = event.ExpeditionSummary
+				g.saleResult = nil
+				g.stationTab = 1
+				continue
+			}
+			if event.SaleResult != nil {
+				g.saleResult = event.SaleResult
+				continue
+			}
+			if event.PurchaseResult != nil {
+				g.purchaseResult = event.PurchaseResult
+				continue
+			}
+			if event.ShipSelectionResult != nil {
+				g.selectionResult = event.ShipSelectionResult
+				continue
+			}
+			if event.Profile != nil {
+				g.profile = event.Profile
+				g.stationTab = 5
+				g.stationOpen = true
+				continue
+			}
+			if event.Leaderboard != nil {
+				g.leaderboard = event.Leaderboard
+				continue
+			}
+			if event.ChatPermissions != nil {
+				g.chatAdministrator = event.ChatPermissions.Administrator
 				continue
 			}
 			update := event.Movement
@@ -283,6 +339,21 @@ input:
 		}
 		return nil
 	}
+	if g.station != nil && g.station.Docked && inpututil.IsKeyJustPressed(ebiten.KeyH) {
+		g.stationOpen = !g.stationOpen
+		return nil
+	}
+	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyTab) {
+		g.stationTab = (g.stationTab + 1) % len(stationTabs)
+		if g.stationTab == 4 {
+			_ = g.session.GetLeaderboard(context.Background(), g.leaderboardCategory, "", 2)
+		}
+		return nil
+	}
+	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		g.stationOpen = false
+		return nil
+	}
 	if g.justPressed("world_map") {
 		g.worldMapOpen = !g.worldMapOpen
 		return nil
@@ -305,13 +376,13 @@ input:
 		}
 		return err
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyL) {
+	if g.chatAdministrator && inpututil.IsKeyJustPressed(ebiten.KeyL) {
 		_ = g.session.ListActiveMutes(context.Background())
 	}
-	if g.selectedChatAccount != "" && inpututil.IsKeyJustPressed(ebiten.KeyM) {
+	if g.chatAdministrator && g.selectedChatAccount != "" && inpututil.IsKeyJustPressed(ebiten.KeyM) {
 		_ = g.session.MuteChatAccount(context.Background(), g.selectedChatAccount, 10*time.Minute)
 	}
-	if g.selectedChatAccount != "" && inpututil.IsKeyJustPressed(ebiten.KeyU) {
+	if g.chatAdministrator && g.selectedChatAccount != "" && inpututil.IsKeyJustPressed(ebiten.KeyU) {
 		_ = g.session.UnmuteChatAccount(context.Background(), g.selectedChatAccount)
 	}
 	if g.justPressed("cancel_autopilot") && g.travel.ActiveAutopilot != nil {
@@ -322,6 +393,9 @@ input:
 	x, y := ebiten.CursorPosition()
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	if pressed && g.stationOpen {
+		return g.handleStationClick(float32(x), float32(y), layout)
+	}
 	if pressed && g.settingsOpen {
 		g.handleSettingsClick(float32(x), float32(y), layout)
 		return nil
@@ -336,23 +410,39 @@ input:
 	}
 	camera := g.camera(now)
 	world := camera.ScreenToWorld(presentation.Point{X: float32(x), Y: float32(y)})
-	if pressed && x < 520 && y > 560 {
-		index := len(g.chat) - 1 - (720-y)/18
-		if index >= 0 && index < len(g.chat) {
-			g.selectedChatAccount = g.chat[index].AccountId
-			return nil
+	if pressed && layout.Chat.contains(float32(x), float32(y)) && y >= int(layout.Chat.y+40) && y < int(layout.Chat.y+layout.Chat.height-42) {
+		muteRows := 0
+		if g.chatAdministrator {
+			muteRows = min(2, len(g.activeMutes))
 		}
-	}
-	if pressed && x < 520 && y >= 430 && y < 540 {
-		index := (y - 448) / 18
-		if index >= 0 && index < len(g.activeMutes) {
-			g.selectedChatAccount = g.activeMutes[index].AccountId
+		muteHeight := muteRows * 22
+		if muteRows > 0 {
+			muteHeight += 22
+		}
+		muteStart := layout.Chat.y + layout.Chat.height - 52 - float32(muteRows*22)
+		if muteRows > 0 && float32(y) >= muteStart+16 {
+			index := int((float32(y) - (muteStart + 16)) / 22)
+			if index >= 0 && index < muteRows {
+				g.selectedChatAccount = g.activeMutes[index].AccountId
+				return nil
+			}
+		}
+		count := int((layout.Chat.height - 70 - float32(muteHeight)) / 24)
+		start := max(0, len(g.chat)-count)
+		index := start + int((float32(y)-(layout.Chat.y+48))/24)
+		if index >= start && index < len(g.chat) {
+			g.selectedChatAccount = g.chat[index].AccountId
+			_ = g.session.GetProfile(context.Background(), g.selectedChatAccount)
 			return nil
 		}
 	}
 	overInteractive := g.uiAt(float32(x), float32(y), layout) || interactiveAt(float32(x), float32(y), g.scene)
-	if shipAt(world, g.flights, g.session.Initial.World.PlayerShipID, now, 28) {
+	if otherShipID, hit := shipIDAt(world, g.flights, g.session.Initial.World.PlayerShipID, now, 28); hit {
 		overInteractive = true
+		if pressed {
+			_ = g.session.GetProfile(context.Background(), strings.TrimPrefix(otherShipID, "ship:"))
+			return nil
+		}
 	}
 	if !pressed {
 		if _, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
@@ -399,12 +489,17 @@ input:
 }
 
 func shipAt(world movement.Point, flights map[string]*gameclient.Flight, ownID string, now time.Time, radius float64) bool {
+	_, ok := shipIDAt(world, flights, ownID, now, radius)
+	return ok
+}
+
+func shipIDAt(world movement.Point, flights map[string]*gameclient.Flight, ownID string, now time.Time, radius float64) (string, bool) {
 	for id, flight := range flights {
 		if id != ownID && math.Hypot(world.X-flight.State.At(now).Position.X, world.Y-flight.State.At(now).Position.Y) <= radius {
-			return true
+			return id, true
 		}
 	}
-	return false
+	return "", false
 }
 
 func recoveredTravel(updates []*spaceminerpb.MovementUpdate, playerShipID string) gameclient.TravelPresentation {
@@ -489,6 +584,9 @@ func (g *game) justPressed(action string) bool {
 
 func (g *game) uiAt(x, y float32, layout interfaceLayout) bool {
 	if g.worldMapOpen || g.settingsOpen {
+		return true
+	}
+	if g.stationOpen && layout.Station.contains(x, y) {
 		return true
 	}
 	if g.settings.Panels["status"] && layout.Status.contains(x, y) {

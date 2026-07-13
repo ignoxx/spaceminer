@@ -37,8 +37,25 @@ func TestShipHitTestingExcludesOwnShipAndCapturesOtherEntity(t *testing.T) {
 	if !shipAt(movement.Point{X: 101}, flights, "me", now, 28) {
 		t.Fatal("other ship not interactive")
 	}
+	if id, hit := shipIDAt(movement.Point{X: 101}, flights, "me", now, 28); !hit || id != "other" {
+		t.Fatalf("profile ship hit=%q, %v", id, hit)
+	}
 	if shipAt(movement.Point{}, flights, "me", now, 28) {
 		t.Fatal("own ship captured movement")
+	}
+}
+
+func TestStationWorkspaceOwnsInputAndUsesProgressiveTabs(t *testing.T) {
+	g := &game{settings: DefaultSettings(), stationOpen: true, station: &spaceminerpb.StationState{Docked: true, OwnedShips: []*spaceminerpb.OwnedShip{{ShipId: "starter", Usable: true}}}}
+	layout := layoutFor(2560, 1440, 1)
+	if !g.uiAt(layout.Station.x+10, layout.Station.y+10, layout) {
+		t.Fatal("station workspace leaked input to world")
+	}
+	if len(stationTabs) != 6 || stationTabs[0] != "CARGO" || stationTabs[5] != "PROFILE" {
+		t.Fatalf("station tabs=%v", stationTabs)
+	}
+	if g.ownedShip("starter") == nil || g.ownedShip("hidden") != nil {
+		t.Fatal("hangar ownership projection is not authoritative")
 	}
 }
 

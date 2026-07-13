@@ -173,6 +173,11 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue chat history")
 			return
 		}
+		permissions, err := protocol.MarshalChatPermissions(message.administrator)
+		if err != nil || !s.enqueueEssential(permissions) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue chat permissions")
+			return
+		}
 		s.inputEnabled = nil
 		s.phase = sessionLive
 	case ChatMessageUpdate:
@@ -239,6 +244,16 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		payload, err := protocol.MarshalProgressNotification(message.ID, message.Kind, message.Label)
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue progress notification")
+		}
+	case StationStateUpdate:
+		payload, err := protocol.MarshalStationState(message.Docked, message.Account, message.Achievements)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue station state")
+		}
+	case ExpeditionSummaryUpdate:
+		payload, err := protocol.MarshalExpeditionSummary(message.Summary)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue expedition summary")
 		}
 	case SaleResult:
 		payload, err := protocol.MarshalSaleResult(message.Accepted, message.Reason, message.OperationID, message.CreditsEarned, message.Credits, message.LifetimeScore)
@@ -372,6 +387,8 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 		case message.SafeLogout:
 			s.metrics.worldMessageQueued()
 			ctx.Send(s.world, requestSafeLogout{sessionID: s.sessionID, queuedAt: now})
+		case message.GetStationState:
+			ctx.Send(s.world, requestStationState{sessionID: s.sessionID})
 		case message.SellCargo:
 			s.metrics.worldMessageQueued()
 			ctx.Send(s.world, sellCargo{sessionID: s.sessionID, queuedAt: now})

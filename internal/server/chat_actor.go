@@ -38,7 +38,10 @@ type joinChat struct {
 	identity session.Identity
 	session  *actor.PID
 }
-type chatJoined struct{ history []protocol.ChatMessage }
+type chatJoined struct {
+	history       []protocol.ChatMessage
+	administrator bool
+}
 type leaveChat struct{ session *actor.PID }
 type publishChat struct {
 	session *actor.PID
@@ -107,7 +110,8 @@ func (a *chatActor) Receive(ctx *actor.Context) {
 	case joinChat:
 		a.participants[m.identity.SessionID] = chatParticipant{identity: m.identity, session: m.session}
 		a.known[m.identity.AccountID] = m.identity.DisplayName
-		ctx.Send(m.session, chatJoined{history: append([]protocol.ChatMessage(nil), a.history...)})
+		_, administrator := a.admins[m.identity.AccountID]
+		ctx.Send(m.session, chatJoined{history: append([]protocol.ChatMessage(nil), a.history...), administrator: administrator})
 	case leaveChat:
 		for id, p := range a.participants {
 			if p.session == m.session {

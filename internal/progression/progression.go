@@ -89,6 +89,16 @@ type Profile struct {
 }
 
 func PublicProfile(a persistence.Account, displayName, latestAchievement string) Profile {
+	if latestAchievement == "" && len(a.Achievements) > 0 {
+		// Achievement chronology is not durable yet. Issue #57 records the
+		// provisional choice to expose a stable featured accomplishment.
+		ids := make([]string, 0, len(a.Achievements))
+		for id := range a.Achievements {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		latestAchievement = ids[len(ids)-1]
+	}
 	return Profile{DisplayName: displayName, CurrentShipID: a.SelectedShipID, Title: a.SelectedTitle, LatestAchievementID: latestAchievement, LifetimeScore: a.LifetimeScore, ShipsCollected: uint64(len(a.Ships)), DiscoveriesCollected: uint64(len(a.Discoveries)), FurthestExpedition: a.Statistics.FurthestPoint}
 }
 

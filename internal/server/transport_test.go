@@ -61,8 +61,11 @@ func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 	if err = connected.GetLeaderboard(ctx, "lifetime_score", "", 2); err != nil {
 		t.Fatal(err)
 	}
-	var selected, purchased, profile, leaderboard bool
-	for !(selected && purchased && profile && leaderboard) {
+	if err = connected.GetStationState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var selected, purchased, profile, leaderboard, station, permissions bool
+	for !(selected && purchased && profile && leaderboard && station && permissions) {
 		select {
 		case e := <-connected.Events:
 			if e.ShipSelectionResult != nil {
@@ -77,8 +80,14 @@ func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 			if e.Leaderboard != nil {
 				leaderboard = len(e.Leaderboard.Ranks) == 1 && e.Leaderboard.Ranks[0].IsRequester
 			}
+			if e.StationState != nil {
+				station = e.StationState.Docked && e.StationState.SelectedShipId == "starter" && len(e.StationState.OwnedShips) == 1
+			}
+			if e.ChatPermissions != nil {
+				permissions = !e.ChatPermissions.Administrator
+			}
 		case <-ctx.Done():
-			t.Fatalf("results selected=%v purchased=%v profile=%v leaderboard=%v", selected, purchased, profile, leaderboard)
+			t.Fatalf("results selected=%v purchased=%v profile=%v leaderboard=%v station=%v permissions=%v", selected, purchased, profile, leaderboard, station, permissions)
 		}
 	}
 }
