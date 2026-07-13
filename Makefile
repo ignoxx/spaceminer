@@ -56,7 +56,7 @@ performance-gate:
 
 release-server:
 	@scripts/build-linux-server.sh
-	@scripts/verify-release.sh dist/linux-server
+	@scripts/verify-release.sh linux-server dist/linux-server
 
 release-smoke:
 	@scripts/run-release-smoke.sh

@@ -12,12 +12,14 @@ EnvironmentFile=/etc/spaceminer/server.env
 ExecStart=/opt/spaceminer/spaceminer-server -production -auth steam -steam-app-id ${STEAM_APP_ID} -steam-web-api-identity ${STEAM_WEB_API_IDENTITY} -listen 127.0.0.1:8080 -metrics-listen= -compatibility-version 12 -content /opt/spaceminer/content -content-assets /opt/spaceminer/content-assets -content-reload=false -database /var/lib/spaceminer/spaceminer.db -shutdown-timeout 10s
 Restart=on-failure
 RestartSec=5s
-TimeoutStopSec=15s
+TimeoutStopSec=35s
+StateDirectory=spaceminer
+StateDirectoryMode=0700
+UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/spaceminer
 
 [Install]
 WantedBy=multi-user.target

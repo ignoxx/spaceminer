@@ -1,5 +1,6 @@
 #!/usr/bin/env sh
 set -eu
+umask 077
 
 database=${1:?usage: scripts/backup-release-data.sh DATABASE BACKUP.tar.gz}
 archive=${2:?usage: scripts/backup-release-data.sh DATABASE BACKUP.tar.gz}

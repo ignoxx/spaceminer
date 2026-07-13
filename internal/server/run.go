@@ -111,6 +111,16 @@ func runPrepared(ctx context.Context, config Config, logger *slog.Logger, snapsh
 			}
 		}()
 	}
+	if err := waitForApplicationReady(ctx, app.Ready()); err != nil {
+		logger.Info("server foundation stopping before WorldActor became ready")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), config.ShutdownTimeout)
+		defer cancel()
+		if closeErr := app.Close(shutdownCtx); closeErr != nil {
+			return errors.Join(err, closeErr)
+		}
+		return nil
+	}
+	logger.Info("server foundation ready", "actor_system", "hollywood", "world_actor", "world/root")
 	gameServer := &http.Server{Addr: config.ListenAddress, Handler: NewHTTPHandler(app, logger, config.CompatibilityVersion)}
 	var metricsServer *http.Server
 	serveErrors := make(chan error, 2)
@@ -118,13 +128,6 @@ func runPrepared(ctx context.Context, config Config, logger *slog.Logger, snapsh
 	if config.MetricsListenAddress != "" {
 		metricsServer = &http.Server{Addr: config.MetricsListenAddress, Handler: NewMetricsHTTPHandler(app, logger)}
 		go func() { serveErrors <- metricsServer.ListenAndServe() }()
-	}
-
-	select {
-	case <-app.Ready():
-		logger.Info("server foundation ready", "actor_system", "hollywood", "world_actor", "world/root")
-	case <-ctx.Done():
-		logger.Info("server foundation stopping before WorldActor became ready")
 	}
 
 	var runErr error
@@ -153,6 +156,15 @@ func runPrepared(ctx context.Context, config Config, logger *slog.Logger, snapsh
 	}
 	logger.Info("server foundation stopped cleanly")
 	return nil
+}
+
+func waitForApplicationReady(ctx context.Context, ready <-chan struct{}) error {
+	select {
+	case <-ready:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // NewHTTPHandler exposes the canonical game connection.

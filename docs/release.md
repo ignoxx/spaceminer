@@ -31,16 +31,19 @@ Then, from a POSIX shell (Git Bash is sufficient), build and stage the client:
 ```sh
 STEAM_BRIDGE_DLL=dist/windows-client/spaceminer_steam_bridge.dll \
 STEAM_API64_DLL=dist/windows-client/steam_api64.dll \
+STEAM_SDK_EVIDENCE=dist/windows-client/steamworks-sdk-inputs.json \
 scripts/build-windows-client.sh dist/windows-client
-scripts/verify-release.sh dist/windows-client
+scripts/verify-release.sh windows-client dist/windows-client
 ```
 
-The staged client contains `spaceminer.exe`, the reviewed bridge,
-`steam_api64.dll`, and loose `assets/`. It contains no publisher credential.
+The staged client contains a compile-time Steam-only `spaceminer.exe`, the
+reviewed bridge, `steam_api64.dll`, SDK-input evidence, and loose `assets/`.
+It contains no DevAuth flags or publisher credential. The ordinary untagged
+client remains the separate local-development executable.
 Launch through Steam with:
 
 ```text
-spaceminer.exe -auth steam -steam-web-api-identity spaceminer-production -server wss://GAME_HOST/
+spaceminer.exe -steam-web-api-identity spaceminer-production -server wss://GAME_HOST/
 ```
 
 The bridge calls `GetAuthTicketForWebApi`, waits for
@@ -48,6 +51,13 @@ The bridge calls `GetAuthTicketForWebApi`, waits for
 game session, and cancels it when the client closes. Live Steam login still requires a real app,
 Steam client, partner configuration, and publisher-side server credential;
 the repository cannot automate or attest those external facts.
+
+`release/steambridge/steamworks-sdk.lock.json` is deliberately fail-closed
+until a release owner reviews the proprietary SDK and commits its actual
+version, MSVC toolset version, and SHA-256 hashes. The bridge build verifies
+every pinned header/library/DLL input, uses reproducible compiler/linker flags,
+and emits `steamworks-sdk-inputs.json`. Unapproved or mismatched inputs cannot
+produce a releasable package.
 
 ## Production server
 
@@ -61,11 +71,14 @@ STEAM_WEB_API_IDENTITY=spaceminer-production
 STEAM_WEB_API_PUBLISHER_KEY=<publisher credential>
 ```
 
-The unit passes `-production`, Steam auth, an absolute database path, disabled
+The unit creates `/var/lib/spaceminer` through `StateDirectory` with mode 0700
+and applies umask 0077. It passes `-production`, Steam auth, an absolute database path, disabled
 load metrics, and disabled file watchers. Startup fails before player ingress
 unless configuration, Steam settings, content, exact compatibility version,
 all known migrations, and SQLite integrity validate. Keep TLS termination and
 rate limiting at the host reverse proxy; only the WebSocket listener is public.
+Its 35-second stop budget covers the sequential 10-second HTTP shutdown and
+10-second actor/persistence drain plus 15 seconds of systemd headroom.
 
 Compatible public balance changes do not require a client update. Replace the
 complete `content/` tree atomically, retain the prior tree, then send SIGHUP:

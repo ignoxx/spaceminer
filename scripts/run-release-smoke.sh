@@ -7,7 +7,9 @@ GOCACHE=${GOCACHE:-/tmp/spaceminer-go-cache} go test -count=1 -run "$pattern" ./
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 scripts/build-linux-server.sh "$tmp/linux-server"
-scripts/verify-release.sh "$tmp/linux-server"
+scripts/verify-release.sh linux-server "$tmp/linux-server"
+scripts/test-release-layouts.sh
+scripts/test-release-operations.sh
 mkdir -p "$tmp/native-release"
 GOCACHE=${GOCACHE:-/tmp/spaceminer-go-cache} go build -trimpath -o "$tmp/native-release/spaceminer-server" ./cmd/server
 cp -R "$tmp/linux-server/content" "$tmp/native-release/content"
