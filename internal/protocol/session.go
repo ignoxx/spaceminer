@@ -67,12 +67,23 @@ type LeaderboardQuery struct {
 }
 
 type ExpeditionSummary struct {
-	ID, ShipID                       string
-	CompletedAt                      time.Time
-	DurationMillis, ExpeditionNumber uint64
-	Distance, FurthestPoint          float64
-	Cargo                            map[string]uint32
-	NewDiscoveryIDs, AchievementIDs  []string
+	ID, ShipID                        string
+	CompletedAt                       time.Time
+	DurationMillis, ExpeditionNumber  uint64
+	Distance, FurthestPoint           float64
+	Cargo                             map[string]uint32
+	NewDiscoveryIDs, AchievementIDs   []string
+	Credits, LifetimeScore            uint64
+	CargoCreditValue                  uint64
+	AccountStatistics, ShipStatistics persistence.Statistics
+	AchievementProgress               []AchievementProgress
+	DiscoveryIDs                      []string
+}
+
+type AchievementProgress struct {
+	ID                 string
+	Current, Threshold uint64
+	Earned             bool
 }
 
 type SaveCoordinate struct {
@@ -262,13 +273,13 @@ func MarshalChatPermissions(administrator bool) ([]byte, error) {
 }
 
 func accountStatistics(value persistence.Statistics) *spaceminerpb.AccountStatistics {
-	return &spaceminerpb.AccountStatistics{Expeditions: value.Expeditions, DurationMillis: value.DurationMillis, CargoUnits: value.CargoUnits, CreditsEarned: value.CreditsEarned, Deaths: value.Deaths, Distance: value.Distance, FurthestPoint: value.FurthestPoint}
+	return &spaceminerpb.AccountStatistics{Expeditions: value.Expeditions, DurationMillis: value.DurationMillis, CargoUnits: value.CargoUnits, CreditsEarned: value.CreditsEarned, Deaths: value.Deaths, Distance: value.Distance, FurthestPoint: value.FurthestPoint, LargestCargoHaul: value.LargestCargoHaul}
 }
 
 func MarshalStationState(docked bool, account persistence.Account, definitions []content.Achievement) ([]byte, error) {
 	value := &spaceminerpb.StationState{Docked: docked, Credits: account.Credits, LifetimeScore: account.LifetimeScore, SelectedShipId: account.SelectedShipID, SelectedTitle: account.SelectedTitle, Statistics: accountStatistics(account.Statistics)}
 	for id, ship := range account.Ships {
-		stats := &spaceminerpb.AccountStatistics{Expeditions: ship.Expeditions, DurationMillis: ship.DurationMillis, CargoUnits: ship.CargoUnits, CreditsEarned: ship.CreditsEarned, Distance: ship.Distance}
+		stats := &spaceminerpb.AccountStatistics{Expeditions: ship.Expeditions, DurationMillis: ship.DurationMillis, CargoUnits: ship.CargoUnits, CreditsEarned: ship.CreditsEarned, Distance: ship.Distance, LargestCargoHaul: ship.LargestCargoHaul}
 		owned := &spaceminerpb.OwnedShip{ShipId: id, Usable: ship.Usable, Insured: ship.Insured, Statistics: stats}
 		for discoveryID := range ship.Discoveries {
 			owned.DiscoveryIds = append(owned.DiscoveryIds, discoveryID)
@@ -313,9 +324,16 @@ func MarshalStationState(docked bool, account persistence.Account, definitions [
 }
 
 func MarshalExpeditionSummary(summary ExpeditionSummary) ([]byte, error) {
-	value := &spaceminerpb.ExpeditionSummary{Id: summary.ID, ShipId: summary.ShipID, CompletedAtMillis: summary.CompletedAt.UnixMilli(), DurationMillis: summary.DurationMillis, Distance: summary.Distance, FurthestPoint: summary.FurthestPoint, Cargo: cargoItems(summary.Cargo), NewDiscoveryIds: append([]string(nil), summary.NewDiscoveryIDs...), AchievementIds: append([]string(nil), summary.AchievementIDs...), ExpeditionNumber: summary.ExpeditionNumber}
+	value := &spaceminerpb.ExpeditionSummary{Id: summary.ID, ShipId: summary.ShipID, CompletedAtMillis: summary.CompletedAt.UnixMilli(), DurationMillis: summary.DurationMillis, Distance: summary.Distance, FurthestPoint: summary.FurthestPoint, Cargo: cargoItems(summary.Cargo), NewDiscoveryIds: append([]string(nil), summary.NewDiscoveryIDs...), AchievementIds: append([]string(nil), summary.AchievementIDs...), ExpeditionNumber: summary.ExpeditionNumber, Credits: summary.Credits, LifetimeScore: summary.LifetimeScore, CargoCreditValue: summary.CargoCreditValue, AccountStatistics: accountStatistics(summary.AccountStatistics), ShipStatistics: accountStatistics(summary.ShipStatistics), DiscoveryIds: append([]string(nil), summary.DiscoveryIDs...)}
+	for _, progress := range summary.AchievementProgress {
+		value.AchievementProgress = append(value.AchievementProgress, &spaceminerpb.AchievementProgress{AchievementId: progress.ID, Current: progress.Current, Threshold: progress.Threshold, Earned: progress.Earned})
+	}
 	sort.Strings(value.NewDiscoveryIds)
 	sort.Strings(value.AchievementIds)
+	sort.Strings(value.DiscoveryIds)
+	sort.Slice(value.AchievementProgress, func(i, j int) bool {
+		return value.AchievementProgress[i].AchievementId < value.AchievementProgress[j].AchievementId
+	})
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ExpeditionSummary{ExpeditionSummary: value}})
 }
 
@@ -491,7 +509,7 @@ func MarshalSafeLogoutResult(accepted bool, reason string) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_SafeLogoutResult{SafeLogoutResult: &spaceminerpb.SafeLogoutResult{Accepted: accepted, Reason: reason}}})
 }
 func MarshalProfile(p progression.Profile) ([]byte, error) {
-	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Profile{Profile: &spaceminerpb.PublicProfile{DisplayName: p.DisplayName, CurrentShipId: p.CurrentShipID, Title: p.Title, LatestAchievementId: p.LatestAchievementID, LifetimeScore: p.LifetimeScore, ShipsCollected: p.ShipsCollected, DiscoveriesCollected: p.DiscoveriesCollected, FurthestExpedition: p.FurthestExpedition}}})
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Profile{Profile: &spaceminerpb.PublicProfile{DisplayName: p.DisplayName, CurrentShipId: p.CurrentShipID, Title: p.Title, LatestAchievementId: p.LatestAchievementID, LifetimeScore: p.LifetimeScore, ShipsCollected: p.ShipsCollected, DiscoveriesCollected: p.DiscoveriesCollected, FurthestExpedition: p.FurthestExpedition, LargestCargoHaul: p.LargestCargoHaul}}})
 }
 func MarshalLeaderboard(category string, ranks []progression.Rank, requester string) ([]byte, error) {
 	values := make([]*spaceminerpb.LeaderboardRank, len(ranks))

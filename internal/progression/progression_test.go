@@ -29,7 +29,7 @@ func TestDiscoveriesAchievementsTitlesAndSelection(t *testing.T) {
 	}
 }
 func TestUnlockProfilesAndDeterministicNearbyLeaderboard(t *testing.T) {
-	a := persistence.Account{AccountID: "b", LifetimeScore: 10, Achievements: map[string]struct{}{"earned": {}}, Ships: map[string]persistence.Ship{"starter": {Usable: true}}, Discoveries: map[string]struct{}{"x": {}}, Statistics: persistence.Statistics{FurthestPoint: 20}}
+	a := persistence.Account{AccountID: "b", LifetimeScore: 10, Achievements: map[string]struct{}{"earned": {}}, Ships: map[string]persistence.Ship{"starter": {Usable: true}}, Discoveries: map[string]struct{}{"x": {}}, Statistics: persistence.Statistics{FurthestPoint: 20, LargestCargoHaul: 7}}
 	if !Unlocked(a, content.Ship{RequiredAchievementID: "earned"}) || Unlocked(a, content.Ship{RequiredAchievementID: "other"}) {
 		t.Fatal("unlock eligibility wrong")
 	}
@@ -40,6 +40,10 @@ func TestUnlockProfilesAndDeterministicNearbyLeaderboard(t *testing.T) {
 	}
 	if got := Nearby(ranks, "b", 1); len(got) != 3 {
 		t.Fatalf("nearby=%v", got)
+	}
+	hauls := Leaderboard(LargestCargoHaul, []LeaderboardEntry{{AccountID: "c", Profile: Profile{LargestCargoHaul: 9}}, {AccountID: "b", Profile: p}, {AccountID: "a", Profile: Profile{LargestCargoHaul: 9}}})
+	if hauls[0].AccountID != "a" || hauls[1].AccountID != "c" || hauls[2].Value != 7 {
+		t.Fatalf("largest haul ranks=%v", hauls)
 	}
 }
 func errorsIs(got, want error) bool { return got == want }

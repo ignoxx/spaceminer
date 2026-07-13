@@ -1220,7 +1220,7 @@ func (w *worldActor) publishSocial(ctx *actor.Context, loaded socialProgressionL
 	}
 	category := progression.Category(q.Category)
 	switch category {
-	case progression.LifetimeScore, progression.ShipsCollected, progression.DiscoveriesCollected, progression.FurthestExpedition:
+	case progression.LifetimeScore, progression.ShipsCollected, progression.DiscoveriesCollected, progression.FurthestExpedition, progression.LargestCargoHaul:
 	default:
 		return
 	}
@@ -1467,6 +1467,7 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 		account.Discoveries[resourceID] = struct{}{}
 	}
 	account.Statistics.CargoUnits += extracted
+	account.Statistics.LargestCargoHaul = max(account.Statistics.LargestCargoHaul, extracted)
 	ship := account.Ships[journey.ShipDefinitionID]
 	if ship.Discoveries == nil {
 		ship.Discoveries = make(map[string]struct{})
@@ -1478,6 +1479,7 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 	ship.DurationMillis += duration
 	ship.Distance += journey.Distance
 	ship.CargoUnits += extracted
+	ship.LargestCargoHaul = max(ship.LargestCargoHaul, extracted)
 	account.Ships[journey.ShipDefinitionID] = ship
 	newlyEarned := progression.Evaluate(&account, w.content.Active().Public().Achievements)
 	w.progression[accountID] = account
@@ -1495,7 +1497,21 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 					newDiscoveries = append(newDiscoveries, resourceID)
 				}
 			}
-			ctx.Send(connected.actor, ExpeditionSummaryUpdate{Summary: protocol.ExpeditionSummary{ID: fmt.Sprintf("%s:%d", accountID, account.Statistics.Expeditions), ShipID: journey.ShipDefinitionID, CompletedAt: now, DurationMillis: duration, Distance: journey.Distance, FurthestPoint: journey.FurthestPoint, Cargo: maps.Clone(player.Cargo), NewDiscoveryIDs: newDiscoveries, AchievementIDs: append([]string(nil), newlyEarned...), ExpeditionNumber: account.Statistics.Expeditions}})
+			var cargoValue uint64
+			prices := make(map[string]uint32)
+			for _, resource := range w.content.Active().Public().Resources {
+				prices[resource.ID] = resource.CreditValue
+			}
+			for resourceID, quantity := range player.Cargo {
+				cargoValue += uint64(quantity) * uint64(prices[resourceID])
+			}
+			discoveries := make([]string, 0, len(account.Discoveries))
+			for id := range account.Discoveries {
+				discoveries = append(discoveries, id)
+			}
+			shipFacts := account.Ships[journey.ShipDefinitionID]
+			shipStats := persistence.Statistics{Expeditions: shipFacts.Expeditions, DurationMillis: shipFacts.DurationMillis, CargoUnits: shipFacts.CargoUnits, CreditsEarned: shipFacts.CreditsEarned, Distance: shipFacts.Distance, LargestCargoHaul: shipFacts.LargestCargoHaul}
+			ctx.Send(connected.actor, ExpeditionSummaryUpdate{Summary: protocol.ExpeditionSummary{ID: fmt.Sprintf("%s:%d", accountID, account.Statistics.Expeditions), ShipID: journey.ShipDefinitionID, CompletedAt: now, DurationMillis: duration, Distance: journey.Distance, FurthestPoint: journey.FurthestPoint, Cargo: maps.Clone(player.Cargo), NewDiscoveryIDs: newDiscoveries, AchievementIDs: append([]string(nil), newlyEarned...), ExpeditionNumber: account.Statistics.Expeditions, Credits: account.Credits, LifetimeScore: account.LifetimeScore, CargoCreditValue: cargoValue, AccountStatistics: account.Statistics, ShipStatistics: shipStats, AchievementProgress: authoritativeAchievementProgress(account, w.content.Active().Public().Achievements), DiscoveryIDs: discoveries}})
 			if w.ships[shipID].At(now).Position == w.cells.World().Station {
 				w.publishStationState(ctx, connected)
 			}
@@ -1505,6 +1521,28 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 		}
 	}
 	ctx.Send(w.persistence, persistAccountFacts{account: account.Clone()})
+}
+
+func authoritativeAchievementProgress(account persistence.Account, definitions []gamecontent.Achievement) []protocol.AchievementProgress {
+	result := make([]protocol.AchievementProgress, 0, len(definitions))
+	for _, definition := range definitions {
+		var current uint64
+		switch definition.Condition {
+		case "discoveries":
+			current = uint64(len(account.Discoveries))
+		case "expeditions":
+			current = account.Statistics.Expeditions
+		case "credits_earned":
+			current = account.Statistics.CreditsEarned
+		case "ships_collected":
+			current = uint64(len(account.Ships))
+		case "deaths":
+			current = account.Statistics.Deaths
+		}
+		_, earned := account.Achievements[definition.ID]
+		result = append(result, protocol.AchievementProgress{ID: definition.ID, Current: current, Threshold: definition.Threshold, Earned: earned})
+	}
+	return result
 }
 
 func (w *worldActor) reveal(ctx *actor.Context, accountID string, position movement.Point, notify bool) {

@@ -37,6 +37,9 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	if g.stationOpen {
 		g.drawStation(screen, l.Station, p)
 	}
+	if g.profileOpen {
+		g.drawProfileOverlay(screen, l.Profile, p)
+	}
 	g.drawNotifications(screen, p, now)
 }
 
@@ -111,9 +114,10 @@ func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 	if g.chatAdministrator {
 		drawText(screen, "ADMIN  ·  select identity  ·  M mute 10m  ·  U unmute  ·  L list", float64(r.x+190), float64(r.y+16), .78*g.settings.TextScale, p.amber)
 		if muteRows > 0 {
+			muteStart, muteEnd, page, pages := mutePageWindow(len(g.activeMutes), g.mutePage, 2)
 			startY := r.y + r.height - 52 - float32(muteRows*22)
-			drawText(screen, "ACTIVE MUTES", float64(r.x+20), float64(startY), .78*g.settings.TextScale, p.amber)
-			for i, mute := range g.activeMutes[:muteRows] {
+			drawText(screen, fmt.Sprintf("ACTIVE MUTES  %d/%d  ·  PgUp/PgDn", page+1, pages), float64(r.x+20), float64(startY), .78*g.settings.TextScale, p.amber)
+			for i, mute := range g.activeMutes[muteStart:muteEnd] {
 				marker := ""
 				if mute.AccountId == g.selectedChatAccount {
 					marker = "▶ "

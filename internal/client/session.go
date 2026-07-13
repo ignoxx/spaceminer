@@ -171,6 +171,8 @@ func ConnectAuthenticated(ctx context.Context, address string, authenticator Aut
 			state.PersonalMap = mapPersonalMap(payload.PersonalMap)
 			state.ExplorationTileSize = payload.PersonalMap.ExplorationTileSize
 			pendingEvents = append(pendingEvents, EntityEvent{PersonalMap: payload.PersonalMap})
+		case *spaceminerpb.ServerEnvelope_StationState:
+			pendingEvents = append(pendingEvents, EntityEvent{StationState: payload.StationState})
 		case *spaceminerpb.ServerEnvelope_ChatHistory:
 			for _, message := range payload.ChatHistory.Messages {
 				state.RecentChat = append(state.RecentChat, session.ChatMessage{ID: message.Id, Timestamp: time.UnixMilli(message.TimestampMillis), DisplayName: message.DisplayName, AccountID: message.AccountId, Text: message.Text})

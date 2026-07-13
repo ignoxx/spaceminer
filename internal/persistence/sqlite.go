@@ -155,14 +155,14 @@ func planMigrations(entries []fs.DirEntry) ([]plannedMigration, error) {
 
 func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (Account, error) {
 	account := newAccount(accountID)
-	err := r.db.QueryRowContext(ctx, "SELECT display_name, credits, lifetime_score, selected_ship_id, selected_title, expeditions, expedition_duration_ms, expedition_distance, furthest_point, cargo_units, expedition_credits, deaths FROM accounts WHERE account_id = ?", accountID).Scan(&account.DisplayName, &account.Credits, &account.LifetimeScore, &account.SelectedShipID, &account.SelectedTitle, &account.Statistics.Expeditions, &account.Statistics.DurationMillis, &account.Statistics.Distance, &account.Statistics.FurthestPoint, &account.Statistics.CargoUnits, &account.Statistics.CreditsEarned, &account.Statistics.Deaths)
+	err := r.db.QueryRowContext(ctx, "SELECT display_name, credits, lifetime_score, selected_ship_id, selected_title, expeditions, expedition_duration_ms, expedition_distance, furthest_point, cargo_units, expedition_credits, deaths, largest_cargo_haul FROM accounts WHERE account_id = ?", accountID).Scan(&account.DisplayName, &account.Credits, &account.LifetimeScore, &account.SelectedShipID, &account.SelectedTitle, &account.Statistics.Expeditions, &account.Statistics.DurationMillis, &account.Statistics.Distance, &account.Statistics.FurthestPoint, &account.Statistics.CargoUnits, &account.Statistics.CreditsEarned, &account.Statistics.Deaths, &account.Statistics.LargestCargoHaul)
 	if err == sql.ErrNoRows {
 		return account, nil
 	}
 	if err != nil {
 		return Account{}, fmt.Errorf("load account %q: %w", accountID, err)
 	}
-	rows, err := r.db.QueryContext(ctx, "SELECT ship_id, usable, insured, distance, duration_ms, expeditions, cargo_units, credits_earned FROM account_ships WHERE account_id = ?", accountID)
+	rows, err := r.db.QueryContext(ctx, "SELECT ship_id, usable, insured, distance, duration_ms, expeditions, cargo_units, credits_earned, largest_cargo_haul FROM account_ships WHERE account_id = ?", accountID)
 	if err != nil {
 		return Account{}, err
 	}
@@ -171,7 +171,7 @@ func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (A
 		var id string
 		var ship Ship
 		ship.Discoveries = make(map[string]struct{})
-		if err := rows.Scan(&id, &ship.Usable, &ship.Insured, &ship.Distance, &ship.DurationMillis, &ship.Expeditions, &ship.CargoUnits, &ship.CreditsEarned); err != nil {
+		if err := rows.Scan(&id, &ship.Usable, &ship.Insured, &ship.Distance, &ship.DurationMillis, &ship.Expeditions, &ship.CargoUnits, &ship.CreditsEarned, &ship.LargestCargoHaul); err != nil {
 			rows.Close()
 			return Account{}, err
 		}
@@ -318,12 +318,12 @@ func (r *SQLiteRepository) SaveAccountFacts(ctx context.Context, account Account
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(account_id,display_name,selected_ship_id,selected_title,expeditions,expedition_duration_ms,expedition_distance,furthest_point,cargo_units,expedition_credits,deaths) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET display_name=excluded.display_name,selected_ship_id=excluded.selected_ship_id,selected_title=excluded.selected_title,expeditions=excluded.expeditions,expedition_duration_ms=excluded.expedition_duration_ms,expedition_distance=excluded.expedition_distance,furthest_point=excluded.furthest_point,cargo_units=excluded.cargo_units,expedition_credits=excluded.expedition_credits,deaths=excluded.deaths`, account.AccountID, account.DisplayName, account.SelectedShipID, account.SelectedTitle, account.Statistics.Expeditions, account.Statistics.DurationMillis, account.Statistics.Distance, account.Statistics.FurthestPoint, account.Statistics.CargoUnits, account.Statistics.CreditsEarned, account.Statistics.Deaths)
+	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(account_id,display_name,selected_ship_id,selected_title,expeditions,expedition_duration_ms,expedition_distance,furthest_point,cargo_units,expedition_credits,deaths,largest_cargo_haul) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET display_name=excluded.display_name,selected_ship_id=excluded.selected_ship_id,selected_title=excluded.selected_title,expeditions=excluded.expeditions,expedition_duration_ms=excluded.expedition_duration_ms,expedition_distance=excluded.expedition_distance,furthest_point=excluded.furthest_point,cargo_units=excluded.cargo_units,expedition_credits=excluded.expedition_credits,deaths=excluded.deaths,largest_cargo_haul=excluded.largest_cargo_haul`, account.AccountID, account.DisplayName, account.SelectedShipID, account.SelectedTitle, account.Statistics.Expeditions, account.Statistics.DurationMillis, account.Statistics.Distance, account.Statistics.FurthestPoint, account.Statistics.CargoUnits, account.Statistics.CreditsEarned, account.Statistics.Deaths, account.Statistics.LargestCargoHaul)
 	if err != nil {
 		return err
 	}
 	for id, s := range account.Ships {
-		_, err = tx.ExecContext(ctx, `INSERT INTO account_ships(account_id,ship_id,usable,insured,distance,duration_ms,expeditions,cargo_units,credits_earned) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,ship_id) DO UPDATE SET usable=excluded.usable,insured=excluded.insured,distance=excluded.distance,duration_ms=excluded.duration_ms,expeditions=excluded.expeditions,cargo_units=excluded.cargo_units,credits_earned=excluded.credits_earned`, account.AccountID, id, s.Usable, s.Insured, s.Distance, s.DurationMillis, s.Expeditions, s.CargoUnits, s.CreditsEarned)
+		_, err = tx.ExecContext(ctx, `INSERT INTO account_ships(account_id,ship_id,usable,insured,distance,duration_ms,expeditions,cargo_units,credits_earned,largest_cargo_haul) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,ship_id) DO UPDATE SET usable=excluded.usable,insured=excluded.insured,distance=excluded.distance,duration_ms=excluded.duration_ms,expeditions=excluded.expeditions,cargo_units=excluded.cargo_units,credits_earned=excluded.credits_earned,largest_cargo_haul=excluded.largest_cargo_haul`, account.AccountID, id, s.Usable, s.Insured, s.Distance, s.DurationMillis, s.Expeditions, s.CargoUnits, s.CreditsEarned, s.LargestCargoHaul)
 		if err != nil {
 			return err
 		}

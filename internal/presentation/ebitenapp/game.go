@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"image/color"
+	"log/slog"
 	"math"
 	"strings"
 	"time"
@@ -57,11 +58,14 @@ type game struct {
 	purchaseResult      *spaceminerpb.PurchaseResult
 	selectionResult     *spaceminerpb.ShipSelectionResult
 	profile             *spaceminerpb.PublicProfile
+	profileOpen         bool
 	leaderboard         *spaceminerpb.Leaderboard
 	stationOpen         bool
 	stationTab          int
 	stationShipIndex    int
 	leaderboardCategory string
+	mutePage            int
+	stationSurface      *ebiten.Image
 	settings            Settings
 	settingsPath        string
 	worldMapOpen        bool
@@ -247,12 +251,11 @@ func (g *game) Update() error {
 			}
 			if event.ActiveMutes != nil {
 				g.activeMutes = event.ActiveMutes.Mutes
+				g.mutePage = clampMutePage(g.mutePage, len(g.activeMutes), 2)
 				continue
 			}
 			if event.StationState != nil {
-				g.station = event.StationState
-				g.credits = event.StationState.Credits
-				g.stationOpen = event.StationState.Docked
+				g.applyStationState(event.StationState)
 				continue
 			}
 			if event.ExpeditionSummary != nil {
@@ -274,9 +277,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.Profile != nil {
-				g.profile = event.Profile
-				g.stationTab = 5
-				g.stationOpen = true
+				g.applyProfile(event.Profile)
 				continue
 			}
 			if event.Leaderboard != nil {
@@ -350,6 +351,10 @@ input:
 		}
 		return nil
 	}
+	if g.profileOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		g.profileOpen = false
+		return nil
+	}
 	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		g.stationOpen = false
 		return nil
@@ -379,6 +384,14 @@ input:
 	if g.chatAdministrator && inpututil.IsKeyJustPressed(ebiten.KeyL) {
 		_ = g.session.ListActiveMutes(context.Background())
 	}
+	if g.chatAdministrator && inpututil.IsKeyJustPressed(ebiten.KeyPageUp) {
+		g.mutePage = clampMutePage(g.mutePage-1, len(g.activeMutes), 2)
+		return nil
+	}
+	if g.chatAdministrator && inpututil.IsKeyJustPressed(ebiten.KeyPageDown) {
+		g.mutePage = clampMutePage(g.mutePage+1, len(g.activeMutes), 2)
+		return nil
+	}
 	if g.chatAdministrator && g.selectedChatAccount != "" && inpututil.IsKeyJustPressed(ebiten.KeyM) {
 		_ = g.session.MuteChatAccount(context.Background(), g.selectedChatAccount, 10*time.Minute)
 	}
@@ -393,6 +406,9 @@ input:
 	x, y := ebiten.CursorPosition()
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	if pressed && g.profileOpen && layout.Profile.contains(float32(x), float32(y)) {
+		return nil
+	}
 	if pressed && g.stationOpen {
 		return g.handleStationClick(float32(x), float32(y), layout)
 	}
@@ -423,7 +439,8 @@ input:
 		if muteRows > 0 && float32(y) >= muteStart+16 {
 			index := int((float32(y) - (muteStart + 16)) / 22)
 			if index >= 0 && index < muteRows {
-				g.selectedChatAccount = g.activeMutes[index].AccountId
+				start, _, _, _ := mutePageWindow(len(g.activeMutes), g.mutePage, 2)
+				g.selectedChatAccount = g.activeMutes[start+index].AccountId
 				return nil
 			}
 		}
@@ -432,6 +449,7 @@ input:
 		index := start + int((float32(y)-(layout.Chat.y+48))/24)
 		if index >= start && index < len(g.chat) {
 			g.selectedChatAccount = g.chat[index].AccountId
+			g.profileOpen = true
 			_ = g.session.GetProfile(context.Background(), g.selectedChatAccount)
 			return nil
 		}
@@ -440,6 +458,7 @@ input:
 	if otherShipID, hit := shipIDAt(world, g.flights, g.session.Initial.World.PlayerShipID, now, 28); hit {
 		overInteractive = true
 		if pressed {
+			g.profileOpen = true
 			_ = g.session.GetProfile(context.Background(), strings.TrimPrefix(otherShipID, "ship:"))
 			return nil
 		}
@@ -500,6 +519,45 @@ func shipIDAt(world movement.Point, flights map[string]*gameclient.Flight, ownID
 		}
 	}
 	return "", false
+}
+
+func clampMutePage(page, total, pageSize int) int {
+	if pageSize <= 0 || total <= 0 {
+		return 0
+	}
+	return max(0, min(page, (total-1)/pageSize))
+}
+
+func mutePageWindow(total, page, pageSize int) (start, end, current, pages int) {
+	if pageSize <= 0 {
+		pageSize = 1
+	}
+	current = clampMutePage(page, total, pageSize)
+	pages = max(1, (total+pageSize-1)/pageSize)
+	start = min(total, current*pageSize)
+	end = min(total, start+pageSize)
+	return
+}
+
+func (g *game) applyStationState(state *spaceminerpb.StationState) {
+	if state == nil {
+		return
+	}
+	changed := g.station == nil || g.station.Docked != state.Docked
+	g.station = state
+	g.credits = state.Credits
+	g.stationOpen = state.Docked
+	if changed {
+		slog.Info("station workspace state", "docked", state.Docked, "open", g.stationOpen)
+	}
+}
+
+func (g *game) applyProfile(profile *spaceminerpb.PublicProfile) {
+	if profile == nil {
+		return
+	}
+	g.profile = profile
+	g.profileOpen = true
 }
 
 func recoveredTravel(updates []*spaceminerpb.MovementUpdate, playerShipID string) gameclient.TravelPresentation {
@@ -587,6 +645,9 @@ func (g *game) uiAt(x, y float32, layout interfaceLayout) bool {
 		return true
 	}
 	if g.stationOpen && layout.Station.contains(x, y) {
+		return true
+	}
+	if g.profileOpen && layout.Profile.contains(x, y) {
 		return true
 	}
 	if g.settings.Panels["status"] && layout.Status.contains(x, y) {

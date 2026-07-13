@@ -38,6 +38,32 @@ func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
 	}
 }
 
+func TestFreshLoginReceivesDockedStationStateWithoutRequest(t *testing.T) {
+	app := startedTestApplication(t)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	connected, err := gameclient.Connect(ctx, websocketURL(server.URL), "fresh-station")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connected.Close()
+	for {
+		select {
+		case event := <-connected.Events:
+			if event.StationState != nil {
+				if !event.StationState.Docked || event.StationState.SelectedShipId != "starter" {
+					t.Fatalf("initial station=%+v", event.StationState)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("fresh login dropped pre-input station state")
+		}
+	}
+}
+
 func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 	app := startedTestApplication(t)
 	server := httptest.NewServer(testSessionHandler(app))
@@ -59,9 +85,6 @@ func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = connected.GetLeaderboard(ctx, "lifetime_score", "", 2); err != nil {
-		t.Fatal(err)
-	}
-	if err = connected.GetStationState(ctx); err != nil {
 		t.Fatal(err)
 	}
 	var selected, purchased, profile, leaderboard, station, permissions bool

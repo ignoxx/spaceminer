@@ -78,7 +78,7 @@ func TestStationProjectionAndSummaryExposeOnlyAuthoritativePublicFacts(t *testin
 	if station == nil || !station.Docked || station.Credits != 90 || len(station.OwnedShips) != 1 || !station.OwnedShips[0].Insured || !station.AchievementProgress[0].Earned {
 		t.Fatalf("station=%+v", station)
 	}
-	summaryPayload, err := MarshalExpeditionSummary(ExpeditionSummary{ID: "account:2", ShipID: "starter", CompletedAt: time.Unix(10, 0), Cargo: map[string]uint32{"ferrite": 3}, ExpeditionNumber: 2})
+	summaryPayload, err := MarshalExpeditionSummary(ExpeditionSummary{ID: "account:2", ShipID: "starter", CompletedAt: time.Unix(10, 0), Cargo: map[string]uint32{"ferrite": 3}, ExpeditionNumber: 2, Credits: 90, LifetimeScore: 140, CargoCreditValue: 21, AccountStatistics: persistence.Statistics{Expeditions: 2, LargestCargoHaul: 3}, ShipStatistics: persistence.Statistics{Expeditions: 2, LargestCargoHaul: 3}, AchievementProgress: []AchievementProgress{{ID: "first_haul", Current: 140, Threshold: 1, Earned: true}}, DiscoveryIDs: []string{"ferrite"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestStationProjectionAndSummaryExposeOnlyAuthoritativePublicFacts(t *testin
 		t.Fatal(err)
 	}
 	summary := summaryEnvelope.GetExpeditionSummary()
-	if summary == nil || summary.Id != "account:2" || len(summary.Cargo) != 1 || summary.Cargo[0].Quantity != 3 {
+	if summary == nil || summary.Id != "account:2" || len(summary.Cargo) != 1 || summary.Cargo[0].Quantity != 3 || summary.Credits != 90 || summary.LifetimeScore != 140 || summary.CargoCreditValue != 21 || summary.AccountStatistics.LargestCargoHaul != 3 || !summary.AchievementProgress[0].Earned || summary.DiscoveryIds[0] != "ferrite" {
 		t.Fatalf("summary=%+v", summary)
 	}
 	request, err := MarshalGetStationState()

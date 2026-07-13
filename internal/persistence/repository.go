@@ -32,10 +32,12 @@ type Ship struct {
 	Insured                                                bool
 	Distance                                               float64
 	DurationMillis, Expeditions, CargoUnits, CreditsEarned uint64
+	LargestCargoHaul                                       uint64
 	Discoveries                                            map[string]struct{}
 }
 type Statistics struct {
 	Expeditions, DurationMillis, CargoUnits, CreditsEarned uint64
+	LargestCargoHaul                                       uint64
 	Deaths                                                 uint64
 	Distance, FurthestPoint                                float64
 }

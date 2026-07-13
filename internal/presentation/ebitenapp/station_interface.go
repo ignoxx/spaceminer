@@ -15,8 +15,26 @@ import (
 )
 
 var stationTabs = []string{"CARGO", "RETURN", "HANGAR", "JOURNAL", "RANKS", "PROFILE"}
+var leaderboardCategories = []string{"lifetime_score", "discoveries_collected", "ships_collected", "furthest_expedition", "largest_cargo_haul"}
 
 func (g *game) drawStation(screen *ebiten.Image, r rectangle, p uiPalette) {
+	scale := r.width / 1120
+	if scale == 1 {
+		g.drawStationBase(screen, r, p)
+		return
+	}
+	if g.stationSurface == nil {
+		g.stationSurface = ebiten.NewImage(1120, 780)
+	}
+	g.stationSurface.Clear()
+	g.drawStationBase(g.stationSurface, rectangle{width: 1120, height: 780}, p)
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(float64(scale), float64(scale))
+	op.GeoM.Translate(float64(r.x), float64(r.y))
+	screen.DrawImage(g.stationSurface, op)
+}
+
+func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
 	fillPanel(screen, r, p.panel, p.cyanSoft)
 	s := g.settings.TextScale
 	docked := g.station != nil && g.station.Docked
@@ -107,15 +125,26 @@ func (g *game) drawExpeditionSummary(screen *ebiten.Image, r rectangle, p uiPale
 	}
 	v := g.expeditionSummary
 	ship, _ := g.ship(v.ShipId)
+	balance, lifetime := v.Credits, v.LifetimeScore
+	accountStats, shipStats := v.AccountStatistics, v.ShipStatistics
+	progressValues := v.AchievementProgress
+	if g.saleResult != nil && g.saleResult.Accepted {
+		balance, lifetime = g.saleResult.Credits, g.saleResult.LifetimeScore
+		if g.station != nil {
+			accountStats, progressValues = g.station.Statistics, g.station.AchievementProgress
+		}
+		if owned := g.ownedShip(v.ShipId); owned != nil {
+			shipStats = owned.Statistics
+		}
+	}
 	drawText(screen, fmt.Sprintf("EXPEDITION %d  ·  %s", v.ExpeditionNumber, ship.Name), float64(r.x), float64(r.y+48), 1.05*s, p.cyan)
 	drawText(screen, fmt.Sprintf("Duration %s   Distance %.0f gu   Furthest %.0f gu", (time.Duration(v.DurationMillis)*time.Millisecond).Round(time.Second), v.Distance, v.FurthestPoint), float64(r.x), float64(r.y+86), 1.05*s, p.text)
-	drawText(screen, fmt.Sprintf("Account lifetime score %d   Expeditions %d", g.station.LifetimeScore, g.station.Statistics.Expeditions), float64(r.x), float64(r.y+124), 1.05*s, p.text)
-	if owned := g.ownedShip(v.ShipId); owned != nil {
-		drawText(screen, fmt.Sprintf("Ship record  %.0f gu   %d CU   %d credits earned", owned.Statistics.Distance, owned.Statistics.CargoUnits, owned.Statistics.CreditsEarned), float64(r.x), float64(r.y+156), .95*s, p.muted)
-	}
-	y := r.y + 206
-	drawText(screen, "CARGO RETURNED", float64(r.x), float64(y), .95*s, p.cyan)
-	y += 34
+	drawText(screen, fmt.Sprintf("Balance %d credits   Lifetime %d   Returned cargo value %d", balance, lifetime, v.CargoCreditValue), float64(r.x), float64(r.y+124), 1.05*s, p.text)
+	drawText(screen, fmt.Sprintf("Account · %d expeditions · %.0f gu · largest haul %d CU", accountStats.Expeditions, accountStats.Distance, accountStats.LargestCargoHaul), float64(r.x), float64(r.y+156), .95*s, p.muted)
+	drawText(screen, fmt.Sprintf("Ship · %d expeditions · %.0f gu · %d CU · largest haul %d CU", shipStats.Expeditions, shipStats.Distance, shipStats.CargoUnits, shipStats.LargestCargoHaul), float64(r.x), float64(r.y+184), .95*s, p.muted)
+	y := r.y + 236
+	drawText(screen, "CARGO & DISCOVERIES", float64(r.x), float64(y), .95*s, p.cyan)
+	y += 32
 	for _, item := range v.Cargo {
 		resource, _ := g.resource(item.ResourceId)
 		drawText(screen, fmt.Sprintf("%s × %d", resource.Name, item.Quantity), float64(r.x), float64(y), s, p.text)
@@ -125,9 +154,26 @@ func (g *game) drawExpeditionSummary(screen *ebiten.Image, r rectangle, p uiPale
 		drawText(screen, "No cargo returned", float64(r.x), float64(y), s, p.muted)
 		y += 28
 	}
-	drawText(screen, fmt.Sprintf("NEW DISCOVERIES  %d    ACHIEVEMENTS  %d", len(v.NewDiscoveryIds), len(v.AchievementIds)), float64(r.x), float64(y+28), 1.0*s, p.amber)
+	for _, id := range v.NewDiscoveryIds {
+		resource, _ := g.resource(id)
+		drawText(screen, "NEW ◆ "+resource.Name, float64(r.x), float64(y), s, p.amber)
+		y += 28
+	}
+	drawText(screen, fmt.Sprintf("Collection %d discovered", len(v.DiscoveryIds)), float64(r.x), float64(y+12), .92*s, p.muted)
+	x := r.x + r.width*.54
+	drawText(screen, "ACHIEVEMENT PROGRESS", float64(x), float64(r.y+236), .95*s, p.cyan)
+	ay := r.y + 268
+	for _, progress := range progressValues {
+		definition, _ := g.achievement(progress.AchievementId)
+		state := fmt.Sprintf("%d / %d", progress.Current, progress.Threshold)
+		if progress.Earned {
+			state = "EARNED"
+		}
+		drawText(screen, elide(definition.Name+"  ·  "+state, 48), float64(x), float64(ay), s, p.text)
+		ay += 30
+	}
 	if g.saleResult != nil && g.saleResult.Accepted {
-		drawText(screen, fmt.Sprintf("SALE  +%d credits   BALANCE %d   LIFETIME %d", g.saleResult.CreditsEarned, g.saleResult.Credits, g.saleResult.LifetimeScore), float64(r.x), float64(y+66), 1.0*s, p.cyan)
+		drawText(screen, fmt.Sprintf("SALE  +%d credits   BALANCE %d   LIFETIME %d", g.saleResult.CreditsEarned, g.saleResult.Credits, g.saleResult.LifetimeScore), float64(x), float64(ay+16), 1.0*s, p.cyan)
 	}
 	drawText(screen, "Reopening this record is read-only; rewards are applied only by authoritative sale/progression operations.", float64(r.x), float64(r.y+r.height-34), .9*s, p.muted)
 }
@@ -159,12 +205,12 @@ func (g *game) drawHangar(screen *ebiten.Image, r rectangle, p uiPalette) {
 		if i == g.stationShipIndex {
 			clr = p.text
 		}
-		drawText(screen, fmt.Sprintf("%s  ·  %s", ship.Name, marker), float64(r.x), float64(r.y+54+float32(i)*36), s, clr)
+		drawText(screen, fmt.Sprintf("%s  ·  %s", elide(ship.Name, 22), marker), float64(r.x), float64(r.y+54+float32(i)*36), s, clr)
 	}
 	x := r.x + listWidth + 32
 	vector.StrokeLine(screen, x-18, r.y, x-18, r.y+r.height, 1, p.cyanSoft, true)
 	drawText(screen, selected.Name, float64(x), float64(r.y), 1.35*s, p.text)
-	drawText(screen, selected.Role+" · "+selected.Description, float64(x), float64(r.y+36), .95*s, p.muted)
+	drawText(screen, elide(selected.Role+" · "+selected.Description, 76), float64(x), float64(r.y+36), .95*s, p.muted)
 	drawText(screen, "[ASSET PLACEHOLDER]  "+selected.Visual, float64(x), float64(r.y+80), .9*s, p.amber)
 	stats := []string{fmt.Sprintf("Speed %.0f", selected.Speed), fmt.Sprintf("Cargo %d CU", selected.CargoCapacity), fmt.Sprintf("Hull %.0f", selected.MaxHull), fmt.Sprintf("Battery %.0f  ·  regen %.1f/s", selected.BatteryCapacity, selected.EnergyRegeneration), fmt.Sprintf("Mining %.1f  ·  range %.0f  ·  drill %.1f", selected.MiningSpeed, selected.MiningRange, selected.DrillStrength), fmt.Sprintf("Radiation resistance %.1f", selected.RadiationResistance)}
 	for i, line := range stats {
@@ -186,19 +232,13 @@ func (g *game) drawHangar(screen *ebiten.Image, r rectangle, p uiPalette) {
 	if owned != nil {
 		drawText(screen, fmt.Sprintf("Personal · %d expeditions · %.0f gu · %d CU · %d credits", owned.Statistics.Expeditions, owned.Statistics.Distance, owned.Statistics.CargoUnits, owned.Statistics.CreditsEarned), float64(x), float64(r.y+370), .95*s, p.text)
 	}
-	unlocked := selected.RequiredAchievementID == "" || contains(g.station.AchievementIds, selected.RequiredAchievementID)
 	requirement := "No achievement required"
 	if selected.RequiredAchievementID != "" {
 		requirement = "Requires " + selected.RequiredAchievementID
 	}
 	drawText(screen, fmt.Sprintf("%s  ·  PRICE %d CREDITS", requirement, selected.CreditCost), float64(x), float64(r.y+420), .95*s, p.muted)
-	action := "SELECT SHIP"
-	enabled := owned != nil && owned.Usable && selected.ID != g.station.SelectedShipId
-	if owned == nil || !owned.Usable {
-		action = "PURCHASE SHIP"
-		enabled = unlocked && g.station.Credits >= selected.CreditCost
-	}
-	button(screen, stationHangarActionRect(r), action, enabled && g.station.Docked, p, s)
+	action, enabled, _ := g.hangarAction(selected)
+	button(screen, stationHangarActionRect(r), action, enabled, p, s)
 	if g.purchaseResult != nil {
 		drawResult(screen, r.y+r.height-28, g.purchaseResult.Accepted, g.purchaseResult.Reason, "Purchase complete", r.x, p, s)
 	}
@@ -246,13 +286,13 @@ func (g *game) drawJournal(screen *ebiten.Image, r rectangle, p uiPalette) {
 func (g *game) drawLeaderboard(screen *ebiten.Image, r rectangle, p uiPalette) {
 	s := g.settings.TextScale
 	drawText(screen, "Nearby ranks", float64(r.x), float64(r.y), 1.35*s, p.text)
-	categories := []string{"lifetime_score", "discoveries_collected", "ships_collected", "furthest_expedition"}
-	for i, category := range categories {
+	categoryWidth := r.width / float32(len(leaderboardCategories))
+	for i, category := range leaderboardCategories {
 		clr := p.muted
 		if category == g.leaderboardCategory {
 			clr = p.text
 		}
-		drawText(screen, strings.ReplaceAll(category, "_", " "), float64(r.x+float32(i)*230), float64(r.y+50), .9*s, clr)
+		drawText(screen, strings.ReplaceAll(category, "_", " "), float64(r.x+float32(i)*categoryWidth), float64(r.y+50), .82*s, clr)
 	}
 	y := r.y + 112
 	if g.leaderboard == nil {
@@ -285,11 +325,11 @@ func (g *game) drawProfile(screen *ebiten.Image, r rectangle, p uiPalette) {
 	if title == "" {
 		title = "No title selected"
 	}
-	drawText(screen, v.DisplayName, float64(r.x), float64(r.y+58), 1.45*s, p.text)
+	drawText(screen, elide(v.DisplayName, 42), float64(r.x), float64(r.y+58), 1.45*s, p.text)
 	drawText(screen, title, float64(r.x), float64(r.y+98), 1.0*s, p.amber)
 	drawText(screen, "CURRENT SHIP  "+ship.Name, float64(r.x), float64(r.y+160), 1.05*s, p.cyan)
 	drawText(screen, "[ASSET PLACEHOLDER]  "+ship.Visual, float64(r.x), float64(r.y+198), .9*s, p.amber)
-	lines := []string{fmt.Sprintf("Lifetime score  %d", v.LifetimeScore), fmt.Sprintf("Ships collected  %d", v.ShipsCollected), fmt.Sprintf("Discoveries collected  %d", v.DiscoveriesCollected), fmt.Sprintf("Furthest expedition  %.0f gu", v.FurthestExpedition)}
+	lines := []string{fmt.Sprintf("Lifetime score  %d", v.LifetimeScore), fmt.Sprintf("Ships collected  %d", v.ShipsCollected), fmt.Sprintf("Discoveries collected  %d", v.DiscoveriesCollected), fmt.Sprintf("Furthest expedition  %.0f gu", v.FurthestExpedition), fmt.Sprintf("Largest haul  %d CU", v.LargestCargoHaul)}
 	for i, line := range lines {
 		drawText(screen, line, float64(r.x+r.width*.52), float64(r.y+78+float32(i)*40), 1.05*s, p.text)
 	}
@@ -301,12 +341,23 @@ func (g *game) drawProfile(screen *ebiten.Image, r rectangle, p uiPalette) {
 	drawText(screen, "Only permanent public accomplishments are shown.", float64(r.x), float64(r.y+r.height-34), .9*s, p.muted)
 }
 
+func (g *game) drawProfileOverlay(screen *ebiten.Image, r rectangle, p uiPalette) {
+	fillPanel(screen, r, p.panel, p.cyanSoft)
+	drawText(screen, "PUBLIC PROFILE", float64(r.x+22), float64(r.y+18), 1.0*g.settings.TextScale, p.cyan)
+	drawText(screen, "Esc close", float64(r.x+r.width-100), float64(r.y+18), .8*g.settings.TextScale, p.muted)
+	body := rectangle{x: r.x + 22, y: r.y + 58, width: r.width - 44, height: r.height - 78}
+	g.drawProfile(screen, body, p)
+}
+
 func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 	r := l.Station
 	if !r.contains(x, y) {
 		g.stationOpen = false
 		return nil
 	}
+	scale := r.width / 1120
+	x, y = (x-r.x)/scale, (y-r.y)/scale
+	r = rectangle{width: 1120, height: 780}
 	tabWidth := (r.width - 56) / float32(len(stationTabs))
 	if y >= r.y+80 && y <= r.y+140 {
 		index := int((x - (r.x + 28)) / tabWidth)
@@ -338,8 +389,11 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 				g.stationShipIndex = 0
 			}
 			ship := ships[g.stationShipIndex]
-			owned := g.ownedShip(ship.ID)
-			if owned != nil && owned.Usable {
+			_, enabled, purchase := g.hangarAction(ship)
+			if !enabled {
+				return nil
+			}
+			if !purchase {
 				g.selectionResult = nil
 				return g.session.SelectShip(context.Background(), ship.ID)
 			}
@@ -348,15 +402,30 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 		}
 	}
 	if g.stationTab == 4 && y >= body.y+28 && y <= body.y+84 {
-		categories := []string{"lifetime_score", "discoveries_collected", "ships_collected", "furthest_expedition"}
-		index := int((x - body.x) / 230)
-		if index >= 0 && index < len(categories) {
-			g.leaderboardCategory = categories[index]
+		categoryWidth := body.width / float32(len(leaderboardCategories))
+		index := int((x - body.x) / categoryWidth)
+		if index >= 0 && index < len(leaderboardCategories) {
+			g.leaderboardCategory = leaderboardCategories[index]
 			g.leaderboard = nil
 			return g.session.GetLeaderboard(context.Background(), g.leaderboardCategory, "", 2)
 		}
 	}
 	return nil
+}
+
+func (g *game) hangarAction(ship session.ShipDefinition) (label string, enabled, purchase bool) {
+	if g.station == nil {
+		return "UNAVAILABLE", false, false
+	}
+	owned := g.ownedShip(ship.ID)
+	if owned != nil && owned.Usable {
+		if ship.ID == g.station.SelectedShipId {
+			return "SELECTED", false, false
+		}
+		return "SELECT SHIP", g.station.Docked, false
+	}
+	unlocked := ship.RequiredAchievementID == "" || contains(g.station.AchievementIds, ship.RequiredAchievementID)
+	return "PURCHASE SHIP", g.station.Docked && unlocked && g.station.Credits >= ship.CreditCost, true
 }
 
 func stationCargoSellRect(r rectangle) rectangle {
@@ -393,6 +462,13 @@ func contains(values []string, want string) bool {
 		}
 	}
 	return false
+}
+func elide(value string, limit int) string {
+	runes := []rune(value)
+	if limit < 2 || len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit-1]) + "…"
 }
 func (g *game) resource(id string) (session.ResourceDefinition, bool) {
 	for _, v := range g.content.resources {
