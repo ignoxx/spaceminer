@@ -362,7 +362,7 @@ func (w *worldActor) publishMining(ctx *actor.Context, update MiningStateUpdate)
 }
 
 func playerMiningUpdate(player *mining.Player) PlayerMiningUpdate {
-	return PlayerMiningUpdate{TargetID: player.TargetID, MiningIntent: player.MiningIntent, MiningActive: player.MiningActive, Energy: player.Energy}
+	return PlayerMiningUpdate{TargetID: player.TargetID, MiningIntent: player.MiningIntent, MiningActive: player.MiningActive, Energy: player.Energy, Hull: player.Hull, MaxHull: player.MaxHull, MaxEnergy: player.BatteryCapacity, Radiation: player.RadiationExposure}
 }
 
 func cargoUpdate(player *mining.Player) CargoUpdate {

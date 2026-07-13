@@ -286,7 +286,7 @@ func MarshalRecoverySnapshot(entities []EntityMovement, asteroids []mining.Aster
 	for _, update := range miningUpdates {
 		interest.Mining = append(interest.Mining, miningMessage(update))
 	}
-	value := &spaceminerpb.RecoverySnapshot{Interest: interest, PlayerMining: &spaceminerpb.PlayerMiningState{TargetAsteroidId: player.TargetID, MiningIntent: player.MiningIntent, MiningActive: player.MiningActive, Energy: player.Energy}, Cargo: &spaceminerpb.CargoUpdate{Used: cargoUsed, Capacity: cargoCapacity, Items: cargoItems(cargo)}, Progression: &spaceminerpb.AccountProgression{Credits: credits, LifetimeScore: lifetime}, PersonalMap: personalMapMessage(personalMap, tileSize)}
+	value := &spaceminerpb.RecoverySnapshot{Interest: interest, PlayerMining: &spaceminerpb.PlayerMiningState{TargetAsteroidId: player.TargetID, MiningIntent: player.MiningIntent, MiningActive: player.MiningActive, Energy: player.Energy, Hull: player.Hull, MaxHull: player.MaxHull, MaxEnergy: player.MaxEnergy, RadiationExposure: player.Radiation}, Cargo: &spaceminerpb.CargoUpdate{Used: cargoUsed, Capacity: cargoCapacity, Items: cargoItems(cargo)}, Progression: &spaceminerpb.AccountProgression{Credits: credits, LifetimeScore: lifetime}, PersonalMap: personalMapMessage(personalMap, tileSize)}
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_RecoverySnapshot{RecoverySnapshot: value}})
 }
 
@@ -294,6 +294,8 @@ type PlayerMiningState struct {
 	TargetID                   string
 	MiningIntent, MiningActive bool
 	Energy                     float64
+	Hull, MaxHull, MaxEnergy   float64
+	Radiation                  float64
 }
 
 func MarshalMovement(shipID string, state movement.State, moving bool, mode TravelMode, savedDestinationID string) ([]byte, error) {
@@ -364,8 +366,8 @@ func asteroidMessage(asteroid *mining.Asteroid) *spaceminerpb.AsteroidState {
 	return message
 }
 
-func MarshalPlayerMining(targetID string, intent, active bool, energy float64) ([]byte, error) {
-	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PlayerMining{PlayerMining: &spaceminerpb.PlayerMiningState{TargetAsteroidId: targetID, MiningIntent: intent, MiningActive: active, Energy: energy}}})
+func MarshalPlayerMining(state PlayerMiningState) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_PlayerMining{PlayerMining: &spaceminerpb.PlayerMiningState{TargetAsteroidId: state.TargetID, MiningIntent: state.MiningIntent, MiningActive: state.MiningActive, Energy: state.Energy, Hull: state.Hull, MaxHull: state.MaxHull, MaxEnergy: state.MaxEnergy, RadiationExposure: state.Radiation}}})
 }
 
 func MarshalMining(update MiningUpdate) ([]byte, error) {
@@ -386,6 +388,13 @@ func MarshalLoot(extracted map[string]uint32) ([]byte, error) {
 
 func MarshalProgression(credits, lifetimeScore uint64) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Progression{Progression: &spaceminerpb.AccountProgression{Credits: credits, LifetimeScore: lifetimeScore}}})
+}
+
+func MarshalProgressNotification(id string, kind spaceminerpb.ProgressNotificationKind, label string) ([]byte, error) {
+	if id == "" || label == "" || kind == spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_KIND_UNSPECIFIED {
+		return nil, fmt.Errorf("progress notification requires id, kind, and label")
+	}
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ProgressNotification{ProgressNotification: &spaceminerpb.ProgressNotification{Id: id, Kind: kind, Label: label}}})
 }
 
 func MarshalSaleResult(accepted bool, reason, operationID string, earned, credits, lifetimeScore uint64) ([]byte, error) {

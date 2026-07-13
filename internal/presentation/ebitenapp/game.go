@@ -48,7 +48,22 @@ type game struct {
 	chatTyping          bool
 	selectedChatAccount string
 	activeMutes         []*spaceminerpb.ActiveMute
+	mining              *spaceminerpb.PlayerMiningState
+	cargo               *spaceminerpb.CargoUpdate
+	settings            Settings
+	settingsPath        string
+	worldMapOpen        bool
+	settingsOpen        bool
+	notifications       []notification
+	seenNotifications   map[string]struct{}
+	width, height       int
+	frame               frameStats
+	updateStarted       time.Time
+	rebindingAction     string
+	bindingFeedback     string
 }
+
+type uiPalette struct{ space, star, cyan, cyanSoft, amber, panel, text, muted color.RGBA }
 
 type sessionContent struct {
 	asteroidFamilies map[string]string
@@ -72,7 +87,7 @@ func Run(scene presentation.Scene, window foundation.Window) error {
 		ebiten.SetWindowPosition(window.X, window.Y)
 	}
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	return ebiten.RunGame(&game{scene: scene})
+	return ebiten.RunGame(&game{scene: scene, settings: DefaultSettings(), width: foundation.ReferenceWidth, height: foundation.ReferenceHeight})
 }
 
 func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession) error {
@@ -97,13 +112,37 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	for i, m := range session.Initial.RecentChat {
 		chat[i] = &spaceminerpb.ChatMessage{Id: m.ID, TimestampMillis: m.Timestamp.UnixMilli(), DisplayName: m.DisplayName, AccountId: m.AccountID, Text: m.Text}
 	}
-	return ebiten.RunGame(&game{
+	settingsPath := DefaultSettingsPath()
+	settings, err := LoadSettings(settingsPath)
+	if err != nil {
+		settings = DefaultSettings()
+	}
+	if settings.WindowWidth > 0 && settings.WindowHeight > 0 {
+		ebiten.SetWindowSize(settings.WindowWidth, settings.WindowHeight)
+	}
+	if settings.WindowPositioned {
+		ebiten.SetWindowPosition(settings.WindowX, settings.WindowY)
+	}
+	ebiten.SetVsyncEnabled(settings.VSync)
+	g := &game{
 		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
 		asteroids: make(map[string]asteroidView), content: sessionContent{asteroidFamilies: families, biomes: session.Initial.Content.Biomes, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat,
-	})
+		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight,
+	}
+	runErr := ebiten.RunGame(g)
+	w, h := ebiten.WindowSize()
+	g.settings.WindowWidth, g.settings.WindowHeight = w, h
+	x, y := ebiten.WindowPosition()
+	g.settings.WindowX, g.settings.WindowY, g.settings.WindowPositioned = x, y, true
+	if saveErr := SaveSettings(settingsPath, g.settings); runErr == nil && saveErr != nil {
+		return saveErr
+	}
+	return runErr
 }
 
 func (g *game) Update() error {
+	g.updateStarted = time.Now()
+	defer func() { g.frame.Update = time.Since(g.updateStarted) }()
 	if g.session == nil {
 		return nil
 	}
@@ -117,6 +156,7 @@ func (g *game) Update() error {
 			if event.Recovery != nil {
 				g.flights = make(map[string]*gameclient.Flight)
 				g.asteroids = make(map[string]asteroidView)
+				g.travel = recoveredTravel(event.Recovery.Interest.Entities, g.session.Initial.World.PlayerShipID)
 				for _, update := range event.Recovery.Interest.Entities {
 					start, destination := movement.Dequantize(update.Start.X, update.Start.Y), movement.Dequantize(update.Destination.X, update.Destination.Y)
 					g.flights[update.ShipId] = &gameclient.Flight{State: movement.State{Position: start, Destination: destination, Speed: float64(update.Speed) / movement.UnitsPerWireUnit, UpdatedAt: time.UnixMilli(update.ServerTimeMillis)}}
@@ -130,6 +170,7 @@ func (g *game) Update() error {
 				if event.Recovery.PersonalMap != nil {
 					g.personalMap = personalMapFromWire(event.Recovery.PersonalMap)
 				}
+				g.mining, g.cargo = event.Recovery.PlayerMining, event.Recovery.Cargo
 				g.session.AcknowledgeRecovery()
 				continue
 			}
@@ -155,8 +196,28 @@ func (g *game) Update() error {
 				g.credits = event.Progression.Credits
 				continue
 			}
+			if event.PlayerMining != nil {
+				g.mining = event.PlayerMining
+				continue
+			}
+			if event.Cargo != nil {
+				g.cargo = event.Cargo
+				continue
+			}
 			if event.PersonalMap != nil {
 				g.personalMap = personalMapFromWire(event.PersonalMap)
+				continue
+			}
+			if event.ProgressNotification != nil {
+				if g.seenNotifications == nil {
+					g.seenNotifications = map[string]struct{}{}
+				}
+				if _, seen := g.seenNotifications[event.ProgressNotification.Id]; !seen {
+					if value, ok := notificationFromWire(event.ProgressNotification, now); ok {
+						g.notifications = append(g.notifications, value)
+						g.seenNotifications[event.ProgressNotification.Id] = struct{}{}
+					}
+				}
 				continue
 			}
 			if event.ChatMessage != nil {
@@ -190,6 +251,20 @@ func (g *game) Update() error {
 		}
 	}
 input:
+	g.notifications = visibleNotifications(g.notifications, now, g.settings.ReducedEffects)
+	if g.rebindingAction != "" {
+		for _, key := range inpututil.AppendJustPressedKeys(nil) {
+			if err := assignBinding(&g.settings, g.rebindingAction, key.String()); err != nil {
+				g.bindingFeedback = err.Error()
+			} else {
+				g.bindingFeedback = "Saved " + g.rebindingAction + " = " + key.String()
+				g.rebindingAction = ""
+				_ = SaveSettings(g.settingsPath, g.settings)
+			}
+			return nil
+		}
+		return nil
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
 		if g.chatTyping && strings.TrimSpace(g.chatInput) != "" {
 			if err := g.session.PublishChat(context.Background(), g.chatInput); err != nil {
@@ -208,6 +283,28 @@ input:
 		}
 		return nil
 	}
+	if g.justPressed("world_map") {
+		g.worldMapOpen = !g.worldMapOpen
+		return nil
+	}
+	if g.justPressed("diagnostics") {
+		g.settings.Diagnostics = !g.settings.Diagnostics
+		_ = SaveSettings(g.settingsPath, g.settings)
+		return nil
+	}
+	if g.justPressed("settings") {
+		g.settingsOpen = !g.settingsOpen
+		return nil
+	}
+	if g.justPressed("mine") && g.mining != nil {
+		var err error
+		if g.mining.MiningIntent {
+			err = g.session.StopMining(context.Background())
+		} else {
+			err = g.session.StartMining(context.Background())
+		}
+		return err
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyL) {
 		_ = g.session.ListActiveMutes(context.Background())
 	}
@@ -217,15 +314,28 @@ input:
 	if g.selectedChatAccount != "" && inpututil.IsKeyJustPressed(ebiten.KeyU) {
 		_ = g.session.UnmuteChatAccount(context.Background(), g.selectedChatAccount)
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) && g.travel.ActiveAutopilot != nil {
+	if g.justPressed("cancel_autopilot") && g.travel.ActiveAutopilot != nil {
 		if err := g.session.StopAutopilot(context.Background()); err != nil {
 			return err
 		}
 	}
 	x, y := ebiten.CursorPosition()
+	layout := layoutFor(g.width, g.height, g.settings.UIScale)
+	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	if pressed && g.settingsOpen {
+		g.handleSettingsClick(float32(x), float32(y), layout)
+		return nil
+	}
+	if pressed && g.worldMapOpen {
+		if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
+			if g.travel.SelectSaved(g.personalMap, savedID) {
+				return g.session.StartAutopilot(context.Background(), savedID)
+			}
+			return nil
+		}
+	}
 	camera := g.camera(now)
 	world := camera.ScreenToWorld(presentation.Point{X: float32(x), Y: float32(y)})
-	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	if pressed && x < 520 && y > 560 {
 		index := len(g.chat) - 1 - (720-y)/18
 		if index >= 0 && index < len(g.chat) {
@@ -240,7 +350,18 @@ input:
 			return nil
 		}
 	}
-	overInteractive := interactiveAt(float32(x), float32(y), g.scene)
+	overInteractive := g.uiAt(float32(x), float32(y), layout) || interactiveAt(float32(x), float32(y), g.scene)
+	if shipAt(world, g.flights, g.session.Initial.World.PlayerShipID, now, 28) {
+		overInteractive = true
+	}
+	if !pressed {
+		if _, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
+			overInteractive = true
+		}
+		if _, hit := asteroidAt(world, g.asteroids, now, 28); hit {
+			overInteractive = true
+		}
+	}
 	if pressed && !overInteractive {
 		if savedID, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
 			if g.travel.SelectSaved(g.personalMap, savedID) {
@@ -277,12 +398,120 @@ input:
 	return nil
 }
 
+func shipAt(world movement.Point, flights map[string]*gameclient.Flight, ownID string, now time.Time, radius float64) bool {
+	for id, flight := range flights {
+		if id != ownID && math.Hypot(world.X-flight.State.At(now).Position.X, world.Y-flight.State.At(now).Position.Y) <= radius {
+			return true
+		}
+	}
+	return false
+}
+
+func recoveredTravel(updates []*spaceminerpb.MovementUpdate, playerShipID string) gameclient.TravelPresentation {
+	var result gameclient.TravelPresentation
+	for _, update := range updates {
+		if update.ShipId == playerShipID {
+			result.ApplyAuthoritative(update)
+			break
+		}
+	}
+	return result
+}
+
+func (g *game) worldMapDestinationAt(x, y float32, layout interfaceLayout) (string, bool) {
+	r := layout.Map
+	startX, startY := r.x+r.width*.72, r.y+210
+	if x < startX || x > r.x+r.width-20 || y < startY {
+		return "", false
+	}
+	index := int((y - startY) / 34)
+	values := sortedCoordinates(g.personalMap.Destinations)
+	if index < 0 || index >= len(values) {
+		return "", false
+	}
+	return values[index].ID, true
+}
+
+func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
+	r := rectangle{x: layout.Map.x + layout.Map.width*.25, y: layout.Map.y + 80, width: layout.Map.width * .5, height: layout.Map.height - 160}
+	if !r.contains(x, y) {
+		g.settingsOpen = false
+		return
+	}
+	row := int((y - (r.y + 70)) / settingsRowStep(r))
+	switch row {
+	case 0:
+		g.settings.VSync = !g.settings.VSync
+		ebiten.SetVsyncEnabled(g.settings.VSync)
+	case 1:
+		g.settings.MasterVolume = math.Mod(g.settings.MasterVolume+.25, 1.25)
+	case 2:
+		g.settings.UIScale += .1
+		if g.settings.UIScale > 1.5 {
+			g.settings.UIScale = .75
+		}
+	case 3:
+		g.settings.TextScale += .1
+		if g.settings.TextScale > 1.4 {
+			g.settings.TextScale = .85
+		}
+	case 4:
+		g.settings.ReducedEffects = !g.settings.ReducedEffects
+	case 5:
+		g.settings.ColorblindIndicators = !g.settings.ColorblindIndicators
+	case 6:
+		g.settings.Panels["chat"] = !g.settings.Panels["chat"]
+	case 7:
+		g.settings.Panels["minimap"] = !g.settings.Panels["minimap"]
+	case 8:
+		g.beginRebind("world_map")
+	case 9:
+		g.beginRebind("diagnostics")
+	case 10:
+		g.beginRebind("mine")
+	case 11:
+		g.beginRebind("cancel_autopilot")
+	case 12:
+		g.beginRebind("settings")
+	}
+	_ = SaveSettings(g.settingsPath, g.settings)
+}
+
+func (g *game) beginRebind(action string) {
+	g.rebindingAction = action
+	g.bindingFeedback = "Press a unique key for " + action
+}
+
+func (g *game) justPressed(action string) bool {
+	key, ok := bindingKey(g.settings.Bindings[action])
+	return ok && inpututil.IsKeyJustPressed(key)
+}
+
+func (g *game) uiAt(x, y float32, layout interfaceLayout) bool {
+	if g.worldMapOpen || g.settingsOpen {
+		return true
+	}
+	if g.settings.Panels["status"] && layout.Status.contains(x, y) {
+		return true
+	}
+	if g.settings.Panels["chat"] && layout.Chat.contains(x, y) {
+		return true
+	}
+	if g.settings.Panels["minimap"] && layout.Minimap.contains(x, y) {
+		return true
+	}
+	if g.settings.Diagnostics && layout.Diagnostics.contains(x, y) {
+		return true
+	}
+	return false
+}
+
 func (g *game) camera(now time.Time) presentation.Camera {
 	center := movement.Point{}
 	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
 		center = flight.State.At(now).Position
 	}
-	return presentation.NewCamera(center, foundation.ReferenceWidth, foundation.ReferenceHeight)
+	return presentation.NewCamera(center, float64(g.width), float64(g.height))
 }
 
 func asteroidAt(world movement.Point, asteroids map[string]asteroidView, now time.Time, radius float64) (string, bool) {
@@ -330,9 +559,6 @@ func personalMapFromWire(value *spaceminerpb.PersonalMap) exploration.Map {
 }
 
 func interactiveAt(x, y float32, scene presentation.Scene) bool {
-	if identityPanel.contains(x, y) {
-		return true
-	}
 	for _, object := range scene.Placeholders {
 		half := object.Size / 2
 		if x >= object.At.X-half && x <= object.At.X+half && y >= object.At.Y-half && y <= object.At.Y+half {
@@ -351,14 +577,16 @@ func fillPanel(screen *ebiten.Image, panel rectangle, fill, stroke color.RGBA) {
 	vector.StrokeRect(screen, panel.x, panel.y, panel.width, panel.height, 3, stroke, true)
 }
 
-func (g *game) Layout(_, _ int) (int, int) {
-	return foundation.ReferenceWidth, foundation.ReferenceHeight
+func (g *game) Layout(outsideWidth, outsideHeight int) (int, int) {
+	if outsideWidth > 0 && outsideHeight > 0 {
+		g.width, g.height = outsideWidth, outsideHeight
+	}
+	return g.width, g.height
 }
 
 func (g *game) Draw(screen *ebiten.Image) {
-	palette := struct {
-		space, star, cyan, cyanSoft, amber, panel, text, muted color.RGBA
-	}{
+	drawStarted := time.Now()
+	palette := uiPalette{
 		space:    color.RGBA{R: 4, G: 9, B: 20, A: 255},
 		star:     color.RGBA{R: 148, G: 190, B: 214, A: 180},
 		cyan:     color.RGBA{R: 72, G: 224, B: 226, A: 255},
@@ -409,30 +637,6 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 		drawMissingEntity(screen, camera.WorldToScreen(position), 44, label, palette.amber, palette.panel, palette.text)
 	}
-	vector.FillRect(screen, 12, 552, 520, 156, palette.panel, false)
-	if len(g.activeMutes) > 0 {
-		vector.FillRect(screen, 12, 420, 520, 124, palette.panel, false)
-		drawText(screen, "ACTIVE MUTES (click, then U)", 20, 438, 1, palette.cyan)
-		for i, m := range g.activeMutes {
-			if i == 5 {
-				break
-			}
-			drawText(screen, m.DisplayName+"  "+time.UnixMilli(m.ExpiresAtMillis).Format("15:04"), 20, float64(456+i*18), 1, palette.text)
-		}
-	}
-	start := max(0, len(g.chat)-7)
-	for i, m := range g.chat[start:] {
-		prefix := ""
-		if m.AccountId == g.selectedChatAccount {
-			prefix = "> "
-		}
-		drawText(screen, prefix+m.DisplayName+": "+m.Text, 20, float64(570+i*18), 1, palette.text)
-	}
-	composer := "ENTER to chat"
-	if g.chatTyping {
-		composer = "> " + g.chatInput
-	}
-	drawText(screen, composer, 20, 700, 1, palette.cyan)
 	for id, saved := range g.personalMap.Destinations {
 		label := "SAVED " + id
 		accent := palette.muted
@@ -447,20 +651,14 @@ func (g *game) Draw(screen *ebiten.Image) {
 		drawMissingEntity(screen, camera.WorldToScreen(*g.travel.OrdinaryDestination), 30, "DESTINATION", palette.amber, palette.panel, palette.text)
 	}
 
-	// Authoritative HUD values remain in screen space.
-	fillPanel(screen, identityPanel, palette.panel, palette.cyanSoft)
-	drawText(screen, g.session.Initial.Identity.DisplayName, 110, 98, 3.2, palette.text)
-	drawText(screen, fmt.Sprintf("CREDITS  %d", g.credits), 112, 168, 2.0, palette.cyan)
 	position := movement.Point{}
 	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
 		position = flight.State.At(now).Position
 	}
 	biome := biomeAt(position, g.content.world, g.content.biomes)
-	zone := "DEEP SPACE"
-	if math.Hypot(position.X-station.X, position.Y-station.Y) <= g.content.world.SafeZoneRadius {
-		zone = "SAFE ZONE"
-	}
-	drawText(screen, fmt.Sprintf("%s  |  %s  |  BOUNDARY %.0f GU", biome.Name, zone, g.content.world.SafeZoneRadius), 112, 214, 1.5, palette.amber)
+	g.drawInterface(screen, palette, now, position, biome)
+	g.frame.Draw = time.Since(drawStarted)
+	g.frame.finish(now)
 }
 
 func biomeAt(position movement.Point, world session.WorldDefinition, biomes []session.BiomeDefinition) session.BiomeDefinition {
@@ -479,9 +677,7 @@ func biomeAt(position movement.Point, world session.WorldDefinition, biomes []se
 	return session.BiomeDefinition{Name: "UNCHARTED"}
 }
 
-func (g *game) drawShowcaseHUD(screen *ebiten.Image, palette struct {
-	space, star, cyan, cyanSoft, amber, panel, text, muted color.RGBA
-}) {
+func (g *game) drawShowcaseHUD(screen *ebiten.Image, palette uiPalette) {
 	fillPanel(screen, identityPanel, palette.panel, palette.cyanSoft)
 	drawText(screen, "SPACEMINER", 110, 98, 3.2, palette.text)
 	drawText(screen, g.scene.Mode, 112, 168, 2.0, palette.cyan)

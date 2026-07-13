@@ -1,0 +1,237 @@
+package ebitenapp
+
+import (
+	"fmt"
+	"image/color"
+	"math"
+	"time"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+	gameclient "github.com/ignoxx/spaceminer/internal/client"
+	"github.com/ignoxx/spaceminer/internal/exploration"
+	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/session"
+)
+
+func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, position movement.Point, biome session.BiomeDefinition) {
+	l := layoutFor(g.width, g.height, g.settings.UIScale)
+	if g.settings.Panels["status"] {
+		g.drawStatus(screen, l.Status, p, biome)
+	}
+	if g.settings.Panels["chat"] {
+		g.drawChatPanel(screen, l.Chat, p)
+	}
+	if g.settings.Panels["minimap"] {
+		g.drawMinimap(screen, l.Minimap, p, position)
+	}
+	if g.worldMapOpen {
+		g.drawWorldMap(screen, l.Map, p, position)
+	}
+	if g.settings.Diagnostics {
+		g.drawDiagnostics(screen, l.Diagnostics, p)
+	}
+	if g.settingsOpen {
+		g.drawSettings(screen, l.Map, p)
+	}
+	g.drawNotifications(screen, p, now)
+}
+
+func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome session.BiomeDefinition) {
+	fillPanel(screen, r, p.panel, p.cyanSoft)
+	s := float64(g.settings.TextScale)
+	drawText(screen, g.session.Initial.Identity.DisplayName+"  ·  "+biome.Name, float64(r.x+24), float64(r.y+24), 1.55*s, p.text)
+	hull, maxHull, energy, maxEnergy, radiation := 0., 0., 0., 0., 0.
+	target, miningState := "NONE", "IDLE"
+	targetHP := ""
+	if g.mining != nil {
+		hull, maxHull, energy, maxEnergy, radiation = g.mining.Hull, g.mining.MaxHull, g.mining.Energy, g.mining.MaxEnergy, g.mining.RadiationExposure
+		if g.mining.TargetAsteroidId != "" {
+			target = g.mining.TargetAsteroidId
+			if asteroid, ok := g.asteroids[target]; ok {
+				targetHP = fmt.Sprintf("  HP %d / %d", asteroid.state.RemainingHp, asteroid.state.MaxHp)
+			}
+		}
+		if g.mining.MiningIntent {
+			miningState = "MINING REQUESTED"
+		}
+		if g.mining.MiningActive {
+			miningState = "MINING ACTIVE"
+		}
+	}
+	bar := func(label string, y float32, value, maximum float64, fill color.RGBA) {
+		status := "unavailable"
+		fraction := float32(0)
+		if maximum > 0 {
+			fraction = float32(math.Max(0, math.Min(1, value/maximum)))
+			status = fmt.Sprintf("%.0f / %.0f", value, maximum)
+		}
+		drawText(screen, label+"  "+status, float64(r.x+24), float64(y), 1.15*s, p.text)
+		drawBar(screen, r.x+250, y+2, r.width-278, 14, fraction, fill, p.cyanSoft)
+	}
+	bar("HULL", r.y+68, hull, maxHull, p.amber)
+	bar("ENERGY", r.y+104, energy, maxEnergy, p.cyan)
+	cargoUsed, cargoCapacity := uint32(0), uint32(0)
+	if g.cargo != nil {
+		cargoUsed, cargoCapacity = g.cargo.Used, g.cargo.Capacity
+	}
+	bar("CARGO", r.y+140, float64(cargoUsed), float64(cargoCapacity), p.text)
+	drawText(screen, fmt.Sprintf("RADIATION %.1f  ◇  CREDITS %d", radiation, g.credits), float64(r.x+24), float64(r.y+180), 1.1*s, p.amber)
+	drawText(screen, "TARGET "+target+targetHP+"  ·  "+miningState, float64(r.x+24), float64(r.y+210), 1.1*s, p.text)
+}
+
+func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
+	vector.FillRect(screen, r.x, r.y, r.width, r.height, p.panel, false)
+	drawText(screen, "CHAT", float64(r.x+20), float64(r.y+16), 1.2*g.settings.TextScale, p.cyan)
+	count := int((r.height - 70) / 24)
+	start := max(0, len(g.chat)-count)
+	for i, m := range g.chat[start:] {
+		drawText(screen, m.DisplayName+": "+m.Text, float64(r.x+20), float64(r.y+48+float32(i)*24), g.settings.TextScale, p.text)
+	}
+	composer := "Enter · chat"
+	if g.chatTyping {
+		composer = "> " + g.chatInput
+	}
+	drawText(screen, composer, float64(r.x+20), float64(r.y+r.height-28), g.settings.TextScale, p.cyan)
+}
+
+func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
+	fillPanel(screen, r, p.panel, p.cyanSoft)
+	cx, cy := r.x+r.width/2, r.y+r.height/2
+	vector.StrokeCircle(screen, cx, cy, r.width*.43, 2, p.cyanSoft, true)
+	vector.FillCircle(screen, cx, cy, 7, p.cyan, true)
+	vector.StrokeLine(screen, cx-10, cy, cx+10, cy, 2, p.text, true)
+	const radius = 850.0
+	plot := func(point movement.Point, size float32, clr color.RGBA, shape bool) {
+		dx, dy := point.X-player.X, point.Y-player.Y
+		distance := math.Hypot(dx, dy)
+		if distance > radius {
+			return
+		}
+		x, y := cx+float32(dx/radius)*r.width*.42, cy+float32(dy/radius)*r.height*.42
+		if shape {
+			vector.StrokeRect(screen, x-size, y-size, size*2, size*2, 2, clr, true)
+		} else {
+			vector.FillCircle(screen, x, y, size, clr, true)
+		}
+	}
+	for _, a := range g.asteroids {
+		plot(gameclient.PredictedAsteroidPosition(a.state, a.receivedAt, time.Now()), 3, p.amber, true)
+	}
+	for id, f := range g.flights {
+		if id != g.session.Initial.World.PlayerShipID {
+			plot(f.State.Position, 4, p.text, false)
+		}
+	}
+	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
+	plot(station, 6, p.cyan, true)
+	if g.travel.ActiveAutopilot != nil {
+		plot(*g.travel.ActiveAutopilot, 6, p.amber, false)
+	} else if g.travel.OrdinaryDestination != nil {
+		plot(*g.travel.OrdinaryDestination, 6, p.amber, false)
+	}
+	legend := "NEARBY"
+	if g.settings.ColorblindIndicators {
+		legend = "SHAPES  □ asteroid  ● player  ◇ station/destination"
+	}
+	drawText(screen, legend, float64(r.x+16), float64(r.y+r.height-28), .95*g.settings.TextScale, p.muted)
+}
+
+func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
+	fillPanel(screen, r, p.panel, p.cyan)
+	drawText(screen, "PERSONAL MAP", float64(r.x+30), float64(r.y+24), 1.6*g.settings.TextScale, p.text)
+	center, radius := mapBounds(g.personalMap, movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY})
+	mapArea := rectangle{x: r.x + 30, y: r.y + 80, width: r.width * .67, height: r.height - 120}
+	vector.FillRect(screen, mapArea.x, mapArea.y, mapArea.width, mapArea.height, color.RGBA{R: 3, G: 11, B: 22, A: 255}, false)
+	tileSize := g.session.Initial.ExplorationTileSize
+	if tileSize <= 0 {
+		tileSize = 250
+	}
+	for tile := range g.personalMap.Tiles {
+		if tileRect, ok := revealedTileRect(tile, tileSize, center, radius, mapArea); ok {
+			vector.FillRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, p.cyanSoft, false)
+			vector.StrokeRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, 1, p.cyan, true)
+		}
+	}
+	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
+	if x, y, ok := mapPoint(station, center, radius, mapArea); ok {
+		vector.StrokeRect(screen, x-7, y-7, 14, 14, 2, p.cyan, true)
+	}
+	if x, y, ok := mapPoint(player, center, radius, mapArea); ok {
+		vector.FillCircle(screen, x, y, 7, p.text, true)
+	}
+	for _, v := range g.personalMap.Destinations {
+		if x, y, ok := mapPoint(v.Point, center, radius, mapArea); ok {
+			vector.FillCircle(screen, x, y, 6, p.amber, true)
+		}
+	}
+	for _, v := range g.personalMap.Markers {
+		if x, y, ok := mapPoint(v.Point, center, radius, mapArea); ok {
+			vector.StrokeCircle(screen, x, y, 6, 2, p.text, true)
+		}
+	}
+	x := r.x + r.width*.72
+	drawText(screen, "DISCOVERED BIOMES", float64(x), float64(r.y+55), 1.0*g.settings.TextScale, p.cyan)
+	biomeY := r.y + 78
+	for _, biome := range g.content.biomes {
+		if _, known := g.personalMap.Biomes[biome.ID]; known {
+			drawText(screen, "◇ "+biome.Name, float64(x), float64(biomeY), .95*g.settings.TextScale, p.text)
+			biomeY += 24
+		}
+	}
+	drawText(screen, "SAVED DESTINATIONS", float64(x), float64(r.y+180), 1.15*g.settings.TextScale, p.cyan)
+	for i, v := range sortedCoordinates(g.personalMap.Destinations) {
+		drawText(screen, fmt.Sprintf("%s  [%.0f, %.0f]", v.Label, v.Point.X, v.Point.Y), float64(x), float64(r.y+220+float32(i)*34), g.settings.TextScale, p.text)
+	}
+	drawText(screen, "● destination  ○ marker  □ station", float64(r.x+30), float64(r.y+r.height-26), g.settings.TextScale, p.muted)
+}
+
+func revealedTileRect(tile exploration.Tile, tileSize float64, center movement.Point, radius float64, area rectangle) (rectangle, bool) {
+	minPoint := movement.Point{X: float64(tile.X) * tileSize, Y: float64(tile.Y) * tileSize}
+	maxPoint := movement.Point{X: minPoint.X + tileSize, Y: minPoint.Y + tileSize}
+	x1, y1, ok1 := mapPoint(minPoint, center, radius, area)
+	x2, y2, ok2 := mapPoint(maxPoint, center, radius, area)
+	if !ok1 && !ok2 {
+		return rectangle{}, false
+	}
+	return rectangle{x: min(x1, x2), y: min(y1, y2), width: max(2, float32(math.Abs(float64(x2-x1)))), height: max(2, float32(math.Abs(float64(y2-y1))))}, true
+}
+
+func mapPoint(point, center movement.Point, radius float64, area rectangle) (float32, float32, bool) {
+	dx, dy := (point.X-center.X)/radius, (point.Y-center.Y)/radius
+	if math.Abs(dx) > 1 || math.Abs(dy) > 1 {
+		return 0, 0, false
+	}
+	return area.x + area.width/2 + float32(dx)*area.width/2, area.y + area.height/2 + float32(dy)*area.height/2, true
+}
+
+func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
+	fillPanel(screen, r, p.panel, p.muted)
+	messages, bytes := g.session.InboundTraffic()
+	lines := diagnosticLines(g.frame.FPS, g.frame.Update, g.frame.Draw, g.session.RTT(), messages, bytes, len(g.flights)+len(g.asteroids), g.session.Initial.Content.Version)
+	for i, line := range lines {
+		drawText(screen, line, float64(r.x+18), float64(r.y+16+float32(i)*28), .95*g.settings.TextScale, p.text)
+	}
+}
+
+func (g *game) drawNotifications(screen *ebiten.Image, p uiPalette, now time.Time) {
+	for i, n := range g.notifications {
+		y := float32(440 + i*72)
+		vector.FillRect(screen, float32(g.width)-520, y, 470, 58, p.panel, false)
+		drawText(screen, string(n.Kind)+"  ◆", float64(g.width-500), float64(y+10), .9*g.settings.TextScale, p.amber)
+		drawText(screen, n.Message, float64(g.width-500), float64(y+32), g.settings.TextScale, p.text)
+	}
+}
+
+func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {
+	r = rectangle{x: r.x + r.width*.25, y: r.y + 80, width: r.width * .5, height: r.height - 160}
+	fillPanel(screen, r, p.panel, p.cyan)
+	drawText(screen, "LOCAL SETTINGS", float64(r.x+28), float64(r.y+24), 1.5*g.settings.TextScale, p.text)
+	lines := []string{fmt.Sprintf("VSync: %t", g.settings.VSync), fmt.Sprintf("Audio: %.0f%%", g.settings.MasterVolume*100), fmt.Sprintf("UI scale: %.0f%%", g.settings.UIScale*100), fmt.Sprintf("Text size: %.0f%%", g.settings.TextScale*100), fmt.Sprintf("Reduced effects: %t", g.settings.ReducedEffects), fmt.Sprintf("Shape indicators: %t", g.settings.ColorblindIndicators), fmt.Sprintf("Chat panel: %t", g.settings.Panels["chat"]), fmt.Sprintf("Minimap panel: %t", g.settings.Panels["minimap"]), "Map binding: " + g.settings.Bindings["world_map"] + "  (click)", "Diagnostics binding: " + g.settings.Bindings["diagnostics"] + "  (click)", "Mine binding: " + g.settings.Bindings["mine"] + "  (click)", "Cancel binding: " + g.settings.Bindings["cancel_autopilot"] + "  (click)", "Settings binding: " + g.settings.Bindings["settings"] + "  (click)", g.bindingFeedback, "Window position and size save on exit."}
+	step := settingsRowStep(r)
+	for i, line := range lines {
+		drawText(screen, line, float64(r.x+28), float64(r.y+82+float32(i)*step), 1.05*g.settings.TextScale, p.text)
+	}
+}
+
+func settingsRowStep(r rectangle) float32 { return max(24, min(48, (r.height-100)/15)) }

@@ -132,7 +132,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 			miningUpdates[i] = protocol.MiningUpdate{ShipID: update.ShipID, AsteroidID: update.AsteroidID, Active: update.Active}
 		}
 		snapshot, snapshotErr := protocol.MarshalWorldInterestSnapshot(entities, message.asteroids, miningUpdates)
-		playerMining, miningErr := protocol.MarshalPlayerMining(message.mining.TargetID, message.mining.MiningIntent, message.mining.MiningActive, message.mining.Energy)
+		playerMining, miningErr := protocol.MarshalPlayerMining(protocol.PlayerMiningState{TargetID: message.mining.TargetID, MiningIntent: message.mining.MiningIntent, MiningActive: message.mining.MiningActive, Energy: message.mining.Energy, Hull: message.mining.Hull, MaxHull: message.mining.MaxHull, MaxEnergy: message.mining.MaxEnergy, Radiation: message.mining.Radiation})
 		cargo, cargoErr := protocol.MarshalCargo(message.cargo.Used, message.cargo.Capacity, message.cargo.Items)
 		progression, progressionErr := protocol.MarshalProgression(message.progression.Credits, message.progression.LifetimeScore)
 		personalMap, mapErr := protocol.MarshalPersonalMap(message.personalMap, s.explorationTileSize)
@@ -163,7 +163,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		for i, update := range message.activeMining {
 			miningUpdates[i] = protocol.MiningUpdate{ShipID: update.ShipID, AsteroidID: update.AsteroidID, Active: update.Active}
 		}
-		payload, err := protocol.MarshalRecoverySnapshot(entities, message.asteroids, miningUpdates, protocol.PlayerMiningState{TargetID: message.mining.TargetID, MiningIntent: message.mining.MiningIntent, MiningActive: message.mining.MiningActive, Energy: message.mining.Energy}, message.cargo.Used, message.cargo.Capacity, message.cargo.Items, message.progression.Credits, message.progression.LifetimeScore, message.personalMap, s.explorationTileSize)
+		payload, err := protocol.MarshalRecoverySnapshot(entities, message.asteroids, miningUpdates, protocol.PlayerMiningState{TargetID: message.mining.TargetID, MiningIntent: message.mining.MiningIntent, MiningActive: message.mining.MiningActive, Energy: message.mining.Energy, Hull: message.mining.Hull, MaxHull: message.mining.MaxHull, MaxEnergy: message.mining.MaxEnergy, Radiation: message.mining.Radiation}, message.cargo.Used, message.cargo.Capacity, message.cargo.Items, message.progression.Credits, message.progression.LifetimeScore, message.personalMap, s.explorationTileSize)
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue recovery snapshot")
 		}
@@ -211,7 +211,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue asteroid update")
 		}
 	case PlayerMiningUpdate:
-		payload, err := protocol.MarshalPlayerMining(message.TargetID, message.MiningIntent, message.MiningActive, message.Energy)
+		payload, err := protocol.MarshalPlayerMining(protocol.PlayerMiningState{TargetID: message.TargetID, MiningIntent: message.MiningIntent, MiningActive: message.MiningActive, Energy: message.Energy, Hull: message.Hull, MaxHull: message.MaxHull, MaxEnergy: message.MaxEnergy, Radiation: message.Radiation})
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue private mining update")
 		}
@@ -234,6 +234,11 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		payload, err := protocol.MarshalProgression(message.Credits, message.LifetimeScore)
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue progression update")
+		}
+	case ProgressNotificationUpdate:
+		payload, err := protocol.MarshalProgressNotification(message.ID, message.Kind, message.Label)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue progress notification")
 		}
 	case SaleResult:
 		payload, err := protocol.MarshalSaleResult(message.Accepted, message.Reason, message.OperationID, message.CreditsEarned, message.Credits, message.LifetimeScore)

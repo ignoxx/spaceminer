@@ -1,0 +1,141 @@
+package ebitenapp
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"time"
+
+	"github.com/ignoxx/spaceminer/internal/exploration"
+	"github.com/ignoxx/spaceminer/internal/movement"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
+)
+
+type interfaceLayout struct {
+	Scale                                   float32
+	Status, Chat, Minimap, Map, Diagnostics rectangle
+}
+
+func layoutFor(width, height int, userScale float64) interfaceLayout {
+	// Logical coordinates stay on the reference canvas; user scaling changes
+	// panel footprints while edge anchors remain stable on ultrawide displays.
+	s := float32(math.Max(.75, math.Min(1.5, userScale)))
+	margin := float32(48)
+	mapWidth := min(1440*s, float32(width)-2*margin)
+	mapHeight := min(1000*s, float32(height)-2*margin)
+	return interfaceLayout{
+		Scale:       s,
+		Status:      rectangle{x: margin, y: margin, width: min(650*s, float32(width)-2*margin), height: 300 * s},
+		Chat:        rectangle{x: margin, y: float32(height) - margin - 310*s, width: 680 * s, height: 310 * s},
+		Minimap:     rectangle{x: float32(width) - margin - 360*s, y: margin, width: 360 * s, height: 360 * s},
+		Map:         rectangle{x: float32(width)/2 - mapWidth/2, y: float32(height)/2 - mapHeight/2, width: mapWidth, height: mapHeight},
+		Diagnostics: rectangle{x: float32(width) - margin - 430*s, y: float32(height) - margin - 250*s, width: 430 * s, height: 250 * s},
+	}
+}
+
+type notificationKind string
+
+const (
+	notificationDiscovery   notificationKind = "DISCOVERY"
+	notificationAchievement notificationKind = "ACHIEVEMENT"
+	notificationTitle       notificationKind = "TITLE"
+	notificationShip        notificationKind = "SHIP UNLOCK"
+	notificationCollection  notificationKind = "COLLECTION"
+)
+
+type notification struct {
+	Kind    notificationKind
+	Message string
+	At      time.Time
+}
+
+func notificationFromWire(value *spaceminerpb.ProgressNotification, at time.Time) (notification, bool) {
+	if value == nil || value.Id == "" || value.Label == "" {
+		return notification{}, false
+	}
+	kinds := map[spaceminerpb.ProgressNotificationKind]notificationKind{spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY: notificationDiscovery, spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_ACHIEVEMENT: notificationAchievement, spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_TITLE: notificationTitle, spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_SHIP_UNLOCK: notificationShip, spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_COLLECTION_MILESTONE: notificationCollection}
+	kind, ok := kinds[value.Kind]
+	if !ok {
+		return notification{}, false
+	}
+	return notification{Kind: kind, Message: value.Label, At: at}, true
+}
+
+func notificationLifetime(reduced bool) time.Duration {
+	if reduced {
+		return 4 * time.Second
+	}
+	return 6 * time.Second
+}
+
+func visibleNotifications(values []notification, now time.Time, reduced bool) []notification {
+	cutoff := now.Add(-notificationLifetime(reduced))
+	result := values[:0]
+	for _, value := range values {
+		if !value.At.Before(cutoff) {
+			result = append(result, value)
+		}
+	}
+	return result
+}
+
+func mapBounds(personal exploration.Map, station movement.Point) (movement.Point, float64) {
+	points := []movement.Point{station}
+	for _, v := range personal.Destinations {
+		points = append(points, v.Point)
+	}
+	for _, v := range personal.Markers {
+		points = append(points, v.Point)
+	}
+	center := movement.Point{}
+	for _, p := range points {
+		center.X += p.X
+		center.Y += p.Y
+	}
+	center.X /= float64(len(points))
+	center.Y /= float64(len(points))
+	radius := 500.0
+	for _, p := range points {
+		radius = math.Max(radius, math.Hypot(p.X-center.X, p.Y-center.Y)*1.2)
+	}
+	return center, radius
+}
+
+func sortedCoordinates(values map[string]exploration.SavedCoordinate) []exploration.SavedCoordinate {
+	result := make([]exploration.SavedCoordinate, 0, len(values))
+	for _, value := range values {
+		result = append(result, value)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].Label < result[j].Label })
+	return result
+}
+
+type frameStats struct {
+	Last         time.Time
+	Update, Draw time.Duration
+	Frames       uint64
+	FPS          float64
+}
+
+func (s *frameStats) finish(now time.Time) {
+	if !s.Last.IsZero() {
+		delta := now.Sub(s.Last)
+		if delta > 0 {
+			s.FPS = 1 / delta.Seconds()
+		}
+	}
+	s.Last = now
+	s.Frames++
+}
+
+func diagnosticLines(fps float64, update, draw, ping time.Duration, inboundMessages, inboundBytes uint64, subscribed int, content string) []string {
+	return []string{
+		fmt.Sprintf("FPS %.0f  FRAME %.2f ms", fps, durationMillis(update+draw)),
+		fmt.Sprintf("UPDATE %.2f ms  DRAW %.2f ms", durationMillis(update), durationMillis(draw)),
+		fmt.Sprintf("PING %.0f ms", durationMillis(ping)),
+		fmt.Sprintf("TRAFFIC IN %d msg / %d B  OUT unavailable", inboundMessages, inboundBytes), fmt.Sprintf("ENTITIES %d subscribed  VISIBLE/DRAWN unavailable", subscribed),
+		"INTEREST server-filtered  GRID unavailable", "CONTENT " + content,
+		"CORRECTIONS unavailable",
+	}
+}
+func durationMillis(v time.Duration) float64 { return float64(v) / float64(time.Millisecond) }

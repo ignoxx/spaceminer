@@ -1,0 +1,154 @@
+package ebitenapp
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/hajimehoshi/ebiten/v2"
+)
+
+const settingsVersion = 1
+
+// Settings is local presentation configuration. It never affects simulation.
+type Settings struct {
+	Version              int               `json:"version"`
+	WindowWidth          int               `json:"window_width"`
+	WindowHeight         int               `json:"window_height"`
+	WindowX              int               `json:"window_x"`
+	WindowY              int               `json:"window_y"`
+	WindowPositioned     bool              `json:"window_positioned"`
+	VSync                bool              `json:"vsync"`
+	MasterVolume         float64           `json:"master_volume"`
+	Diagnostics          bool              `json:"diagnostics"`
+	UIScale              float64           `json:"ui_scale"`
+	TextScale            float64           `json:"text_scale"`
+	ReducedEffects       bool              `json:"reduced_effects"`
+	ColorblindIndicators bool              `json:"colorblind_indicators"`
+	Panels               map[string]bool   `json:"panels"`
+	Bindings             map[string]string `json:"bindings"`
+}
+
+func DefaultSettings() Settings {
+	return Settings{
+		Version: settingsVersion, WindowWidth: 1280, WindowHeight: 720, VSync: true,
+		MasterVolume: 0.8, UIScale: 1, TextScale: 1,
+		Panels:   map[string]bool{"chat": true, "minimap": true, "status": true},
+		Bindings: map[string]string{"world_map": "Tab", "diagnostics": "F3", "mine": "Space", "cancel_autopilot": "Escape", "settings": "F10"},
+	}
+}
+
+func (s *Settings) normalize() {
+	defaults := DefaultSettings()
+	if s.WindowWidth < 640 {
+		s.WindowWidth = defaults.WindowWidth
+	}
+	if s.WindowHeight < 360 {
+		s.WindowHeight = defaults.WindowHeight
+	}
+	if s.UIScale < .75 || s.UIScale > 1.5 {
+		s.UIScale = defaults.UIScale
+	}
+	if s.TextScale < .85 || s.TextScale > 1.4 {
+		s.TextScale = defaults.TextScale
+	}
+	if s.MasterVolume < 0 {
+		s.MasterVolume = 0
+	}
+	if s.MasterVolume > 1 {
+		s.MasterVolume = 1
+	}
+	if s.Panels == nil {
+		s.Panels = defaults.Panels
+	}
+	if s.Bindings == nil {
+		s.Bindings = map[string]string{}
+	}
+	for action, key := range defaults.Bindings {
+		if s.Bindings[action] == "" {
+			s.Bindings[action] = key
+		}
+	}
+	used := map[string]string{}
+	for _, action := range bindingActions() {
+		key := s.Bindings[action]
+		if _, ok := bindingKey(key); !ok || used[key] != "" {
+			for _, candidate := range []string{defaults.Bindings[action], "Tab", "F3", "F4", "F10", "Space", "Escape", "M", "D", "C", "S"} {
+				if _, valid := bindingKey(candidate); valid && used[candidate] == "" {
+					key = candidate
+					break
+				}
+			}
+		}
+		s.Bindings[action] = key
+		used[key] = action
+	}
+	s.Version = settingsVersion
+}
+
+func LoadSettings(path string) (Settings, error) {
+	settings := DefaultSettings()
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return settings, nil
+	}
+	if err != nil {
+		return settings, fmt.Errorf("read local settings: %w", err)
+	}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return DefaultSettings(), fmt.Errorf("decode local settings: %w", err)
+	}
+	settings.normalize()
+	return settings, nil
+}
+
+func SaveSettings(path string, settings Settings) error {
+	settings.normalize()
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode local settings: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create settings directory: %w", err)
+	}
+	temporary := path + ".tmp"
+	if err := os.WriteFile(temporary, data, 0o600); err != nil {
+		return fmt.Errorf("write local settings: %w", err)
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		return fmt.Errorf("replace local settings: %w", err)
+	}
+	return nil
+}
+
+func DefaultSettingsPath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "spaceminer-settings.json"
+	}
+	return filepath.Join(dir, "spaceminer", "settings.json")
+}
+
+func bindingKey(name string) (ebiten.Key, bool) {
+	keys := map[string]ebiten.Key{"Tab": ebiten.KeyTab, "F3": ebiten.KeyF3, "F4": ebiten.KeyF4, "F10": ebiten.KeyF10, "Space": ebiten.KeySpace, "Escape": ebiten.KeyEscape, "M": ebiten.KeyM, "D": ebiten.KeyD, "C": ebiten.KeyC, "S": ebiten.KeyS}
+	key, ok := keys[name]
+	return key, ok
+}
+
+func bindingActions() []string {
+	return []string{"world_map", "diagnostics", "mine", "cancel_autopilot", "settings"}
+}
+
+func assignBinding(settings *Settings, action, key string) error {
+	if _, ok := bindingKey(key); !ok {
+		return fmt.Errorf("%s is not a supported key", key)
+	}
+	for _, other := range bindingActions() {
+		if other != action && settings.Bindings[other] == key {
+			return fmt.Errorf("%s is already bound to %s", key, other)
+		}
+	}
+	settings.Bindings[action] = key
+	return nil
+}
