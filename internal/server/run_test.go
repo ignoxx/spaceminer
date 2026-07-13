@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -36,6 +37,36 @@ func TestRunHonorsCancellationDuringStartup(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("Run did not honor startup cancellation")
+	}
+}
+
+func TestPlayerIngressCannotStartBeforeApplicationReadiness(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ready := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- waitForApplicationReady(ctx, ready) }()
+	select {
+	case err := <-done:
+		t.Fatalf("readiness wait returned before the world was ready: %v", err)
+	case <-time.After(25 * time.Millisecond):
+	}
+	close(ready)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("readiness wait did not release")
+	}
+	cancel()
+}
+
+func TestPlayerIngressReadinessWaitHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := waitForApplicationReady(ctx, make(chan struct{})); !errors.Is(err, context.Canceled) {
+		t.Fatalf("readiness cancellation error = %v", err)
 	}
 }
 

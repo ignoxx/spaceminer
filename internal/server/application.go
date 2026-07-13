@@ -36,6 +36,7 @@ import (
 var ErrAlreadyStarted = errors.New("server application already started")
 
 type Config struct {
+	Production            bool
 	ShutdownTimeout       time.Duration
 	ListenAddress         string
 	MetricsListenAddress  string
@@ -43,6 +44,7 @@ type Config struct {
 	ContentDirectory      string
 	ContentAssetDirectory string
 	ContentReload         bool
+	ContentUpdates        <-chan struct{}
 	ContentDebounce       time.Duration
 	DatabasePath          string
 	Interest              InterestConfig
@@ -95,9 +97,6 @@ func (c Config) Validate() error {
 	if c.ListenAddress == "" {
 		return fmt.Errorf("listen address must not be empty")
 	}
-	if c.MetricsListenAddress == "" {
-		return fmt.Errorf("metrics listen address must not be empty")
-	}
 	if c.CompatibilityVersion == 0 {
 		return fmt.Errorf("compatibility version must be positive")
 	}
@@ -109,6 +108,20 @@ func (c Config) Validate() error {
 	}
 	if c.DatabasePath == "" {
 		return fmt.Errorf("database path must not be empty")
+	}
+	if c.Production {
+		if _, ok := c.IdentityProvider.(*session.SteamProvider); !ok {
+			return fmt.Errorf("production requires Steam authentication")
+		}
+		if c.ContentReload {
+			return fmt.Errorf("production content reload watchers must be disabled; publish through the explicit live-content update path")
+		}
+		if c.MetricsListenAddress != "" {
+			return fmt.Errorf("production load-metrics endpoint must be disabled")
+		}
+		if !filepath.IsAbs(c.DatabasePath) {
+			return fmt.Errorf("production database path must be absolute and located on the persistent volume")
+		}
 	}
 	if c.ExplorationTileSize <= 0 {
 		return fmt.Errorf("exploration tile size must be positive")

@@ -20,6 +20,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/persistence"
 	"github.com/ignoxx/spaceminer/internal/progression"
 	"github.com/ignoxx/spaceminer/internal/protocol"
+	"github.com/ignoxx/spaceminer/internal/session"
 
 	"github.com/anthdm/hollywood/actor"
 )
@@ -1727,6 +1728,22 @@ func TestConfigValidation(t *testing.T) {
 	config.ExplorationTileSize = 91
 	if err := config.Validate(); err != nil {
 		t.Fatalf("independently configured grids rejected: %v", err)
+	}
+	config = DefaultConfig()
+	config.Production = true
+	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "Steam") {
+		t.Fatalf("production DevAuth error = %v", err)
+	}
+	config.IdentityProvider = &session.SteamProvider{AppID: 480, PublisherKey: "secret", Identity: "spaceminer-production"}
+	config.ContentReload = false
+	config.MetricsListenAddress = ""
+	config.DatabasePath = filepath.Join(t.TempDir(), "spaceminer.db")
+	if err := config.Validate(); err != nil {
+		t.Fatalf("valid production config rejected: %v", err)
+	}
+	config.ContentReload = true
+	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "watchers") {
+		t.Fatalf("production watcher error = %v", err)
 	}
 }
 

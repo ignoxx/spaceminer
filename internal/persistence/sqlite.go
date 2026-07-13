@@ -122,6 +122,37 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("commit migration %s: %w", name, err)
 		}
 	}
+	rows, err := db.QueryContext(ctx, "SELECT version, name FROM schema_migrations ORDER BY version")
+	if err != nil {
+		return err
+	}
+	applied := make([]plannedMigration, 0, len(migrations))
+	for rows.Next() {
+		var migration plannedMigration
+		if err := rows.Scan(&migration.version, &migration.name); err != nil {
+			rows.Close()
+			return err
+		}
+		applied = append(applied, migration)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if len(applied) != len(migrations) {
+		return fmt.Errorf("database schema has %d migrations; this server knows %d", len(applied), len(migrations))
+	}
+	for i := range migrations {
+		if applied[i] != migrations[i] {
+			return fmt.Errorf("database migration %d is %q; expected %d %q", applied[i].version, applied[i].name, migrations[i].version, migrations[i].name)
+		}
+	}
+	var integrity string
+	if err := db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&integrity); err != nil {
+		return fmt.Errorf("check SQLite integrity: %w", err)
+	}
+	if integrity != "ok" {
+		return fmt.Errorf("SQLite integrity check failed: %s", integrity)
+	}
 	return nil
 }
 
