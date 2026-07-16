@@ -47,7 +47,7 @@ func TestShipHitTestingExcludesOwnShipAndCapturesOtherEntity(t *testing.T) {
 }
 
 func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
-	for _, speed := range []float64{60, 240} {
+	for _, speed := range []float64{120, 420} {
 		t.Run(fmt.Sprintf("%.0f_game_units_per_second", speed), func(t *testing.T) {
 			now := time.Unix(1, 0)
 			g := &game{
@@ -60,7 +60,7 @@ func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
 			if point, sent := g.updateDestinationInput("me", true, true, first, false, now); !sent || point != first {
 				t.Fatalf("initial press = %+v, sent=%v", point, sent)
 			}
-			heldAt := now.Add(100 * time.Millisecond)
+			heldAt := now.Add(101 * time.Millisecond)
 			held := movement.Point{X: 2000}
 			if point, sent := g.updateDestinationInput("me", false, true, held, false, heldAt); !sent || point != held {
 				t.Fatalf("held update = %+v, sent=%v", point, sent)
@@ -69,11 +69,27 @@ func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
 			if state.Speed != speed {
 				t.Fatalf("predicted speed = %v, want authored %v", state.Speed, speed)
 			}
-			if state.Position.X != speed*.1 {
-				t.Fatalf("held prediction advanced to %v, want %v", state.Position.X, speed*.1)
+			wantPosition := speed * .101
+			if state.Position.X != wantPosition {
+				t.Fatalf("held prediction advanced to %v, want %v", state.Position.X, wantPosition)
 			}
 			if state.Destination != held {
 				t.Fatalf("held destination = %+v, want %+v", state.Destination, held)
+			}
+			wireX, wireY := movement.Quantize(movement.Point{X: wantPosition})
+			authoritative := movement.State{
+				Position:    movement.Dequantize(wireX, wireY),
+				Destination: held,
+				Speed:       speed,
+				UpdatedAt:   heldAt,
+			}
+			if authoritative.Position == state.Position {
+				t.Fatal("reconciliation fixture did not include wire quantization error")
+			}
+			g.flights["me"].Correct(authoritative, heldAt)
+			reconciled := g.flights["me"].State
+			if reconciled.Position != state.Position || reconciled.Speed != speed || reconciled.Destination != held {
+				t.Fatalf("zero-latency reconciliation changed prediction: before=%+v after=%+v", state, reconciled)
 			}
 		})
 	}
