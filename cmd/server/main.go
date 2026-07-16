@@ -42,6 +42,9 @@ func main() {
 	flag.Uint64Var(&config.Interest.NearUpdateEveryTicks, "interest-near-update-ticks", config.Interest.NearUpdateEveryTicks, "near-tier update interval in world ticks")
 	flag.Uint64Var(&config.Interest.FarUpdateEveryTicks, "interest-far-update-ticks", config.Interest.FarUpdateEveryTicks, "far-tier update interval in world ticks")
 	flag.DurationVar(&config.Interest.DisconnectGrace, "disconnect-grace", config.Interest.DisconnectGrace, "time an unexpectedly disconnected ship remains in the live world")
+	flag.DurationVar(&config.Session.PingInterval, "session-ping-interval", config.Session.PingInterval, "interval between server WebSocket liveness probes")
+	flag.DurationVar(&config.Session.PongTimeout, "session-pong-timeout", config.Session.PongTimeout, "maximum wait for a WebSocket pong before disconnecting a dead session")
+	flag.DurationVar(&config.Session.WriteTimeout, "session-write-timeout", config.Session.WriteTimeout, "maximum time allowed for one session WebSocket write")
 	flag.Parse()
 	if config.Production && *authMode == "dev" {
 		slog.Error("invalid production configuration", "err", "production requires -auth steam")

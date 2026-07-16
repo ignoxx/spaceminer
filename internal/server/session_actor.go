@@ -21,9 +21,6 @@ const (
 	// a client that cannot drain this headroom.
 	sessionEssentialCapacity = 512
 	sessionMovementCapacity  = 256
-	serverPingInterval       = 10 * time.Second
-	serverPongTimeout        = 30 * time.Second
-	sessionWriteTimeout      = 5 * time.Second
 )
 
 type spawnSession struct {
@@ -40,18 +37,19 @@ type sessionSupervisor struct {
 	nextSession         uint64
 	metrics             *serverMetrics
 	explorationTileSize float64
+	config              SessionConfig
 }
 
-func newSessionSupervisor(world, chat *actor.PID, identityProvider session.IdentityProvider, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
+func newSessionSupervisor(world, chat *actor.PID, identityProvider session.IdentityProvider, metrics *serverMetrics, explorationTileSize float64, config SessionConfig) actor.Producer {
 	return func() actor.Receiver {
-		return &sessionSupervisor{world: world, chat: chat, identityProvider: identityProvider, metrics: metrics, explorationTileSize: explorationTileSize}
+		return &sessionSupervisor{world: world, chat: chat, identityProvider: identityProvider, metrics: metrics, explorationTileSize: explorationTileSize, config: config}
 	}
 }
 
 func (s *sessionSupervisor) Receive(ctx *actor.Context) {
 	if request, ok := ctx.Message().(spawnSession); ok {
 		s.nextSession++
-		ctx.SpawnChild(newSessionActor(request.connection, s.world, s.chat, s.identityProvider, request.compatibilityVersion, s.nextSession, request.logger, s.metrics, s.explorationTileSize), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
+		ctx.SpawnChild(newSessionActor(request.connection, s.world, s.chat, s.identityProvider, request.compatibilityVersion, s.nextSession, request.logger, s.metrics, s.explorationTileSize, s.config), "connection", actor.WithID(fmt.Sprintf("%d", s.nextSession)))
 	}
 }
 
@@ -91,16 +89,17 @@ type sessionActor struct {
 	cancelIO             context.CancelFunc
 	metrics              *serverMetrics
 	explorationTileSize  float64
+	config               SessionConfig
 	inputEnabled         []byte
 	safeLoggedOut        bool
 	closeAfterDrain      bool
 }
 
-func newSessionActor(connection *websocket.Conn, world, chat *actor.PID, identityProvider session.IdentityProvider, compatibilityVersion, sequence uint64, logger *slog.Logger, metrics *serverMetrics, explorationTileSize float64) actor.Producer {
+func newSessionActor(connection *websocket.Conn, world, chat *actor.PID, identityProvider session.IdentityProvider, compatibilityVersion, sequence uint64, logger *slog.Logger, metrics *serverMetrics, explorationTileSize float64, config SessionConfig) actor.Producer {
 	return func() actor.Receiver {
 		return &sessionActor{
 			connection: connection, world: world, chat: chat, identityProvider: identityProvider, compatibilityVersion: compatibilityVersion, sequence: sequence, logger: logger,
-			outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), metrics: metrics, explorationTileSize: explorationTileSize,
+			outbound: make(chan outboundFrame, 1), movement: make(map[string][]byte), metrics: metrics, explorationTileSize: explorationTileSize, config: config,
 		}
 	}
 }
@@ -505,7 +504,7 @@ func (s *sessionActor) writePump(ctx context.Context, engine *actor.Engine, self
 		case <-ctx.Done():
 			return
 		case frame := <-s.outbound:
-			writeCtx, cancel := context.WithTimeout(ctx, sessionWriteTimeout)
+			writeCtx, cancel := context.WithTimeout(ctx, s.config.WriteTimeout)
 			err := s.connection.Write(writeCtx, websocket.MessageBinary, frame.payload)
 			cancel()
 			if err != nil {
@@ -520,14 +519,14 @@ func (s *sessionActor) writePump(ctx context.Context, engine *actor.Engine, self
 }
 
 func (s *sessionActor) livenessPump(ctx context.Context, engine *actor.Engine, self *actor.PID) {
-	ticker := time.NewTicker(serverPingInterval)
+	ticker := time.NewTicker(s.config.PingInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			pingCtx, cancel := context.WithTimeout(ctx, serverPongTimeout)
+			pingCtx, cancel := context.WithTimeout(ctx, s.config.PongTimeout)
 			err := s.connection.Ping(pingCtx)
 			cancel()
 			if err != nil {

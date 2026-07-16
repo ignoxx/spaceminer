@@ -2,3 +2,5 @@ spaceminer.db
 spaceminer.db-shm
 spaceminer.db-wal
 performance-results/
+network-results/
+dev-captures/

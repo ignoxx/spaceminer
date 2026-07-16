@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/networkprofile"
 	"github.com/ignoxx/spaceminer/internal/protocol"
 	"github.com/ignoxx/spaceminer/internal/server"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
@@ -37,26 +38,31 @@ const (
 var ReleaseScenarios = []string{ScenarioColocated, ScenarioSpread, ScenarioActorNetwork, ScenarioEndurance}
 
 type Config struct {
-	ServerAddress      string
-	MetricsAddress     string
-	Scenario           string
-	Clients            int
-	Duration           time.Duration
-	ConnectTimeout     time.Duration
-	ActionInterval     time.Duration
-	PingInterval       time.Duration
-	ReconnectFraction  float64
-	SafeLogoutFraction float64
-	RequireServerPing  bool
-	RequireBehaviors   bool
+	ServerAddress             string
+	MetricsAddress            string
+	Scenario                  string
+	Clients                   int
+	Duration                  time.Duration
+	ConnectTimeout            time.Duration
+	ActionInterval            time.Duration
+	PingInterval              time.Duration
+	PingTimeout               time.Duration
+	ReconnectFraction         float64
+	SafeLogoutFraction        float64
+	RequireServerPing         bool
+	RequireBehaviors          bool
+	NetworkProfile            string
+	ConditioningApplied       bool
+	RequireLatencyCorrectness bool
 }
 
 func DefaultConfig() Config {
 	return Config{
 		ServerAddress: "ws://127.0.0.1:8080", MetricsAddress: "http://127.0.0.1:8081/debug/load-metrics",
 		Scenario: ScenarioColocated, Clients: 100, Duration: 30 * time.Second, ConnectTimeout: 10 * time.Second,
-		ActionInterval: 500 * time.Millisecond, PingInterval: 2 * time.Second,
+		ActionInterval: 500 * time.Millisecond, PingInterval: 2 * time.Second, PingTimeout: 5 * time.Second,
 		ReconnectFraction: .10, SafeLogoutFraction: .10, RequireServerPing: true, RequireBehaviors: true,
+		NetworkProfile: "clean_local", RequireLatencyCorrectness: false,
 	}
 }
 
@@ -71,11 +77,17 @@ func (c Config) Validate() error {
 	if !validScenario {
 		return fmt.Errorf("unknown scenario %q", c.Scenario)
 	}
-	if c.Clients <= 0 || c.Duration <= 0 || c.ConnectTimeout <= 0 || c.ActionInterval <= 0 || c.PingInterval <= 0 {
+	if c.Clients <= 0 || c.Duration <= 0 || c.ConnectTimeout <= 0 || c.ActionInterval <= 0 || c.PingInterval <= 0 || c.PingTimeout <= 0 {
 		return fmt.Errorf("clients and all durations must be positive")
 	}
 	if c.ReconnectFraction < 0 || c.ReconnectFraction > 1 || c.SafeLogoutFraction < 0 || c.SafeLogoutFraction > 1 {
 		return fmt.Errorf("reconnect and safe-logout fractions must be between zero and one")
+	}
+	if _, err := networkprofile.Lookup(c.NetworkProfile); err != nil {
+		return err
+	}
+	if c.NetworkProfile != "clean_local" && !c.ConditioningApplied {
+		return fmt.Errorf("network profile %q requires an explicitly applied conditioning layer", c.NetworkProfile)
 	}
 	return nil
 }
@@ -115,22 +127,39 @@ type ReplicationResult struct {
 }
 
 type BehaviorResult struct {
-	MovementCommands       uint64 `json:"movement_commands"`
-	TargetCommands         uint64 `json:"target_commands"`
-	MiningCommands         uint64 `json:"mining_commands"`
-	MiningActiveObserved   uint64 `json:"mining_active_observed"`
-	LootOrCargoObserved    uint64 `json:"loot_or_cargo_observed"`
-	ChatCommands           uint64 `json:"chat_commands"`
-	ChatMessagesObserved   uint64 `json:"chat_messages_observed"`
-	ReconnectAttempts      uint64 `json:"reconnect_attempts"`
-	ReconnectsSucceeded    uint64 `json:"reconnects_succeeded"`
-	RecoveryObserved       uint64 `json:"recovery_observed"`
-	SafeLogoutCommands     uint64 `json:"safe_logout_commands"`
-	SafeLogoutsAccepted    uint64 `json:"safe_logouts_accepted"`
-	SellCommands           uint64 `json:"sell_commands"`
-	SalesAccepted          uint64 `json:"sales_accepted"`
-	ProgressionObserved    uint64 `json:"progression_observed"`
-	ProgressionTransitions uint64 `json:"authoritative_progression_transitions"`
+	MovementCommands              uint64 `json:"movement_commands"`
+	TargetCommands                uint64 `json:"target_commands"`
+	MiningCommands                uint64 `json:"mining_commands"`
+	MiningActiveObserved          uint64 `json:"mining_active_observed"`
+	LootOrCargoObserved           uint64 `json:"loot_or_cargo_observed"`
+	ChatCommands                  uint64 `json:"chat_commands"`
+	ChatMessagesObserved          uint64 `json:"chat_messages_observed"`
+	ReconnectAttempts             uint64 `json:"reconnect_attempts"`
+	ReconnectsSucceeded           uint64 `json:"reconnects_succeeded"`
+	RecoveryObserved              uint64 `json:"recovery_observed"`
+	SafeLogoutCommands            uint64 `json:"safe_logout_commands"`
+	SafeLogoutsAccepted           uint64 `json:"safe_logouts_accepted"`
+	SellCommands                  uint64 `json:"sell_commands"`
+	SalesAccepted                 uint64 `json:"sales_accepted"`
+	ProgressionObserved           uint64 `json:"progression_observed"`
+	ProgressionTransitions        uint64 `json:"authoritative_progression_transitions"`
+	MovementUpdatesObserved       uint64 `json:"movement_updates_observed"`
+	NewestMovementIntentsObserved uint64 `json:"newest_movement_intents_observed"`
+	MovementIntentRewinds         uint64 `json:"movement_intent_rewinds"`
+	MovementTimeRewinds           uint64 `json:"movement_time_rewinds"`
+	ChatOrderViolations           uint64 `json:"chat_order_violations"`
+}
+
+type NetworkProfileResult struct {
+	Name                    string  `json:"name"`
+	ConditioningApplied     bool    `json:"conditioning_applied"`
+	OneWayDelayMillis       float64 `json:"one_way_delay_millis"`
+	JitterMillis            float64 `json:"jitter_millis"`
+	DelayCorrelationPercent float64 `json:"delay_correlation_percent"`
+	LossPercent             float64 `json:"loss_percent"`
+	RateKbit                int     `json:"rate_kbit"`
+	OutageAfterSeconds      float64 `json:"outage_after_seconds"`
+	OutageDurationSeconds   float64 `json:"outage_duration_seconds"`
 }
 
 type RuntimeDelta struct {
@@ -162,6 +191,7 @@ type ClientResult struct {
 type Result struct {
 	SchemaVersion      int                    `json:"schema_version"`
 	Scenario           string                 `json:"scenario"`
+	NetworkProfile     NetworkProfileResult   `json:"network_profile"`
 	StartedAt          time.Time              `json:"started_at"`
 	DurationSeconds    float64                `json:"duration_seconds"`
 	ConfiguredClients  int                    `json:"configured_clients"`
@@ -190,6 +220,8 @@ type behaviorCounters struct {
 	reconnectAttempts, reconnectSuccess, recovery                                        atomic.Uint64
 	safeCommands, safeAccepted, sell, salesAccepted, progression, progressionTransitions atomic.Uint64
 	interestEntries, interestLeaves                                                      atomic.Uint64
+	movementUpdates, newestMovementIntents, movementIntentRewinds, movementTimeRewinds   atomic.Uint64
+	chatOrderViolations                                                                  atomic.Uint64
 }
 
 type botClient struct {
@@ -209,15 +241,27 @@ type botClient struct {
 	reconnecting                               atomic.Bool
 	safeAccepted                               atomic.Bool
 	progressionCredits, progressionScore       uint64
+	playerShipID                               string
+	nextMovementIntent, highestObservedIntent  uint64
+	sentMovementIntents                        map[string]uint64
+	lastMovementTime                           map[string]int64
+	lastChatMessageID                          uint64
 	behaviors                                  *behaviorCounters
 }
 
 func Run(ctx context.Context, config Config) Result {
 	started := time.Now()
-	result := Result{SchemaVersion: 2, Scenario: config.Scenario, StartedAt: started, ConfiguredClients: config.Clients}
+	result := Result{SchemaVersion: 3, Scenario: config.Scenario, StartedAt: started, ConfiguredClients: config.Clients}
 	if err := config.Validate(); err != nil {
 		result.Failures = []string{err.Error()}
 		return result
+	}
+	profile, _ := networkprofile.Lookup(config.NetworkProfile)
+	result.NetworkProfile = NetworkProfileResult{
+		Name: profile.Name, ConditioningApplied: config.ConditioningApplied,
+		OneWayDelayMillis: float64(profile.Delay) / float64(time.Millisecond), JitterMillis: float64(profile.Jitter) / float64(time.Millisecond),
+		DelayCorrelationPercent: profile.DelayCorrelationPercent, LossPercent: profile.LossPercent, RateKbit: profile.RateKbit,
+		OutageAfterSeconds: profile.OutageAfter.Seconds(), OutageDurationSeconds: profile.OutageDuration.Seconds(),
 	}
 	metricsAddress, err := resolveMetricsAddress(config)
 	if err != nil {
@@ -238,7 +282,10 @@ func Run(ctx context.Context, config Config) Result {
 		connectWG.Add(1)
 		go func(index int) {
 			defer connectWG.Done()
-			client := &botClient{identity: fmt.Sprintf("load-%03d", index), index: index, entities: make(map[string]struct{}), asteroids: make(map[string]asteroidTarget), behaviors: behaviors}
+			client := &botClient{
+				identity: fmt.Sprintf("load-%03d", index), index: index, entities: make(map[string]struct{}), asteroids: make(map[string]asteroidTarget), behaviors: behaviors,
+				sentMovementIntents: make(map[string]uint64), lastMovementTime: make(map[string]int64),
+			}
 			connectCtx, cancel := context.WithTimeout(ctx, config.ConnectTimeout)
 			defer cancel()
 			if err := client.connect(connectCtx, config.ServerAddress); err != nil {
@@ -285,6 +332,9 @@ func Run(ctx context.Context, config Config) Result {
 }
 
 func (c *botClient) connect(ctx context.Context, address string) error {
+	c.stateMu.Lock()
+	c.lastChatMessageID = 0
+	c.stateMu.Unlock()
 	options := &websocket.DialOptions{OnPingReceived: func(context.Context, []byte) bool { c.serverPings.Add(1); return true }}
 	connection, _, err := websocket.Dial(ctx, address, options)
 	if err != nil {
@@ -386,7 +436,7 @@ func (c *botClient) run(ctx context.Context, config Config) {
 			if !reconnected && c.inFraction(config.SafeLogoutFraction, config.Clients) {
 				continue
 			}
-			if err := c.ping(ctx, config.PingInterval); err != nil {
+			if err := c.ping(ctx, config.PingTimeout); err != nil {
 				if ctx.Err() == nil {
 					c.setError(err)
 				}
@@ -451,8 +501,7 @@ func (c *botClient) act(ctx context.Context, config Config, step int) error {
 	var err error
 	switch step % 10 {
 	case 0:
-		payload, err = protocol.MarshalMoveTo(c.destination(config, step))
-		c.behaviors.movement.Add(1)
+		return c.sendMoveTo(ctx, c.destination(config, step))
 	case 1:
 		target := c.target()
 		if target.id == "" {
@@ -476,8 +525,7 @@ func (c *botClient) act(ctx context.Context, config Config, step int) error {
 		if config.Scenario == ScenarioSpread {
 			return nil
 		}
-		payload, err = protocol.MarshalMoveTo(movement.Point{})
-		c.behaviors.movement.Add(1)
+		return c.sendMoveTo(ctx, movement.Point{})
 	case 6:
 		return nil
 	case 7:
@@ -489,8 +537,7 @@ func (c *botClient) act(ctx context.Context, config Config, step int) error {
 		if config.Scenario == ScenarioSpread {
 			return nil
 		}
-		payload, err = protocol.MarshalMoveTo(c.destination(config, step+17))
-		c.behaviors.movement.Add(1)
+		return c.sendMoveTo(ctx, c.destination(config, step+17))
 	}
 	if err != nil {
 		return err
@@ -500,6 +547,23 @@ func (c *botClient) act(ctx context.Context, config Config, step int) error {
 	}
 	if err := c.write(ctx, payload); err != nil {
 		return fmt.Errorf("write action: %w", err)
+	}
+	return nil
+}
+
+func (c *botClient) sendMoveTo(ctx context.Context, destination movement.Point) error {
+	payload, err := protocol.MarshalMoveTo(destination)
+	if err != nil {
+		return err
+	}
+	x, y := movement.Quantize(destination)
+	c.stateMu.Lock()
+	c.nextMovementIntent++
+	c.sentMovementIntents[movementKey(x, y)] = c.nextMovementIntent
+	c.stateMu.Unlock()
+	c.behaviors.movement.Add(1)
+	if err := c.write(ctx, payload); err != nil {
+		return fmt.Errorf("write movement action: %w", err)
 	}
 	return nil
 }
@@ -587,8 +651,12 @@ func (c *botClient) observe(envelope *spaceminerpb.ServerEnvelope) {
 		}
 		c.entities[id] = struct{}{}
 	}
+	if world := envelope.GetWorld(); world != nil {
+		c.playerShipID = world.PlayerShipId
+	}
 	if update := envelope.GetMovement(); update != nil {
 		add(update.ShipId)
+		c.observeMovement(update)
 	}
 	if snapshot := envelope.GetInterestSnapshot(); snapshot != nil {
 		if c.reconnecting.CompareAndSwap(true, false) {
@@ -596,9 +664,16 @@ func (c *botClient) observe(envelope *spaceminerpb.ServerEnvelope) {
 		}
 		for _, update := range snapshot.Entities {
 			add(update.ShipId)
+			c.observeMovement(update)
 		}
 		for _, asteroid := range snapshot.Asteroids {
 			c.observeAsteroid(asteroid)
+		}
+	}
+	if recovery := envelope.GetRecoverySnapshot(); recovery != nil && recovery.Interest != nil {
+		for _, update := range recovery.Interest.Entities {
+			add(update.ShipId)
+			c.observeMovement(update)
 		}
 	}
 	if asteroid := envelope.GetAsteroid(); asteroid != nil {
@@ -620,7 +695,13 @@ func (c *botClient) observe(envelope *spaceminerpb.ServerEnvelope) {
 	if cargo := envelope.GetCargo(); cargo != nil && cargo.Used > 0 {
 		c.behaviors.lootCargo.Add(1)
 	}
-	if envelope.GetChatMessage() != nil {
+	if history := envelope.GetChatHistory(); history != nil {
+		for _, message := range history.Messages {
+			c.observeChatMessage(message)
+		}
+	}
+	if message := envelope.GetChatMessage(); message != nil {
+		c.observeChatMessage(message)
 		c.behaviors.chatObserved.Add(1)
 	}
 	if value := envelope.GetSafeLogoutResult(); value != nil && value.Accepted {
@@ -644,6 +725,48 @@ func (c *botClient) observe(envelope *spaceminerpb.ServerEnvelope) {
 		c.maxEntities = len(c.entities)
 	}
 }
+
+func (c *botClient) observeMovement(update *spaceminerpb.MovementUpdate) {
+	if update == nil {
+		return
+	}
+	c.behaviors.movementUpdates.Add(1)
+	if previous, exists := c.lastMovementTime[update.ShipId]; exists && update.ServerTimeMillis < previous {
+		c.behaviors.movementTimeRewinds.Add(1)
+	}
+	if update.ServerTimeMillis > c.lastMovementTime[update.ShipId] {
+		c.lastMovementTime[update.ShipId] = update.ServerTimeMillis
+	}
+	if update.ShipId != c.playerShipID || update.Destination == nil {
+		return
+	}
+	ordinal, exists := c.sentMovementIntents[movementKey(update.Destination.X, update.Destination.Y)]
+	if !exists {
+		return
+	}
+	if ordinal < c.highestObservedIntent {
+		c.behaviors.movementIntentRewinds.Add(1)
+		return
+	}
+	if ordinal > c.highestObservedIntent {
+		c.highestObservedIntent = ordinal
+		c.behaviors.newestMovementIntents.Add(1)
+	}
+}
+
+func (c *botClient) observeChatMessage(message *spaceminerpb.ChatMessage) {
+	if message == nil {
+		return
+	}
+	if c.lastChatMessageID > 0 && message.Id <= c.lastChatMessageID {
+		c.behaviors.chatOrderViolations.Add(1)
+	}
+	if message.Id > c.lastChatMessageID {
+		c.lastChatMessageID = message.Id
+	}
+}
+
+func movementKey(x, y int32) string { return fmt.Sprintf("%d:%d", x, y) }
 
 func (c *botClient) observeAsteroid(value *spaceminerpb.AsteroidState) {
 	if value == nil || value.Position == nil {
@@ -718,7 +841,15 @@ func (r *Result) summarize(clients []*botClient, config Config, b *behaviorCount
 	r.Traffic = TrafficResult{InboundBytes: rateSummary(inBytes, seconds, byteRates), InboundMessages: rateSummary(inMessages, seconds, messageRates), OutboundBytes: rateSummary(outBytes, seconds, outByteRates), OutboundMessages: rateSummary(outMessages, seconds, outMessageRates)}
 	r.RTT, r.Jitter = distribution(allRTT), distribution(allJitter)
 	r.Liveness = LivenessResult{ClientPings: pings, ServerPingsConsumed: serverPings}
-	r.Behaviors = BehaviorResult{MovementCommands: b.movement.Load(), TargetCommands: b.target.Load(), MiningCommands: b.mining.Load(), MiningActiveObserved: b.miningActive.Load(), LootOrCargoObserved: b.lootCargo.Load(), ChatCommands: b.chat.Load(), ChatMessagesObserved: b.chatObserved.Load(), ReconnectAttempts: b.reconnectAttempts.Load(), ReconnectsSucceeded: b.reconnectSuccess.Load(), RecoveryObserved: b.recovery.Load(), SafeLogoutCommands: b.safeCommands.Load(), SafeLogoutsAccepted: b.safeAccepted.Load(), SellCommands: b.sell.Load(), SalesAccepted: b.salesAccepted.Load(), ProgressionObserved: b.progression.Load(), ProgressionTransitions: b.progressionTransitions.Load()}
+	r.Behaviors = BehaviorResult{
+		MovementCommands: b.movement.Load(), TargetCommands: b.target.Load(), MiningCommands: b.mining.Load(), MiningActiveObserved: b.miningActive.Load(),
+		LootOrCargoObserved: b.lootCargo.Load(), ChatCommands: b.chat.Load(), ChatMessagesObserved: b.chatObserved.Load(),
+		ReconnectAttempts: b.reconnectAttempts.Load(), ReconnectsSucceeded: b.reconnectSuccess.Load(), RecoveryObserved: b.recovery.Load(),
+		SafeLogoutCommands: b.safeCommands.Load(), SafeLogoutsAccepted: b.safeAccepted.Load(), SellCommands: b.sell.Load(), SalesAccepted: b.salesAccepted.Load(),
+		ProgressionObserved: b.progression.Load(), ProgressionTransitions: b.progressionTransitions.Load(),
+		MovementUpdatesObserved: b.movementUpdates.Load(), NewestMovementIntentsObserved: b.newestMovementIntents.Load(),
+		MovementIntentRewinds: b.movementIntentRewinds.Load(), MovementTimeRewinds: b.movementTimeRewinds.Load(), ChatOrderViolations: b.chatOrderViolations.Load(),
+	}
 	if len(r.ConnectionFailures) > 0 {
 		r.Failures = append(r.Failures, "one or more DevAuth sessions failed to connect")
 	}
@@ -741,6 +872,9 @@ func (r *Result) summarize(clients []*botClient, config Config, b *behaviorCount
 	if config.RequireBehaviors {
 		r.requireMVPBehaviors(config)
 	}
+	if config.RequireLatencyCorrectness {
+		r.requireLatencyCorrectness()
+	}
 	r.Passed = len(r.Failures) == 0
 }
 
@@ -752,7 +886,9 @@ func (r *Result) requireResponsiveness(config Config) {
 	}
 	require(r.Server.WorldTickOverruns == 0, "world tick overrun budget exceeded")
 	require(r.Server.WorldTickLatency.P99 <= releaseTickP99Millis, fmt.Sprintf("world tick p99 %.2f ms exceeds %.2f ms budget", r.Server.WorldTickLatency.P99, releaseTickP99Millis))
-	require(r.RTT.P95 <= releaseRTTP95Millis && r.RTT.P99 <= releaseRTTP99Millis, fmt.Sprintf("RTT tail p95/p99 %.2f/%.2f ms exceeds %.2f/%.2f ms budget", r.RTT.P95, r.RTT.P99, releaseRTTP95Millis, releaseRTTP99Millis))
+	if config.NetworkProfile == "" || config.NetworkProfile == "clean_local" {
+		require(r.RTT.P95 <= releaseRTTP95Millis && r.RTT.P99 <= releaseRTTP99Millis, fmt.Sprintf("RTT tail p95/p99 %.2f/%.2f ms exceeds %.2f/%.2f ms budget", r.RTT.P95, r.RTT.P99, releaseRTTP95Millis, releaseRTTP99Millis))
+	}
 	require(r.Server.SessionOutboundMaxPerSessionDepth < releaseQueueCapacity, "a session outbound queue reached its bounded capacity")
 	require(r.Server.WorldMailboxCurrentDepth >= 0, "world mailbox accounting became negative")
 	if config.Scenario == ScenarioEndurance {
@@ -761,6 +897,25 @@ func (r *Result) requireResponsiveness(config Config) {
 		require(heapGrowth <= releaseHeapGrowth, fmt.Sprintf("endurance heap grew %d bytes; budget is %d", heapGrowth, releaseHeapGrowth))
 		require(objectGrowth <= releaseObjectGrowth, fmt.Sprintf("endurance heap objects grew %d; budget is %d", objectGrowth, releaseObjectGrowth))
 	}
+}
+
+func (r *Result) requireLatencyCorrectness() {
+	b := r.Behaviors
+	require := func(ok bool, message string) {
+		if !ok {
+			r.Failures = append(r.Failures, message)
+		}
+	}
+	require(b.MovementCommands > 1, "network profile did not send multiple movement intents")
+	require(b.MovementUpdatesObserved > 0, "no authoritative movement updates were observed")
+	require(b.NewestMovementIntentsObserved > 0, "no newer local movement intent became authoritative")
+	require(b.MovementIntentRewinds == 0, fmt.Sprintf("observed %d authoritative movement intent rewinds", b.MovementIntentRewinds))
+	require(b.MovementTimeRewinds == 0, fmt.Sprintf("observed %d authoritative movement time rewinds", b.MovementTimeRewinds))
+	require(b.ChatCommands > 0 && b.ChatMessagesObserved > 0, "network profile did not send and observe an essential chat event")
+	require(b.ChatOrderViolations == 0, fmt.Sprintf("observed %d essential chat ordering violations", b.ChatOrderViolations))
+	require(b.ReconnectAttempts > 0 && b.ReconnectsSucceeded == b.ReconnectAttempts && b.RecoveryObserved > 0, "network profile did not complete reconnect recovery")
+	require(r.Server.DroppedEssentialMessages == 0, "server dropped essential messages under network conditioning")
+	require(r.Server.SessionOutboundMaxPerSessionDepth < releaseQueueCapacity, "network conditioning exhausted a bounded session queue")
 }
 
 func (r *Result) requireMVPBehaviors(config Config) {

@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
 	"github.com/ignoxx/spaceminer/internal/server"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
 func TestRunUsesIndependentProtocolSessionsAndReplicatesAllColocatedPlayers(t *testing.T) {
@@ -104,5 +106,55 @@ func TestResponsivenessGateRejectsTailQueueAndEnduranceGrowth(t *testing.T) {
 	result.requireResponsiveness(Config{Scenario: ScenarioEndurance})
 	if len(result.Failures) < 5 {
 		t.Fatalf("responsiveness failures = %v", result.Failures)
+	}
+}
+
+func TestConditionedProfileMustBeExplicitlyApplied(t *testing.T) {
+	config := DefaultConfig()
+	config.NetworkProfile = "unstable_mobile"
+	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "conditioning layer") {
+		t.Fatalf("validation error = %v", err)
+	}
+	config.ConditioningApplied = true
+	if err := config.Validate(); err != nil {
+		t.Fatalf("applied profile rejected: %v", err)
+	}
+}
+
+func TestMovementAndEssentialOrderingAssertionsDetectRewinds(t *testing.T) {
+	counters := &behaviorCounters{}
+	client := &botClient{
+		playerShipID: "ship:one", behaviors: counters,
+		sentMovementIntents: map[string]uint64{}, lastMovementTime: map[string]int64{},
+	}
+	first, second := movement.Point{X: 10}, movement.Point{X: 20}
+	fx, fy := movement.Quantize(first)
+	sx, sy := movement.Quantize(second)
+	client.sentMovementIntents[movementKey(fx, fy)] = 1
+	client.sentMovementIntents[movementKey(sx, sy)] = 2
+	client.observeMovement(&spaceminerpb.MovementUpdate{ShipId: "ship:one", Destination: &spaceminerpb.QuantizedPoint{X: sx, Y: sy}, ServerTimeMillis: 20})
+	client.observeMovement(&spaceminerpb.MovementUpdate{ShipId: "ship:one", Destination: &spaceminerpb.QuantizedPoint{X: fx, Y: fy}, ServerTimeMillis: 10})
+	client.observeChatMessage(&spaceminerpb.ChatMessage{Id: 2})
+	client.observeChatMessage(&spaceminerpb.ChatMessage{Id: 1})
+
+	result := Result{Behaviors: BehaviorResult{
+		MovementCommands: 2, MovementUpdatesObserved: counters.movementUpdates.Load(), NewestMovementIntentsObserved: counters.newestMovementIntents.Load(),
+		MovementIntentRewinds: counters.movementIntentRewinds.Load(), MovementTimeRewinds: counters.movementTimeRewinds.Load(),
+		ChatCommands: 1, ChatMessagesObserved: 1, ChatOrderViolations: counters.chatOrderViolations.Load(), ReconnectAttempts: 1, ReconnectsSucceeded: 1, RecoveryObserved: 1,
+	}}
+	result.requireLatencyCorrectness()
+	if len(result.Failures) < 3 {
+		t.Fatalf("failures = %v", result.Failures)
+	}
+}
+
+func TestLatencyCorrectnessGateAcceptsOrderedAuthoritativeTraffic(t *testing.T) {
+	result := Result{Behaviors: BehaviorResult{
+		MovementCommands: 2, MovementUpdatesObserved: 2, NewestMovementIntentsObserved: 2,
+		ChatCommands: 1, ChatMessagesObserved: 1, ReconnectAttempts: 1, ReconnectsSucceeded: 1, RecoveryObserved: 1,
+	}}
+	result.requireLatencyCorrectness()
+	if len(result.Failures) != 0 {
+		t.Fatalf("failures = %v", result.Failures)
 	}
 }

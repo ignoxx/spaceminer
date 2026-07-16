@@ -26,6 +26,7 @@ func main() {
 	windowHeight := flag.Int("window-height", foundation.DefaultWindowHeight, "client window height")
 	windowX := flag.Int("window-x", -1, "client window horizontal position; requires -window-y")
 	windowY := flag.Int("window-y", -1, "client window vertical position; requires -window-x")
+	capture := captureConfigFlags()
 	flag.Parse()
 
 	if err := (foundation.Endpoint{ServerAddress: *serverAddress}).Validate(); err != nil {
@@ -62,7 +63,7 @@ func main() {
 	scene := presentation.NewConnectedScene()
 	reportMissingAssets(*assetRoot, state.Content)
 	slog.Info("client entered universe", "address", *serverAddress, "account_id", state.Identity.AccountID, "content_version", state.Content.Version, "universe_id", state.World.UniverseID)
-	if err := ebitenapp.RunConnected(scene, window, connected, *assetRoot); err != nil {
+	if err := ebitenapp.RunConnectedWithCapture(scene, window, connected, *assetRoot, capture()); err != nil {
 		slog.Error("client stopped with an error", "err", err)
 		os.Exit(1)
 	}

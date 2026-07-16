@@ -38,6 +38,49 @@ func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
 	}
 }
 
+func TestDeadSessionIsClosedAfterConfiguredPongTimeout(t *testing.T) {
+	config := DefaultConfig()
+	config.Session.PingInterval = 20 * time.Millisecond
+	config.Session.PongTimeout = 40 * time.Millisecond
+	config.Session.WriteTimeout = 100 * time.Millisecond
+	app := startedTestApplicationWithConfig(t, config)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	connection, _, err := websocket.Dial(ctx, websocketURL(server.URL), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.CloseNow()
+	hello, err := protocol.MarshalClientHello(protocol.CurrentCompatibilityVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth, err := protocol.MarshalDevAuth("dead-session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, payload := range [][]byte{hello, auth} {
+		if err := connection.Write(ctx, websocket.MessageBinary, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	deadline := time.Now().Add(time.Second)
+	sawActive := false
+	for time.Now().Before(deadline) {
+		active := app.Metrics().ActiveSessions
+		sawActive = sawActive || active == 1
+		if sawActive && active == 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("dead session was not closed after pong timeout; active=%d saw_active=%v", app.Metrics().ActiveSessions, sawActive)
+}
+
 func TestFreshLoginReceivesDockedStationStateWithoutRequest(t *testing.T) {
 	app := startedTestApplication(t)
 	server := httptest.NewServer(testSessionHandler(app))

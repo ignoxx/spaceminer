@@ -88,6 +88,7 @@ type game struct {
 	updateStarted       time.Time
 	rebindingAction     string
 	bindingFeedback     string
+	capture             captureSink
 }
 
 type uiPalette struct{ space, star, cyan, cyanSoft, amber, panel, text, muted color.RGBA }
@@ -122,7 +123,17 @@ func Run(scene presentation.Scene, window foundation.Window, assetRoot string) e
 }
 
 func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession, assetRoot string) error {
+	return RunConnectedWithCapture(scene, window, session, assetRoot, CaptureConfig{})
+}
+
+// RunConnectedWithCapture runs a connected client with optional development capture.
+// Production builds replace the capture implementation with a no-op.
+func RunConnectedWithCapture(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession, assetRoot string, captureConfig CaptureConfig) error {
 	if err := window.Validate(); err != nil {
+		return err
+	}
+	capture, err := newCaptureSink(captureConfig)
+	if err != nil {
 		return err
 	}
 	ebiten.SetWindowSize(window.Width, window.Height)
@@ -161,8 +172,12 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
 		asteroids: make(map[string]asteroidView), activeMining: make(map[string]string), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
 		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
+		capture: capture,
 	}
 	runErr := ebiten.RunGame(g)
+	if closeErr := capture.Close(); runErr == nil && closeErr != nil {
+		runErr = closeErr
+	}
 	w, h := ebiten.WindowSize()
 	g.settings.WindowWidth, g.settings.WindowHeight = w, h
 	x, y := ebiten.WindowPosition()
@@ -176,6 +191,11 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 func (g *game) Update() error {
 	g.updateStarted = time.Now()
 	defer func() { g.frame.Update = time.Since(g.updateStarted) }()
+	if g.capture != nil {
+		if err := g.capture.Err(); err != nil {
+			return err
+		}
+	}
 	if g.session == nil {
 		return g.updateShowcase()
 	}
@@ -316,6 +336,9 @@ func (g *game) Update() error {
 				flight = &gameclient.Flight{}
 				g.flights[update.ShipId] = flight
 			}
+			if update.ShipId == g.session.Initial.World.PlayerShipID && g.capture != nil {
+				g.capture.Correction(flight.State.At(now).Position, state.At(now).Position, now)
+			}
 			flight.Correct(state, now)
 			if update.ShipId == g.session.Initial.World.PlayerShipID {
 				g.travel.ApplyAuthoritative(update)
@@ -359,6 +382,7 @@ input:
 	}
 	if g.station != nil && g.station.Docked && inpututil.IsKeyJustPressed(ebiten.KeyH) {
 		g.stationOpen = !g.stationOpen
+		g.captureAction("toggle_station", map[string]any{"open": g.stationOpen}, now)
 		return nil
 	}
 	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyTab) {
@@ -370,14 +394,17 @@ input:
 	}
 	if g.profileOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		g.profileOpen = false
+		g.captureAction("close_profile", nil, now)
 		return nil
 	}
 	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		g.stationOpen = false
+		g.captureAction("close_station", nil, now)
 		return nil
 	}
 	if g.justPressed("world_map") {
 		g.worldMapOpen = !g.worldMapOpen
+		g.captureAction("toggle_world_map", map[string]any{"open": g.worldMapOpen}, now)
 		return nil
 	}
 	if g.justPressed("diagnostics") {
@@ -387,9 +414,11 @@ input:
 	}
 	if g.justPressed("settings") {
 		g.settingsOpen = !g.settingsOpen
+		g.captureAction("toggle_settings", map[string]any{"open": g.settingsOpen}, now)
 		return nil
 	}
 	if g.justPressed("mine") && g.mining != nil {
+		g.captureAction("toggle_mining", map[string]any{"start": !g.mining.MiningIntent}, now)
 		var err error
 		if g.mining.MiningIntent {
 			err = g.session.StopMining(context.Background())
@@ -517,6 +546,7 @@ input:
 			g.flights[g.session.Initial.World.PlayerShipID] = flight
 		}
 		flight.Predict(point, 120, now)
+		g.captureAction("move_to", map[string]any{"x": point.X, "y": point.Y}, now)
 		if err := g.session.SendMoveTo(context.Background(), point); err != nil {
 			return err
 		}
@@ -956,6 +986,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 	uiStarted := time.Now()
 	g.drawInterface(screen, palette, now, position, biome)
 	g.render.UI = time.Since(uiStarted)
+	if g.capture != nil {
+		g.capture.Draw(screen, g, now)
+	}
 	g.frame.Draw = time.Since(drawStarted)
 	g.frame.finish(now)
 }

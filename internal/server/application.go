@@ -51,7 +51,14 @@ type Config struct {
 	World                 WorldConfig
 	ExplorationTileSize   float64
 	Chat                  ChatConfig
+	Session               SessionConfig
 	IdentityProvider      session.IdentityProvider
+}
+
+type SessionConfig struct {
+	PingInterval time.Duration
+	PongTimeout  time.Duration
+	WriteTimeout time.Duration
 }
 
 type WorldConfig struct {
@@ -81,7 +88,10 @@ func DefaultConfig() Config {
 		DatabasePath:        "spaceminer.db",
 		ExplorationTileSize: 1000,
 		Chat:                defaultChatConfig(),
-		IdentityProvider:    session.DevAuthProvider{},
+		Session: SessionConfig{
+			PingInterval: 10 * time.Second, PongTimeout: 30 * time.Second, WriteTimeout: 5 * time.Second,
+		},
+		IdentityProvider: session.DevAuthProvider{},
 		Interest: InterestConfig{
 			CellSize: 500, NearRadius: 1000, FarRadius: 2000, LeaveHysteresis: .10,
 			NearUpdateEveryTicks: 1, FarUpdateEveryTicks: 5, DisconnectGrace: 60 * time.Second,
@@ -137,6 +147,9 @@ func (c Config) Validate() error {
 	if err := c.Chat.validate(); err != nil {
 		return err
 	}
+	if c.Session.PingInterval <= 0 || c.Session.PongTimeout <= 0 || c.Session.WriteTimeout <= 0 {
+		return fmt.Errorf("session ping interval, pong timeout, and write timeout must be positive")
+	}
 	if c.Interest.CellSize <= 0 || c.Interest.NearRadius <= 0 || c.Interest.FarRadius < c.Interest.NearRadius {
 		return fmt.Errorf("interest cell size and radii must be positive, with far radius at least near radius")
 	}
@@ -172,6 +185,7 @@ type Application struct {
 	identityProvider     session.IdentityProvider
 	config               InterestConfig
 	chatConfig           ChatConfig
+	sessionConfig        SessionConfig
 	worldConfig          WorldConfig
 	explorationTileSize  float64
 	metrics              *serverMetrics
@@ -235,6 +249,7 @@ func NewWithRepository(config Config, snapshot *gamecontent.Snapshot, repository
 		closed:               make(chan struct{}),
 		config:               config.Interest,
 		chatConfig:           config.Chat,
+		sessionConfig:        config.Session,
 		worldConfig:          config.World,
 		explorationTileSize:  config.ExplorationTileSize,
 		metrics:              metrics,
@@ -294,7 +309,7 @@ func (a *Application) Start() error {
 	}
 	a.world = engine.Spawn(a.producer, "world", actor.WithID("root"))
 	a.worldTicker = engine.Spawn(newWorldTickerActor(a.world, a.metrics), "world-ticker", actor.WithID("root"))
-	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.chat, a.identityProvider, a.metrics, a.explorationTileSize), "sessions", actor.WithID("root"))
+	a.sessions = engine.Spawn(newSessionSupervisor(a.world, a.chat, a.identityProvider, a.metrics, a.explorationTileSize, a.sessionConfig), "sessions", actor.WithID("root"))
 	a.started = true
 	return nil
 }
