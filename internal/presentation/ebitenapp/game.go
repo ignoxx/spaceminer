@@ -506,22 +506,41 @@ input:
 			overInteractive = true
 		}
 	}
-	point, send := g.input.Update(pressed, ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft), world, overInteractive, now)
+	point, send := g.updateDestinationInput(
+		g.session.Initial.World.PlayerShipID,
+		pressed,
+		ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft),
+		world,
+		overInteractive,
+		now,
+	)
 	if send {
-		g.travel.ActiveAutopilot = nil
-		ordinary := point
-		g.travel.OrdinaryDestination = &ordinary
-		flight := g.flights[g.session.Initial.World.PlayerShipID]
-		if flight == nil {
-			flight = &gameclient.Flight{}
-			g.flights[g.session.Initial.World.PlayerShipID] = flight
-		}
-		flight.Predict(point, 120, now)
 		if err := g.session.SendMoveTo(context.Background(), point); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, world movement.Point, overInteractive bool, now time.Time) (movement.Point, bool) {
+	point, send := g.input.Update(pressed, down, world, overInteractive, now)
+	if !send {
+		return movement.Point{}, false
+	}
+	g.travel.ActiveAutopilot = nil
+	ordinary := point
+	g.travel.OrdinaryDestination = &ordinary
+	ship, authored := g.ship(g.currentShipID)
+	if !authored {
+		return point, true
+	}
+	flight := g.flights[playerShipID]
+	if flight == nil {
+		flight = &gameclient.Flight{}
+		g.flights[playerShipID] = flight
+	}
+	flight.Predict(point, ship.Speed, now)
+	return point, true
 }
 
 func shipAt(world movement.Point, flights map[string]*gameclient.Flight, ownID string, now time.Time, radius float64) bool {

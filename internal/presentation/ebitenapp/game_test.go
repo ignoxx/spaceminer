@@ -46,6 +46,39 @@ func TestShipHitTestingExcludesOwnShipAndCapturesOtherEntity(t *testing.T) {
 	}
 }
 
+func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
+	for _, speed := range []float64{60, 240} {
+		t.Run(fmt.Sprintf("%.0f_game_units_per_second", speed), func(t *testing.T) {
+			now := time.Unix(1, 0)
+			g := &game{
+				input:         gameclient.NewDestinationInput(),
+				flights:       map[string]*gameclient.Flight{"me": {State: movement.State{UpdatedAt: now}}},
+				currentShipID: "selected",
+				content:       sessionContent{ships: []session.ShipDefinition{{ID: "selected", Speed: speed}}},
+			}
+			first := movement.Point{X: 1000}
+			if point, sent := g.updateDestinationInput("me", true, true, first, false, now); !sent || point != first {
+				t.Fatalf("initial press = %+v, sent=%v", point, sent)
+			}
+			heldAt := now.Add(100 * time.Millisecond)
+			held := movement.Point{X: 2000}
+			if point, sent := g.updateDestinationInput("me", false, true, held, false, heldAt); !sent || point != held {
+				t.Fatalf("held update = %+v, sent=%v", point, sent)
+			}
+			state := g.flights["me"].State
+			if state.Speed != speed {
+				t.Fatalf("predicted speed = %v, want authored %v", state.Speed, speed)
+			}
+			if state.Position.X != speed*.1 {
+				t.Fatalf("held prediction advanced to %v, want %v", state.Position.X, speed*.1)
+			}
+			if state.Destination != held {
+				t.Fatalf("held destination = %+v, want %+v", state.Destination, held)
+			}
+		})
+	}
+}
+
 func TestConnectedShipVisualUsesAuthoritativeSelectedShipWhereKnown(t *testing.T) {
 	ships := []session.ShipDefinition{{ID: "starter", Visual: "images/ships/starter.png"}}
 	if got := shipVisualForEntity("player-entity", "player-entity", "starter", ships); got != "images/ships/starter.png" {
