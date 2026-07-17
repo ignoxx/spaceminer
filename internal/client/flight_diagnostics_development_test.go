@@ -14,7 +14,7 @@ func TestFlightCorrectionDiagnosticsExposeErrorAndAppliedDistance(t *testing.T) 
 	flight := Flight{State: movement.State{Speed: 120, UpdatedAt: now}}
 	flight.Correct(movement.State{Position: movement.Point{X: 4}, Speed: 120, UpdatedAt: now}, now)
 	got, available := flight.CorrectionDiagnostics()
-	if !available || got.Kind != "gradual" || got.ErrorDistance != 4 || got.AppliedDistance != 1 || got.Count != 1 {
+	if !available || got.Kind != CorrectionGradual || got.ErrorDistance != 4 || got.AppliedDistance != 1 || got.Count != 1 {
 		t.Fatalf("diagnostics = %+v, available=%v", got, available)
 	}
 }

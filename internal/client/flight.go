@@ -63,9 +63,9 @@ func (f *Flight) Correct(authoritative movement.State, now time.Time) {
 	switch {
 	case errorDistance >= SevereCorrectionDistance || server.Speed == 0:
 		f.State = server
-		kind := "severe snap"
+		kind := CorrectionSevereSnap
 		if server.Speed == 0 {
-			kind = "idle snap"
+			kind = CorrectionIdleSnap
 		}
 		f.recordCorrection(errorDistance, errorDistance, kind)
 	case errorDistance >= ModerateCorrectionDistance:
@@ -73,11 +73,11 @@ func (f *Flight) Correct(authoritative movement.State, now time.Time) {
 		local.Position.Y += (server.Position.Y - local.Position.Y) * .25
 		local.Destination, local.Speed = server.Destination, server.Speed
 		f.State = local
-		f.recordCorrection(errorDistance, errorDistance*.25, "gradual")
+		f.recordCorrection(errorDistance, errorDistance*.25, CorrectionGradual)
 	default:
 		local.Destination, local.Speed = server.Destination, server.Speed
 		f.State = local
-		f.recordCorrection(errorDistance, 0, "tolerated")
+		f.recordCorrection(errorDistance, 0, CorrectionTolerated)
 	}
 }
 

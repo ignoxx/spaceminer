@@ -6,7 +6,7 @@ type flightDiagnostics struct {
 	correction CorrectionDiagnostics
 }
 
-func (f *Flight) recordCorrection(errorDistance, appliedDistance float64, kind string) {
+func (f *Flight) recordCorrection(errorDistance, appliedDistance float64, kind CorrectionKind) {
 	f.diagnostics.correction = CorrectionDiagnostics{
 		ErrorDistance:   errorDistance,
 		AppliedDistance: appliedDistance,

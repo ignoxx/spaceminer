@@ -523,6 +523,10 @@ input:
 }
 
 func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, world movement.Point, overInteractive bool, now time.Time) (movement.Point, bool) {
+	ship, authored := g.ship(g.currentShipID)
+	if !authored {
+		return movement.Point{}, false
+	}
 	point, send := g.input.Update(pressed, down, world, overInteractive, now)
 	if !send {
 		return movement.Point{}, false
@@ -530,10 +534,6 @@ func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, w
 	g.travel.ActiveAutopilot = nil
 	ordinary := point
 	g.travel.OrdinaryDestination = &ordinary
-	ship, authored := g.ship(g.currentShipID)
-	if !authored {
-		return point, true
-	}
 	flight := g.flights[playerShipID]
 	if flight == nil {
 		flight = &gameclient.Flight{}

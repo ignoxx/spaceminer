@@ -1,10 +1,20 @@
 package client
 
+// CorrectionKind is the closed set of local reconciliation outcomes.
+type CorrectionKind string
+
+const (
+	CorrectionTolerated  CorrectionKind = "tolerated"
+	CorrectionGradual    CorrectionKind = "gradual"
+	CorrectionSevereSnap CorrectionKind = "severe snap"
+	CorrectionIdleSnap   CorrectionKind = "idle snap"
+)
+
 // CorrectionDiagnostics describes the latest local movement reconciliation.
 // Development builds retain these values for the diagnostics overlay.
 type CorrectionDiagnostics struct {
 	ErrorDistance   float64
 	AppliedDistance float64
-	Kind            string
+	Kind            CorrectionKind
 	Count           uint64
 }
