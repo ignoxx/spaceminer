@@ -192,8 +192,7 @@ func (g *game) Update() error {
 				g.activeMining = make(map[string]string)
 				g.travel = recoveredTravel(event.Recovery.Interest.Entities, g.session.Initial.World.PlayerShipID)
 				for _, update := range event.Recovery.Interest.Entities {
-					start, destination := movement.Dequantize(update.Start.X, update.Start.Y), movement.Dequantize(update.Destination.X, update.Destination.Y)
-					g.flights[update.ShipId] = &gameclient.Flight{State: movement.State{Position: start, Destination: destination, Speed: float64(update.Speed) / movement.UnitsPerWireUnit, UpdatedAt: time.UnixMilli(update.ServerTimeMillis)}}
+					g.seedMovementUpdate(update, now)
 				}
 				for _, asteroid := range event.Recovery.Interest.Asteroids {
 					g.asteroids[asteroid.AsteroidId] = asteroidView{state: asteroid, receivedAt: now}
@@ -309,15 +308,7 @@ func (g *game) Update() error {
 			if update == nil {
 				continue
 			}
-			start, destination := movement.Dequantize(update.Start.X, update.Start.Y), movement.Dequantize(update.Destination.X, update.Destination.Y)
-			state := movement.State{Position: start, Destination: destination, Speed: float64(update.Speed) / movement.UnitsPerWireUnit, UpdatedAt: time.UnixMilli(update.ServerTimeMillis)}
-			flight := g.flights[update.ShipId]
-			if flight == nil {
-				flight = &gameclient.Flight{}
-				g.flights[update.ShipId] = flight
-			}
-			flight.Correct(state, now)
-			if update.ShipId == g.session.Initial.World.PlayerShipID {
+			if g.applyMovementUpdate(update, now) && update.ShipId == g.session.Initial.World.PlayerShipID {
 				g.travel.ApplyAuthoritative(update)
 			}
 		default:
@@ -520,6 +511,40 @@ input:
 		}
 	}
 	return nil
+}
+
+func movementState(update *spaceminerpb.MovementUpdate) (movement.State, bool) {
+	if update == nil || update.Start == nil || update.Destination == nil {
+		return movement.State{}, false
+	}
+	return movement.State{
+		Position:    movement.Dequantize(update.Start.X, update.Start.Y),
+		Destination: movement.Dequantize(update.Destination.X, update.Destination.Y),
+		Speed:       float64(update.Speed) / movement.UnitsPerWireUnit,
+		UpdatedAt:   time.UnixMilli(update.ServerTimeMillis),
+	}, true
+}
+
+func (g *game) seedMovementUpdate(update *spaceminerpb.MovementUpdate, now time.Time) bool {
+	state, ok := movementState(update)
+	if !ok {
+		return false
+	}
+	g.flights[update.ShipId] = gameclient.NewAuthoritativeFlight(state, now)
+	return true
+}
+
+func (g *game) applyMovementUpdate(update *spaceminerpb.MovementUpdate, now time.Time) bool {
+	state, ok := movementState(update)
+	if !ok {
+		return false
+	}
+	flight := g.flights[update.ShipId]
+	if flight == nil {
+		g.flights[update.ShipId] = gameclient.NewAuthoritativeFlight(state, now)
+		return true
+	}
+	return flight.ApplyAuthoritative(state, now)
 }
 
 func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, world movement.Point, overInteractive bool, now time.Time) (movement.Point, bool) {

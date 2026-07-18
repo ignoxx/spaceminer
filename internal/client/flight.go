@@ -47,13 +47,57 @@ const (
 )
 
 type Flight struct {
-	diagnostics flightDiagnostics
-	State       movement.State
+	diagnostics       flightDiagnostics
+	lastAuthoritative time.Time
+	State             movement.State
+}
+
+func NewAuthoritativeFlight(state movement.State, now time.Time) *Flight {
+	return &Flight{State: state.At(now), lastAuthoritative: state.UpdatedAt}
 }
 
 func (f *Flight) Predict(destination movement.Point, speed float64, now time.Time) {
 	f.State = f.State.At(now)
 	f.State.Destination, f.State.Speed, f.State.UpdatedAt = destination, speed, now
+}
+
+// ApplyAuthoritative accepts only movement states newer than the last server
+// state seen for this ship. A remote ship beginning travel is reconstructed
+// from the authoritative start and timestamp, while retaining any forward
+// progress already rendered since the preceding idle state.
+func (f *Flight) ApplyAuthoritative(authoritative movement.State, now time.Time) bool {
+	if !f.lastAuthoritative.IsZero() && !authoritative.UpdatedAt.After(f.lastAuthoritative) {
+		return false
+	}
+	previous := f.State.At(now)
+	f.lastAuthoritative = authoritative.UpdatedAt
+	if previous.Speed <= 0 && authoritative.Speed > 0 {
+		reconstructed := authoritative.At(now)
+		reconstructed.Position = forwardPosition(previous.Position, reconstructed.Position, authoritative)
+		reconstructed.UpdatedAt = now
+		f.State = reconstructed
+		return true
+	}
+	f.Correct(authoritative, now)
+	return true
+}
+
+func forwardPosition(previous, reconstructed movement.Point, authoritative movement.State) movement.Point {
+	dx := authoritative.Destination.X - authoritative.Position.X
+	dy := authoritative.Destination.Y - authoritative.Position.Y
+	distance := math.Hypot(dx, dy)
+	if distance == 0 {
+		return reconstructed
+	}
+	ux, uy := dx/distance, dy/distance
+	previousX, previousY := previous.X-authoritative.Position.X, previous.Y-authoritative.Position.Y
+	previousProgress := previousX*ux + previousY*uy
+	reconstructedProgress := (reconstructed.X-authoritative.Position.X)*ux + (reconstructed.Y-authoritative.Position.Y)*uy
+	crossTrack := math.Abs(previousX*uy - previousY*ux)
+	if crossTrack <= ModerateCorrectionDistance && previousProgress > reconstructedProgress && previousProgress < distance {
+		return previous
+	}
+	return reconstructed
 }
 
 func (f *Flight) Correct(authoritative movement.State, now time.Time) {

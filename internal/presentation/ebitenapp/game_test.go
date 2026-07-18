@@ -156,6 +156,41 @@ func TestHeldMovementAdvancesEveryFrameBetweenBoundedSends(t *testing.T) {
 	}
 }
 
+func TestMovementStartDeliveryCannotReplaceNewerRemoteFlight(t *testing.T) {
+	base := time.Unix(50, 0)
+	g := &game{flights: make(map[string]*gameclient.Flight)}
+	idle := &spaceminerpb.MovementUpdate{
+		ShipId: "other", Start: &spaceminerpb.QuantizedPoint{X: 100}, Destination: &spaceminerpb.QuantizedPoint{X: 100},
+		ServerTimeMillis: base.UnixMilli(),
+	}
+	if !g.seedMovementUpdate(idle, base) {
+		t.Fatal("idle remote state was not seeded")
+	}
+	startedAt := base.Add(time.Second)
+	started := &spaceminerpb.MovementUpdate{
+		ShipId: "other", Start: &spaceminerpb.QuantizedPoint{X: 100}, Destination: &spaceminerpb.QuantizedPoint{X: 10000},
+		Speed: 1200, Moving: true, ServerTimeMillis: startedAt.UnixMilli(),
+	}
+	deliveredAt := startedAt.Add(100 * time.Millisecond)
+	if !g.applyMovementUpdate(started, deliveredAt) {
+		t.Fatal("movement-start delivery was rejected")
+	}
+	position := g.flights["other"].State.Position.X
+	if position != 22 || position == 1000 {
+		t.Fatalf("remote position after movement-start delivery = %v, want reconstructed 22 without destination teleport", position)
+	}
+	stale := &spaceminerpb.MovementUpdate{
+		ShipId: "other", Start: &spaceminerpb.QuantizedPoint{X: 100}, Destination: &spaceminerpb.QuantizedPoint{X: -10000},
+		Speed: 1200, Moving: true, ServerTimeMillis: base.Add(500 * time.Millisecond).UnixMilli(),
+	}
+	if g.applyMovementUpdate(stale, deliveredAt.Add(time.Second)) {
+		t.Fatal("out-of-order remote movement replaced newer flight")
+	}
+	if got := g.flights["other"].State.Destination.X; got != 1000 {
+		t.Fatalf("stale remote destination = %v, want 1000", got)
+	}
+}
+
 func TestConnectedShipVisualUsesAuthoritativeSelectedShipWhereKnown(t *testing.T) {
 	ships := []session.ShipDefinition{{ID: "starter", Visual: "images/ships/starter.png"}}
 	if got := shipVisualForEntity("player-entity", "player-entity", "starter", ships); got != "images/ships/starter.png" {
