@@ -9,8 +9,10 @@ events remain rejected by their authoritative timestamp.
 The automated modest-network profile uses 100 ms nominal one-way latency with
 deliveries bounded to 80–125 ms (up to 25 ms jitter), 120 FPS rendering, rapid
 destination replacement at the maximum 10 Hz intent cadence, and representative
-authored ship speeds of 120 and 420 game units per second. Under that profile,
-ordinary same-trajectory discrepancies remain below the 20-game-unit
+client public-content ship-definition fixtures at speed values of 120 and 420
+game units per second. These exercise the same authored `speed` field delivered
+in the public content snapshot and authoritative movement state. Under that
+profile, ordinary same-trajectory discrepancies remain below the 20-game-unit
 severe-correction boundary. Moderate discrepancies are interpolated over at
 least 150 ms, preserving the position already rendered at delivery. A rapid
 destination reversal can create a larger expected discrepancy because the

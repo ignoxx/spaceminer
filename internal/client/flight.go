@@ -74,16 +74,16 @@ func NewAuthoritativeFlight(state movement.State, receivedAt time.Time) *Flight 
 }
 
 func (f *Flight) Predict(destination movement.Point, speed float64, now time.Time) {
-	f.State = f.At(now)
+	f.State = f.State.At(now)
 	f.State.Destination, f.State.Speed, f.State.UpdatedAt = destination, speed, now
 	f.clearRenderOffset()
 }
 
-// At returns the frame-time presentation state. Authoritative travel continues
-// analytically between movement events, while a moderate correction offset is
-// removed over a bounded interval instead of being applied in one rendered
-// frame.
-func (f *Flight) At(now time.Time) movement.State {
+// RemoteAt returns the frame-time presentation state for another player's
+// ship. Authoritative travel continues analytically between movement events,
+// while a moderate correction offset is removed over a bounded interval
+// instead of being applied in one rendered frame.
+func (f *Flight) RemoteAt(now time.Time) movement.State {
 	state := f.State.At(now)
 	if f.renderOffset == (movement.Point{}) {
 		return state
@@ -103,11 +103,22 @@ func (f *Flight) At(now time.Time) movement.State {
 	return state
 }
 
-// ApplyAuthoritative accepts only movement states newer than the last server
-// state seen for this ship. A remote ship beginning travel is reconstructed
-// from the authoritative start and timestamp, while retaining any forward
-// progress already rendered since the preceding idle state.
+// ApplyAuthoritative accepts and anchors a movement state for the local ship.
+// Local prediction keeps its existing correction policy and never consumes a
+// remote-only presentation offset.
 func (f *Flight) ApplyAuthoritative(authoritative movement.State, receivedAt time.Time) bool {
+	return f.applyAuthoritative(authoritative, receivedAt, false)
+}
+
+// ApplyRemoteAuthoritative accepts only movement states newer than the last
+// server state seen for this ship. A remote ship beginning travel is
+// reconstructed from the authoritative start and timestamp, while retaining
+// rendered continuity since the preceding state.
+func (f *Flight) ApplyRemoteAuthoritative(authoritative movement.State, receivedAt time.Time) bool {
+	return f.applyAuthoritative(authoritative, receivedAt, true)
+}
+
+func (f *Flight) applyAuthoritative(authoritative movement.State, receivedAt time.Time, remote bool) bool {
 	// WebSocket delivery is ordered, while authoritative timestamps have
 	// millisecond wire precision. Equal timestamps can therefore represent
 	// distinct states in their authoritative delivery order; only an older
@@ -118,23 +129,36 @@ func (f *Flight) ApplyAuthoritative(authoritative movement.State, receivedAt tim
 	if f.serverTimeAnchor.IsZero() {
 		f.serverTimeAnchor, f.localTimeAnchor = authoritative.UpdatedAt, receivedAt
 	}
-	previous := f.At(receivedAt)
+	previous := f.State.At(receivedAt)
+	rendered := previous
+	if remote {
+		rendered = f.RemoteAt(receivedAt)
+	}
 	f.lastAuthoritative = authoritative.UpdatedAt
 	authoritative.UpdatedAt = f.localTimeAnchor.Add(authoritative.UpdatedAt.Sub(f.serverTimeAnchor))
 	if previous.Speed <= 0 && authoritative.Speed > 0 {
 		reconstructed := authoritative.At(receivedAt)
 		reconstructed.Position = forwardPosition(previous.Position, reconstructed.Position, authoritative)
 		reconstructed.UpdatedAt = receivedAt
-		f.reconcileRemote(previous, reconstructed, receivedAt)
+		if remote {
+			f.reconcileRemote(previous, rendered, reconstructed, receivedAt)
+		} else {
+			f.State = reconstructed
+			f.clearRenderOffset()
+		}
 		return true
 	}
-	f.reconcileRemote(previous, authoritative.At(receivedAt), receivedAt)
+	if !remote {
+		f.Correct(authoritative, receivedAt)
+		return true
+	}
+	f.reconcileRemote(previous, rendered, authoritative.At(receivedAt), receivedAt)
 	return true
 }
 
-func (f *Flight) reconcileRemote(previous, server movement.State, now time.Time) {
-	errorX := previous.Position.X - server.Position.X
-	errorY := previous.Position.Y - server.Position.Y
+func (f *Flight) reconcileRemote(previous, rendered, server movement.State, now time.Time) {
+	errorX := rendered.Position.X - server.Position.X
+	errorY := rendered.Position.Y - server.Position.Y
 	errorDistance := math.Hypot(errorX, errorY)
 	destinationReplaced := previous.Speed > 0 && server.Speed > 0 && previous.Destination != server.Destination
 	f.State = server
@@ -180,7 +204,7 @@ func forwardPosition(previous, reconstructed movement.Point, authoritative movem
 }
 
 func (f *Flight) Correct(authoritative movement.State, now time.Time) {
-	local := f.At(now)
+	local := f.State.At(now)
 	server := authoritative.At(now)
 	errorDistance := math.Hypot(local.Position.X-server.Position.X, local.Position.Y-server.Position.Y)
 	f.clearRenderOffset()
