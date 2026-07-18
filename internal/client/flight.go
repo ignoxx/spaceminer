@@ -46,7 +46,10 @@ const (
 	SevereCorrectionDistance   = 20.0
 )
 
-type Flight struct{ State movement.State }
+type Flight struct {
+	diagnostics flightDiagnostics
+	State       movement.State
+}
 
 func (f *Flight) Predict(destination movement.Point, speed float64, now time.Time) {
 	f.State = f.State.At(now)
@@ -60,14 +63,21 @@ func (f *Flight) Correct(authoritative movement.State, now time.Time) {
 	switch {
 	case errorDistance >= SevereCorrectionDistance || server.Speed == 0:
 		f.State = server
+		kind := CorrectionSevereSnap
+		if server.Speed == 0 {
+			kind = CorrectionIdleSnap
+		}
+		f.recordCorrection(errorDistance, errorDistance, kind)
 	case errorDistance >= ModerateCorrectionDistance:
 		local.Position.X += (server.Position.X - local.Position.X) * .25
 		local.Position.Y += (server.Position.Y - local.Position.Y) * .25
 		local.Destination, local.Speed = server.Destination, server.Speed
 		f.State = local
+		f.recordCorrection(errorDistance, errorDistance*.25, CorrectionGradual)
 	default:
 		local.Destination, local.Speed = server.Destination, server.Speed
 		f.State = local
+		f.recordCorrection(errorDistance, 0, CorrectionTolerated)
 	}
 }
 

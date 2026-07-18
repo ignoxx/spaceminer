@@ -83,11 +83,11 @@ func TestNotificationTimingUsesElapsedTime(t *testing.T) {
 }
 
 func TestDiagnosticsReportUnavailableValuesHonestly(t *testing.T) {
-	lines := diagnosticLines(144, time.Millisecond, 2*time.Millisecond, 20*time.Millisecond, 8, 512, 12, "rev-1")
+	lines := diagnosticLines(144, time.Millisecond, 2*time.Millisecond, 20*time.Millisecond, 8, 512, 12, "rev-1", "#2 gradual  error 4.00 GU  applied 1.00 GU")
 	if lines[3] != "TRAFFIC IN 8 msg / 512 B  OUT unavailable" || lines[5] != "INTEREST server-filtered  GRID unavailable" {
 		t.Fatalf("lines = %v", lines)
 	}
-	if lines[4] != "ENTITIES 12 subscribed  VISIBLE/DRAWN unavailable" || lines[7] != "CORRECTIONS unavailable" {
+	if lines[4] != "ENTITIES 12 subscribed  VISIBLE/DRAWN unavailable" || lines[7] != "CORRECTION #2 gradual  error 4.00 GU  applied 1.00 GU" {
 		t.Fatalf("truthful lines = %v", lines)
 	}
 }

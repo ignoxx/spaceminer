@@ -46,6 +46,116 @@ func TestShipHitTestingExcludesOwnShipAndCapturesOtherEntity(t *testing.T) {
 	}
 }
 
+func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
+	for _, speed := range []float64{120, 420} {
+		t.Run(fmt.Sprintf("%.0f_game_units_per_second", speed), func(t *testing.T) {
+			now := time.Unix(1, 0)
+			g := &game{
+				input:         gameclient.NewDestinationInput(),
+				flights:       map[string]*gameclient.Flight{"me": {State: movement.State{UpdatedAt: now}}},
+				currentShipID: "selected",
+				content:       sessionContent{ships: []session.ShipDefinition{{ID: "selected", Speed: speed}}},
+			}
+			first := movement.Point{X: 1000}
+			if point, sent := g.updateDestinationInput("me", true, true, first, false, now); !sent || point != first {
+				t.Fatalf("initial press = %+v, sent=%v", point, sent)
+			}
+			heldAt := now.Add(101 * time.Millisecond)
+			held := movement.Point{X: 2000}
+			if point, sent := g.updateDestinationInput("me", false, true, held, false, heldAt); !sent || point != held {
+				t.Fatalf("held update = %+v, sent=%v", point, sent)
+			}
+			state := g.flights["me"].State
+			if state.Speed != speed {
+				t.Fatalf("predicted speed = %v, want authored %v", state.Speed, speed)
+			}
+			wantPosition := speed * .101
+			if state.Position.X != wantPosition {
+				t.Fatalf("held prediction advanced to %v, want %v", state.Position.X, wantPosition)
+			}
+			if state.Destination != held {
+				t.Fatalf("held destination = %+v, want %+v", state.Destination, held)
+			}
+			wireX, wireY := movement.Quantize(movement.Point{X: wantPosition})
+			authoritative := movement.State{
+				Position:    movement.Dequantize(wireX, wireY),
+				Destination: held,
+				Speed:       speed,
+				UpdatedAt:   heldAt,
+			}
+			if authoritative.Position == state.Position {
+				t.Fatal("reconciliation fixture did not include wire quantization error")
+			}
+			g.flights["me"].Correct(authoritative, heldAt)
+			reconciled := g.flights["me"].State
+			if reconciled.Position != state.Position || reconciled.Speed != speed || reconciled.Destination != held {
+				t.Fatalf("zero-latency reconciliation changed prediction: before=%+v after=%+v", state, reconciled)
+			}
+		})
+	}
+}
+
+func TestMovementWaitsForAuthoredSelectedShipBeforeAcceptingInput(t *testing.T) {
+	now := time.Unix(1, 0)
+	g := &game{input: gameclient.NewDestinationInput(), flights: map[string]*gameclient.Flight{"me": {State: movement.State{UpdatedAt: now}}}}
+	if _, sent := g.updateDestinationInput("me", true, true, movement.Point{X: 1000}, false, now); sent {
+		t.Fatal("movement sent before the selected authored ship was known")
+	}
+	g.currentShipID = "selected"
+	g.content.ships = []session.ShipDefinition{{ID: "selected", Speed: 120}}
+	if _, sent := g.updateDestinationInput("me", false, true, movement.Point{X: 1001}, false, now.Add(time.Second)); sent {
+		t.Fatal("gated press became movement without a new world press")
+	}
+	if _, sent := g.updateDestinationInput("me", true, true, movement.Point{X: 1002}, false, now.Add(2*time.Second)); !sent {
+		t.Fatal("new press did not predict after selected ship initialization")
+	}
+}
+
+func TestHeldMovementAdvancesEveryFrameBetweenBoundedSends(t *testing.T) {
+	for _, speed := range []float64{120, 420} {
+		for _, fps := range []int{60, 120, 144} {
+			t.Run(fmt.Sprintf("%.0f_gu_%d_fps", speed, fps), func(t *testing.T) {
+				started := time.Unix(1, 0)
+				g := &game{
+					input:         gameclient.NewDestinationInput(),
+					flights:       map[string]*gameclient.Flight{"me": {State: movement.State{UpdatedAt: started}}},
+					currentShipID: "selected",
+					content:       sessionContent{ships: []session.ShipDefinition{{ID: "selected", Speed: speed}}},
+				}
+				if _, sent := g.updateDestinationInput("me", true, true, movement.Point{X: 10000}, false, started); !sent {
+					t.Fatal("initial movement was not accepted")
+				}
+				previousPosition := 0.0
+				lastSent, sends := started, 1
+				frameStep := time.Second / time.Duration(fps)
+				for frame := 1; frame <= fps/2; frame++ {
+					at := started.Add(time.Duration(frame) * frameStep)
+					cursor := movement.Point{X: 10000 + float64(frame)}
+					point, sent := g.updateDestinationInput("me", false, true, cursor, false, at)
+					if sent {
+						if at.Sub(lastSent) < 100*time.Millisecond {
+							t.Fatalf("send interval = %s, want at least 100ms", at.Sub(lastSent))
+						}
+						lastSent, sends = at, sends+1
+						wireX, wireY := movement.Quantize(movement.Point{X: speed * at.Sub(started).Seconds()})
+						g.flights["me"].Correct(movement.State{
+							Position: movement.Dequantize(wireX, wireY), Destination: point, Speed: speed, UpdatedAt: at,
+						}, at)
+					}
+					position := g.flights["me"].State.At(at).Position.X
+					if position <= previousPosition {
+						t.Fatalf("frame %d position = %v after %v; movement did not advance continuously", frame, position, previousPosition)
+					}
+					previousPosition = position
+				}
+				if sends < 4 || sends > 6 {
+					t.Fatalf("held movement sends = %d over 500ms, want bounded 10Hz cadence", sends)
+				}
+			})
+		}
+	}
+}
+
 func TestConnectedShipVisualUsesAuthoritativeSelectedShipWhereKnown(t *testing.T) {
 	ships := []session.ShipDefinition{{ID: "starter", Visual: "images/ships/starter.png"}}
 	if got := shipVisualForEntity("player-entity", "player-entity", "starter", ships); got != "images/ships/starter.png" {

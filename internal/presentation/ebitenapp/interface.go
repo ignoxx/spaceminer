@@ -138,14 +138,14 @@ func (s *frameStats) finish(now time.Time) {
 	s.Frames++
 }
 
-func diagnosticLines(fps float64, update, draw, ping time.Duration, inboundMessages, inboundBytes uint64, subscribed int, content string) []string {
+func diagnosticLines(fps float64, update, draw, ping time.Duration, inboundMessages, inboundBytes uint64, subscribed int, content, correction string) []string {
 	return []string{
 		fmt.Sprintf("FPS %.0f  FRAME %.2f ms", fps, durationMillis(update+draw)),
 		fmt.Sprintf("UPDATE %.2f ms  DRAW %.2f ms", durationMillis(update), durationMillis(draw)),
 		fmt.Sprintf("PING %.0f ms", durationMillis(ping)),
 		fmt.Sprintf("TRAFFIC IN %d msg / %d B  OUT unavailable", inboundMessages, inboundBytes), fmt.Sprintf("ENTITIES %d subscribed  VISIBLE/DRAWN unavailable", subscribed),
 		"INTEREST server-filtered  GRID unavailable", "CONTENT " + content,
-		"CORRECTIONS unavailable",
+		"CORRECTION " + correction,
 	}
 }
 func durationMillis(v time.Duration) float64 { return float64(v) / float64(time.Millisecond) }

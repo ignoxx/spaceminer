@@ -241,7 +241,13 @@ func mapPoint(point, center movement.Point, radius float64, area rectangle) (flo
 func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
 	fillPanel(screen, r, p.panel, p.muted)
 	messages, bytes := g.session.InboundTraffic()
-	lines := diagnosticLines(g.frame.FPS, g.frame.Update, g.frame.Draw, g.session.RTT(), messages, bytes, len(g.flights)+len(g.asteroids), g.session.Initial.Content.Version)
+	correction := "unavailable in production"
+	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
+		if value, available := flight.CorrectionDiagnostics(); available {
+			correction = fmt.Sprintf("#%d %s  error %.2f GU  applied %.2f GU", value.Count, value.Kind, value.ErrorDistance, value.AppliedDistance)
+		}
+	}
+	lines := diagnosticLines(g.frame.FPS, g.frame.Update, g.frame.Draw, g.session.RTT(), messages, bytes, len(g.flights)+len(g.asteroids), g.session.Initial.Content.Version, correction)
 	for i, line := range lines {
 		drawText(screen, line, float64(r.x+18), float64(r.y+16+float32(i)*28), .95*g.settings.TextScale, p.text)
 	}
