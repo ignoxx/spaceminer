@@ -153,15 +153,23 @@ func TestStaleAuthoritativeMovementCannotReplaceNewerState(t *testing.T) {
 	}, newerAt) {
 		t.Fatal("newer state was rejected")
 	}
-	for _, staleAt := range []time.Time{startedAt.Add(500 * time.Millisecond), newerAt} {
-		if flight.ApplyAuthoritative(movement.State{
-			Position: movement.Point{X: 50}, Destination: movement.Point{X: -500}, Speed: 120, UpdatedAt: staleAt,
-		}, newerAt.Add(time.Second)) {
-			t.Fatalf("non-newer state at %s was accepted", staleAt)
-		}
-		if flight.State.Destination != newerDestination {
-			t.Fatalf("stale state replaced destination with %+v", flight.State.Destination)
-		}
+	staleAt := startedAt.Add(500 * time.Millisecond)
+	if flight.ApplyAuthoritative(movement.State{
+		Position: movement.Point{X: 50}, Destination: movement.Point{X: -500}, Speed: 120, UpdatedAt: staleAt,
+	}, newerAt.Add(time.Second)) {
+		t.Fatalf("stale state at %s was accepted", staleAt)
+	}
+	if flight.State.Destination != newerDestination {
+		t.Fatalf("stale state replaced destination with %+v", flight.State.Destination)
+	}
+	equalTimestampDestination := movement.Point{X: 750}
+	if !flight.ApplyAuthoritative(movement.State{
+		Position: movement.Point{X: 100}, Destination: equalTimestampDestination, Speed: 120, UpdatedAt: newerAt,
+	}, newerAt) {
+		t.Fatal("later-delivered state with the same wire timestamp was rejected")
+	}
+	if flight.State.Destination != equalTimestampDestination {
+		t.Fatalf("equal-timestamp state destination = %+v, want %+v", flight.State.Destination, equalTimestampDestination)
 	}
 }
 

@@ -66,7 +66,11 @@ func (f *Flight) Predict(destination movement.Point, speed float64, now time.Tim
 // from the authoritative start and timestamp, while retaining any forward
 // progress already rendered since the preceding idle state.
 func (f *Flight) ApplyAuthoritative(authoritative movement.State, now time.Time) bool {
-	if !f.lastAuthoritative.IsZero() && !authoritative.UpdatedAt.After(f.lastAuthoritative) {
+	// WebSocket delivery is ordered, while authoritative timestamps have
+	// millisecond wire precision. Equal timestamps can therefore represent
+	// distinct states in their authoritative delivery order; only an older
+	// timestamp proves that an update is stale.
+	if !f.lastAuthoritative.IsZero() && authoritative.UpdatedAt.Before(f.lastAuthoritative) {
 		return false
 	}
 	previous := f.State.At(now)
