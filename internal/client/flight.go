@@ -44,12 +44,22 @@ func (p *TravelPresentation) ApplyAuthoritative(update *spaceminerpb.MovementUpd
 const (
 	ModerateCorrectionDistance = 2.0
 	SevereCorrectionDistance   = 20.0
+	// RemoteCorrectionDuration smooths a moderate authoritative correction
+	// across multiple rendered frames. It is deliberately independent of the
+	// 100 ms movement-intent publication interval. Larger corrections caused
+	// by a destination replacement take longer so correction speed stays
+	// bounded.
+	RemoteCorrectionDuration     = 150 * time.Millisecond
+	MaximumRemoteCorrectionSpeed = 420.0
 )
 
 type Flight struct {
 	diagnostics       flightDiagnostics
 	lastAuthoritative time.Time
 	localTimeAnchor   time.Time
+	renderOffset      movement.Point
+	renderOffsetAt    time.Time
+	renderOffsetFor   time.Duration
 	serverTimeAnchor  time.Time
 	State             movement.State
 }
@@ -64,8 +74,33 @@ func NewAuthoritativeFlight(state movement.State, receivedAt time.Time) *Flight 
 }
 
 func (f *Flight) Predict(destination movement.Point, speed float64, now time.Time) {
-	f.State = f.State.At(now)
+	f.State = f.At(now)
 	f.State.Destination, f.State.Speed, f.State.UpdatedAt = destination, speed, now
+	f.clearRenderOffset()
+}
+
+// At returns the frame-time presentation state. Authoritative travel continues
+// analytically between movement events, while a moderate correction offset is
+// removed over a bounded interval instead of being applied in one rendered
+// frame.
+func (f *Flight) At(now time.Time) movement.State {
+	state := f.State.At(now)
+	if f.renderOffset == (movement.Point{}) {
+		return state
+	}
+	factor := 1.0
+	if f.renderOffsetFor > 0 {
+		elapsed := now.Sub(f.renderOffsetAt)
+		switch {
+		case elapsed >= f.renderOffsetFor:
+			return state
+		case elapsed > 0:
+			factor -= float64(elapsed) / float64(f.renderOffsetFor)
+		}
+	}
+	state.Position.X += f.renderOffset.X * factor
+	state.Position.Y += f.renderOffset.Y * factor
+	return state
 }
 
 // ApplyAuthoritative accepts only movement states newer than the last server
@@ -83,18 +118,46 @@ func (f *Flight) ApplyAuthoritative(authoritative movement.State, receivedAt tim
 	if f.serverTimeAnchor.IsZero() {
 		f.serverTimeAnchor, f.localTimeAnchor = authoritative.UpdatedAt, receivedAt
 	}
-	previous := f.State.At(receivedAt)
+	previous := f.At(receivedAt)
 	f.lastAuthoritative = authoritative.UpdatedAt
 	authoritative.UpdatedAt = f.localTimeAnchor.Add(authoritative.UpdatedAt.Sub(f.serverTimeAnchor))
 	if previous.Speed <= 0 && authoritative.Speed > 0 {
 		reconstructed := authoritative.At(receivedAt)
 		reconstructed.Position = forwardPosition(previous.Position, reconstructed.Position, authoritative)
 		reconstructed.UpdatedAt = receivedAt
-		f.State = reconstructed
+		f.reconcileRemote(previous, reconstructed, receivedAt)
 		return true
 	}
-	f.Correct(authoritative, receivedAt)
+	f.reconcileRemote(previous, authoritative.At(receivedAt), receivedAt)
 	return true
+}
+
+func (f *Flight) reconcileRemote(previous, server movement.State, now time.Time) {
+	errorX := previous.Position.X - server.Position.X
+	errorY := previous.Position.Y - server.Position.Y
+	errorDistance := math.Hypot(errorX, errorY)
+	destinationReplaced := previous.Speed > 0 && server.Speed > 0 && previous.Destination != server.Destination
+	f.State = server
+	f.clearRenderOffset()
+	switch {
+	case server.Speed == 0 || (errorDistance >= SevereCorrectionDistance && !destinationReplaced):
+		kind := CorrectionSevereSnap
+		if server.Speed == 0 {
+			kind = CorrectionIdleSnap
+		}
+		f.recordCorrection(errorDistance, errorDistance, kind)
+	case errorDistance >= ModerateCorrectionDistance || destinationReplaced:
+		f.renderOffset = movement.Point{X: errorX, Y: errorY}
+		f.renderOffsetAt = now
+		f.renderOffsetFor = max(RemoteCorrectionDuration, time.Duration(errorDistance/MaximumRemoteCorrectionSpeed*float64(time.Second)))
+		f.recordCorrection(errorDistance, errorDistance, CorrectionGradual)
+	default:
+		// Small moving errors remain as a constant presentation offset until a
+		// later correction or authoritative idle state, as required by ADR 0012.
+		f.renderOffset = movement.Point{X: errorX, Y: errorY}
+		f.renderOffsetAt = now
+		f.recordCorrection(errorDistance, 0, CorrectionTolerated)
+	}
 }
 
 func forwardPosition(previous, reconstructed movement.Point, authoritative movement.State) movement.Point {
@@ -117,9 +180,10 @@ func forwardPosition(previous, reconstructed movement.Point, authoritative movem
 }
 
 func (f *Flight) Correct(authoritative movement.State, now time.Time) {
-	local := f.State.At(now)
+	local := f.At(now)
 	server := authoritative.At(now)
 	errorDistance := math.Hypot(local.Position.X-server.Position.X, local.Position.Y-server.Position.Y)
+	f.clearRenderOffset()
 	switch {
 	case errorDistance >= SevereCorrectionDistance || server.Speed == 0:
 		f.State = server
@@ -139,6 +203,12 @@ func (f *Flight) Correct(authoritative movement.State, now time.Time) {
 		f.State = local
 		f.recordCorrection(errorDistance, 0, CorrectionTolerated)
 	}
+}
+
+func (f *Flight) clearRenderOffset() {
+	f.renderOffset = movement.Point{}
+	f.renderOffsetAt = time.Time{}
+	f.renderOffsetFor = 0
 }
 
 type DestinationInput struct {
