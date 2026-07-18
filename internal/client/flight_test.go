@@ -98,23 +98,26 @@ func TestFlightCorrectionThresholds(t *testing.T) {
 }
 
 func TestRemoteMovementStartReconstructsWithoutDestinationTeleport(t *testing.T) {
-	idleAt := time.Unix(10, 0)
-	flight := NewAuthoritativeFlight(movement.State{
-		Position: movement.Point{X: 40}, Destination: movement.Point{X: 40}, UpdatedAt: idleAt,
-	}, idleAt)
-	startedAt := idleAt.Add(time.Second)
-	destination := movement.Point{X: 1000}
-	if !flight.ApplyAuthoritative(movement.State{
-		Position: movement.Point{X: 40}, Destination: destination, Speed: 120, UpdatedAt: startedAt,
-	}, startedAt.Add(100*time.Millisecond)) {
-		t.Fatal("new movement start was rejected")
-	}
-	got := flight.State.Position.X
-	if got != 52 {
-		t.Fatalf("delivery reconstructed position = %v, want 52 from authoritative start and timestamp", got)
-	}
-	if got == destination.X {
-		t.Fatal("movement-start delivery teleported to destination")
+	serverIdleAt := time.Unix(10, 0)
+	for _, clientIdleAt := range []time.Time{time.Unix(-10_000, 0), time.Unix(10_000, 0)} {
+		flight := NewAuthoritativeFlight(movement.State{
+			Position: movement.Point{X: 40}, Destination: movement.Point{X: 40}, UpdatedAt: serverIdleAt,
+		}, clientIdleAt)
+		serverStartedAt := serverIdleAt.Add(time.Second)
+		clientDeliveredAt := clientIdleAt.Add(1100 * time.Millisecond)
+		destination := movement.Point{X: 1000}
+		if !flight.ApplyAuthoritative(movement.State{
+			Position: movement.Point{X: 40}, Destination: destination, Speed: 120, UpdatedAt: serverStartedAt,
+		}, clientDeliveredAt) {
+			t.Fatal("new movement start was rejected")
+		}
+		got := flight.State.Position.X
+		if got != 52 {
+			t.Fatalf("client clock %s: delivery reconstructed position = %v, want 52 from anchored server elapsed time", clientIdleAt, got)
+		}
+		if got == destination.X {
+			t.Fatalf("client clock %s: movement-start delivery teleported to destination", clientIdleAt)
+		}
 	}
 }
 
@@ -189,5 +192,21 @@ func TestRemoteMovementStartDoesNotRewindPreviouslyRenderedPosition(t *testing.T
 	}
 	if got := flight.State.At(startedAt.Add(100 * time.Millisecond)).Position.X; got <= 12 || got >= 1000 {
 		t.Fatalf("movement after start = %v, want forward travel without destination jump", got)
+	}
+}
+
+func TestRemoteMovementStartCorrectsSevereForwardDivergence(t *testing.T) {
+	serverIdleAt := time.Unix(50, 0)
+	clientIdleAt := time.Unix(5000, 0)
+	flight := NewAuthoritativeFlight(movement.State{
+		Position: movement.Point{X: 900}, Destination: movement.Point{X: 900}, UpdatedAt: serverIdleAt,
+	}, clientIdleAt)
+	if !flight.ApplyAuthoritative(movement.State{
+		Position: movement.Point{}, Destination: movement.Point{X: 1000}, Speed: 120, UpdatedAt: serverIdleAt.Add(time.Second),
+	}, clientIdleAt.Add(1100*time.Millisecond)) {
+		t.Fatal("movement start was rejected")
+	}
+	if got := flight.State.Position.X; got != 12 {
+		t.Fatalf("severe forward divergence retained stale rendered position %v, want decisive correction to 12", got)
 	}
 }

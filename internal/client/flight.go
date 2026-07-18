@@ -49,11 +49,18 @@ const (
 type Flight struct {
 	diagnostics       flightDiagnostics
 	lastAuthoritative time.Time
+	localTimeAnchor   time.Time
+	serverTimeAnchor  time.Time
 	State             movement.State
 }
 
-func NewAuthoritativeFlight(state movement.State, now time.Time) *Flight {
-	return &Flight{State: state.At(now), lastAuthoritative: state.UpdatedAt}
+func NewAuthoritativeFlight(state movement.State, receivedAt time.Time) *Flight {
+	serverTime := state.UpdatedAt
+	state.UpdatedAt = receivedAt
+	return &Flight{
+		State: state, lastAuthoritative: serverTime,
+		localTimeAnchor: receivedAt, serverTimeAnchor: serverTime,
+	}
 }
 
 func (f *Flight) Predict(destination movement.Point, speed float64, now time.Time) {
@@ -65,7 +72,7 @@ func (f *Flight) Predict(destination movement.Point, speed float64, now time.Tim
 // state seen for this ship. A remote ship beginning travel is reconstructed
 // from the authoritative start and timestamp, while retaining any forward
 // progress already rendered since the preceding idle state.
-func (f *Flight) ApplyAuthoritative(authoritative movement.State, now time.Time) bool {
+func (f *Flight) ApplyAuthoritative(authoritative movement.State, receivedAt time.Time) bool {
 	// WebSocket delivery is ordered, while authoritative timestamps have
 	// millisecond wire precision. Equal timestamps can therefore represent
 	// distinct states in their authoritative delivery order; only an older
@@ -73,16 +80,20 @@ func (f *Flight) ApplyAuthoritative(authoritative movement.State, now time.Time)
 	if !f.lastAuthoritative.IsZero() && authoritative.UpdatedAt.Before(f.lastAuthoritative) {
 		return false
 	}
-	previous := f.State.At(now)
+	if f.serverTimeAnchor.IsZero() {
+		f.serverTimeAnchor, f.localTimeAnchor = authoritative.UpdatedAt, receivedAt
+	}
+	previous := f.State.At(receivedAt)
 	f.lastAuthoritative = authoritative.UpdatedAt
+	authoritative.UpdatedAt = f.localTimeAnchor.Add(authoritative.UpdatedAt.Sub(f.serverTimeAnchor))
 	if previous.Speed <= 0 && authoritative.Speed > 0 {
-		reconstructed := authoritative.At(now)
+		reconstructed := authoritative.At(receivedAt)
 		reconstructed.Position = forwardPosition(previous.Position, reconstructed.Position, authoritative)
-		reconstructed.UpdatedAt = now
+		reconstructed.UpdatedAt = receivedAt
 		f.State = reconstructed
 		return true
 	}
-	f.Correct(authoritative, now)
+	f.Correct(authoritative, receivedAt)
 	return true
 }
 
@@ -98,7 +109,8 @@ func forwardPosition(previous, reconstructed movement.Point, authoritative movem
 	previousProgress := previousX*ux + previousY*uy
 	reconstructedProgress := (reconstructed.X-authoritative.Position.X)*ux + (reconstructed.Y-authoritative.Position.Y)*uy
 	crossTrack := math.Abs(previousX*uy - previousY*ux)
-	if crossTrack <= ModerateCorrectionDistance && previousProgress > reconstructedProgress && previousProgress < distance {
+	forwardLead := previousProgress - reconstructedProgress
+	if crossTrack <= ModerateCorrectionDistance && forwardLead > 0 && forwardLead < SevereCorrectionDistance && previousProgress < distance {
 		return previous
 	}
 	return reconstructed
