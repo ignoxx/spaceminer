@@ -1,6 +1,6 @@
 id = "starter"
 name = "Starter Ship"
-description = "Development fixture for the GDC-defined starter ship."
+description = "The starter ship available to every account."
 role = "starter"
 visual = "images/ships/starter.png"
 speed = 120

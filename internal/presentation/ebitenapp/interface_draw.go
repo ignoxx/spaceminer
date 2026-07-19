@@ -264,7 +264,7 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 	biomeRows := 0
 	for _, biome := range g.content.biomes {
 		if _, known := g.personalMap.Biomes[biome.ID]; known && biomeRows < maxBiomeRows {
-			drawText(screen, "◇ "+elide(biome.Name, 26), float64(x), float64(biomeY), .95*s, p.text)
+			drawText(screen, elide(biome.Name, 26), float64(x), float64(biomeY), .95*s, p.text)
 			biomeY += 22
 			biomeRows++
 		}
