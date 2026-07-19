@@ -86,7 +86,7 @@ func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome 
 		cargoUsed, cargoCapacity = g.cargo.Used, g.cargo.Capacity
 	}
 	bar("CARGO", r.y+140, float64(cargoUsed), float64(cargoCapacity), p.text)
-	drawText(screen, fmt.Sprintf("RADIATION %.1f  ◇  CREDITS %d", radiation, g.credits), float64(r.x+24), float64(r.y+180), 1.1*s, p.amber)
+	drawText(screen, fmt.Sprintf("RADIATION %.1f  ·  CREDITS %d", radiation, g.credits), float64(r.x+24), float64(r.y+180), 1.1*s, p.amber)
 	drawText(screen, "TARGET "+target+targetHP+"  ·  "+miningState, float64(r.x+24), float64(r.y+210), 1.1*s, p.text)
 	if g.miningRejection != "" {
 		drawText(screen, "MINING BLOCKED  ·  "+g.miningRejection, float64(r.x+24), float64(r.y+242), 1.05*s, p.amber)
@@ -113,7 +113,7 @@ func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 	for i, m := range g.chat[start:] {
 		marker := ""
 		if m.AccountId == g.selectedChatAccount {
-			marker = "▶ "
+			marker = "SELECTED · "
 		}
 		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+20), float64(r.y+48+float32(i)*24), textScale, p.text)
 	}
@@ -131,7 +131,7 @@ func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 			for i, mute := range g.activeMutes[muteStart:muteEnd] {
 				marker := ""
 				if mute.AccountId == g.selectedChatAccount {
-					marker = "▶ "
+					marker = "SELECTED · "
 				}
 				drawText(screen, fmt.Sprintf("%s%s  ·  until %s", marker, mute.DisplayName, time.UnixMilli(mute.ExpiresAtMillis).Format("15:04")), float64(r.x+20), float64(startY+20+float32(i)*22), .82*textScale, p.text)
 			}
@@ -323,7 +323,7 @@ func (g *game) drawNotifications(screen *ebiten.Image, area rectangle, p uiPalet
 
 func drawNotificationCard(screen *ebiten.Image, r rectangle, kind notificationKind, message string, p uiPalette, scale float64) {
 	vector.FillRect(screen, r.x, r.y, r.width, r.height, p.panel, false)
-	drawText(screen, string(kind)+"  ◆", float64(r.x+20), float64(r.y+10), .9*scale, p.amber)
+	drawText(screen, string(kind), float64(r.x+20), float64(r.y+10), .9*scale, p.amber)
 	drawText(screen, message, float64(r.x+20), float64(r.y+32), scale, p.text)
 }
 

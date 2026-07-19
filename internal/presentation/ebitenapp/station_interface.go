@@ -10,6 +10,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
+	"github.com/ignoxx/spaceminer/internal/presentation"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
@@ -156,7 +157,7 @@ func (g *game) drawExpeditionSummary(screen *ebiten.Image, r rectangle, p uiPale
 	}
 	for _, id := range v.NewDiscoveryIds {
 		resource, _ := g.resource(id)
-		drawText(screen, "NEW ◆ "+resource.Name, float64(r.x), float64(y), s, p.amber)
+		drawText(screen, "NEW DISCOVERY · "+resource.Name, float64(r.x), float64(y), s, p.amber)
 		y += 28
 	}
 	drawText(screen, fmt.Sprintf("Collection %d discovered", len(v.DiscoveryIds)), float64(r.x), float64(y+12), .92*s, p.muted)
@@ -211,7 +212,7 @@ func (g *game) drawHangar(screen *ebiten.Image, r rectangle, p uiPalette) {
 	vector.StrokeLine(screen, x-18, r.y, x-18, r.y+r.height, 1, p.cyanSoft, true)
 	drawText(screen, selected.Name, float64(x), float64(r.y), 1.35*s, p.text)
 	drawText(screen, elide(selected.Role+" · "+selected.Description, 76), float64(x), float64(r.y+36), .95*s, p.muted)
-	drawText(screen, "[ASSET PLACEHOLDER]  "+selected.Visual, float64(x), float64(r.y+80), .9*s, p.amber)
+	g.drawPresentationObject(screen, presentation.Point{X: r.x + r.width - 70, Y: r.y + 105}, 96, selected.Name, selected.Visual, p.cyan, p)
 	stats := []string{fmt.Sprintf("Speed %.0f", selected.Speed), fmt.Sprintf("Cargo %d CU", selected.CargoCapacity), fmt.Sprintf("Hull %.0f", selected.MaxHull), fmt.Sprintf("Battery %.0f  ·  regen %.1f/s", selected.BatteryCapacity, selected.EnergyRegeneration), fmt.Sprintf("Mining %.1f  ·  range %.0f  ·  drill %.1f", selected.MiningSpeed, selected.MiningRange, selected.DrillStrength), fmt.Sprintf("Radiation resistance %.1f", selected.RadiationResistance)}
 	for i, line := range stats {
 		drawText(screen, line, float64(x), float64(r.y+130+float32(i)*30), s, p.text)
@@ -259,12 +260,12 @@ func (g *game) drawJournal(screen *ebiten.Image, r rectangle, p uiPalette) {
 		if ok {
 			name = resource.Name
 		}
-		drawText(screen, "◆ "+name, float64(r.x), float64(y), s, p.text)
+		drawText(screen, name, float64(r.x), float64(y), s, p.text)
 		y += 28
 	}
 	unknown := max(0, len(g.content.resources)-len(g.station.DiscoveryIds))
 	if unknown > 0 {
-		drawText(screen, fmt.Sprintf("◇ %d undiscovered entries", unknown), float64(r.x), float64(y), s, p.muted)
+		drawText(screen, fmt.Sprintf("UNDISCOVERED · %d entries", unknown), float64(r.x), float64(y), s, p.muted)
 	}
 	x := r.x + r.width*.52
 	drawText(screen, "ACHIEVEMENTS & TITLES", float64(x), float64(r.y+100), .95*s, p.cyan)
@@ -328,7 +329,7 @@ func (g *game) drawProfile(screen *ebiten.Image, r rectangle, p uiPalette) {
 	drawText(screen, elide(v.DisplayName, 42), float64(r.x), float64(r.y+58), 1.45*s, p.text)
 	drawText(screen, title, float64(r.x), float64(r.y+98), 1.0*s, p.amber)
 	drawText(screen, "CURRENT SHIP  "+ship.Name, float64(r.x), float64(r.y+160), 1.05*s, p.cyan)
-	drawText(screen, "[ASSET PLACEHOLDER]  "+ship.Visual, float64(r.x), float64(r.y+198), .9*s, p.amber)
+	g.drawPresentationObject(screen, presentation.Point{X: r.x + 55, Y: r.y + 210}, 80, ship.Name, ship.Visual, p.cyan, p)
 	lines := []string{fmt.Sprintf("Lifetime score  %d", v.LifetimeScore), fmt.Sprintf("Ships collected  %d", v.ShipsCollected), fmt.Sprintf("Discoveries collected  %d", v.DiscoveriesCollected), fmt.Sprintf("Furthest expedition  %.0f gu", v.FurthestExpedition), fmt.Sprintf("Largest haul  %d CU", v.LargestCargoHaul)}
 	for i, line := range lines {
 		drawText(screen, line, float64(r.x+r.width*.52), float64(r.y+78+float32(i)*40), 1.05*s, p.text)
