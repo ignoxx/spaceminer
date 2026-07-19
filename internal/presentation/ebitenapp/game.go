@@ -53,6 +53,7 @@ type game struct {
 	activeMutes         []*spaceminerpb.ActiveMute
 	chatAdministrator   bool
 	mining              *spaceminerpb.PlayerMiningState
+	miningRejection     string
 	cargo               *spaceminerpb.CargoUpdate
 	station             *spaceminerpb.StationState
 	expeditionSummary   *spaceminerpb.ExpeditionSummary
@@ -244,6 +245,10 @@ func (g *game) Update() error {
 			}
 			if event.PlayerMining != nil {
 				g.applyMiningState(event.PlayerMining)
+				continue
+			}
+			if event.MiningCommandRejected != nil {
+				g.miningRejection = event.MiningCommandRejected.Reason
 				continue
 			}
 			if event.Cargo != nil {
@@ -636,6 +641,9 @@ func (g *game) applyMiningState(next *spaceminerpb.PlayerMiningState) {
 	}
 	if next.MiningActive && (g.mining == nil || !g.mining.MiningActive) {
 		g.triggerCue(assets.CueMining)
+	}
+	if g.mining == nil || next.TargetAsteroidId != g.mining.TargetAsteroidId || !next.MiningIntent || next.MiningActive {
+		g.miningRejection = ""
 	}
 	g.mining = next
 }

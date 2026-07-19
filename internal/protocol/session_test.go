@@ -307,6 +307,14 @@ func TestExplicitMiningCommandsRoundTrip(t *testing.T) {
 	if err != nil || !stopped.StopMining {
 		t.Fatalf("StopMining = %+v, %v", stopped, err)
 	}
+	rejectedBytes, err := MarshalMiningCommandRejected("asteroid is out of mining range")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejected, err := UnmarshalServer(rejectedBytes)
+	if err != nil || rejected.GetMiningCommandRejected().GetReason() != "asteroid is out of mining range" {
+		t.Fatalf("MiningCommandRejected = %+v, %v", rejected, err)
+	}
 }
 
 func TestSharedAsteroidAndMiningUpdatesContainNoPrivateLootData(t *testing.T) {
