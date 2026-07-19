@@ -193,7 +193,8 @@ func (w *worldActor) selectTarget(ctx *actor.Context, sessionID, asteroidID stri
 		return
 	}
 	if asteroidID != "" {
-		if _, exists := w.asteroids[asteroidID]; !exists {
+		if _, exists := w.asteroids[asteroidID]; !exists || !connected.asteroids[asteroidID] {
+			ctx.Send(connected.actor, MiningCommandRejected{Reason: "invalid asteroid target"})
 			return
 		}
 	}
@@ -217,12 +218,23 @@ func (w *worldActor) setMiningIntent(ctx *actor.Context, sessionID string, reque
 	wasActive := player.MiningActive
 	var changed bool
 	if requested {
+		asteroid := w.asteroids[player.TargetID]
+		if player.TargetID == "" {
+			ctx.Send(connected.actor, MiningCommandRejected{Reason: "no asteroid selected"})
+			return
+		}
+		if asteroid == nil || !connected.asteroids[player.TargetID] {
+			ctx.Send(connected.actor, MiningCommandRejected{Reason: "invalid asteroid target"})
+			return
+		}
 		changed = player.StartMining()
 		if changed {
-			if asteroid := w.asteroids[player.TargetID]; asteroid != nil {
-				player.Position = w.ships[connected.shipID].At(time.Now()).Position
-				loot := w.lootFor(asteroid.FamilyID)
-				mining.Step(player, asteroid, loot, 0, time.Now(), w.random)
+			now := time.Now()
+			player.Position = w.ships[connected.shipID].At(now).Position
+			loot := w.lootFor(asteroid.FamilyID)
+			mining.Step(player, asteroid, loot, 0, now, w.random)
+			if !player.MiningActive {
+				ctx.Send(connected.actor, MiningCommandRejected{Reason: miningUnavailableReason(player, asteroid, len(loot) > 0)})
 			}
 		}
 	} else {
@@ -234,6 +246,25 @@ func (w *worldActor) setMiningIntent(ctx *actor.Context, sessionID string, reque
 	ctx.Send(connected.actor, playerMiningUpdate(player))
 	if wasActive != player.MiningActive {
 		w.publishMining(ctx, MiningStateUpdate{ShipID: connected.shipID, AsteroidID: player.TargetID, Active: player.MiningActive})
+	}
+}
+
+func miningUnavailableReason(player *mining.Player, asteroid *mining.Asteroid, hasLoot bool) string {
+	switch {
+	case asteroid.HP == 0:
+		return "asteroid is depleted"
+	case player.CargoUsed >= player.CargoCapacity:
+		return "cargo is full"
+	case player.Energy <= 0:
+		return "insufficient energy"
+	case player.MiningSpeed <= 0 || player.MiningRange <= 0 || player.DrillStrength <= 0 || player.MiningEnergyPerSecond <= 0:
+		return "mining systems are unavailable"
+	case !hasLoot:
+		return "asteroid resources are unavailable"
+	case pointDistance(player.Position, asteroid.Position) > player.MiningRange:
+		return "asteroid is out of mining range"
+	default:
+		return "mining is unavailable"
 	}
 }
 

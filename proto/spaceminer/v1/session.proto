@@ -94,6 +94,7 @@ message ServerEnvelope {
     StationState station_state = 29;
     ExpeditionSummary expedition_summary = 30;
     ChatPermissions chat_permissions = 31;
+    MiningCommandRejected mining_command_rejected = 32;
   }
 }
 
@@ -396,3 +397,4 @@ message PersonalMap {
   repeated SavedCoordinate destinations = 4;
   repeated SavedCoordinate markers = 5;
 }
+message MiningCommandRejected { string reason = 1; }

@@ -32,6 +32,22 @@ func TestAsteroidHitTestingUsesWorldCoordinates(t *testing.T) {
 	}
 }
 
+func TestAuthoritativeMiningProgressClearsStaleRejection(t *testing.T) {
+	g := &game{
+		mining:          &spaceminerpb.PlayerMiningState{TargetAsteroidId: "old"},
+		miningRejection: "asteroid is out of mining range",
+	}
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{TargetAsteroidId: "new"})
+	if g.miningRejection != "" {
+		t.Fatalf("target change retained rejection %q", g.miningRejection)
+	}
+	g.miningRejection = "insufficient energy"
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{TargetAsteroidId: "new", MiningIntent: true, MiningActive: true})
+	if g.miningRejection != "" {
+		t.Fatalf("active mining retained rejection %q", g.miningRejection)
+	}
+}
+
 func TestShipHitTestingExcludesOwnShipAndCapturesOtherEntity(t *testing.T) {
 	now := time.Unix(1, 0)
 	flights := map[string]*gameclient.Flight{"me": {State: movement.State{Position: movement.Point{X: 0}, UpdatedAt: now}}, "other": {State: movement.State{Position: movement.Point{X: 100}, UpdatedAt: now}}}

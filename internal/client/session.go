@@ -28,30 +28,31 @@ type GameSession struct {
 }
 
 type EntityEvent struct {
-	Movement             *spaceminerpb.MovementUpdate
-	LeftEntityID         string
-	PublicContent        *session.PublicContent
-	Asteroid             *spaceminerpb.AsteroidState
-	PlayerMining         *spaceminerpb.PlayerMiningState
-	Mining               *spaceminerpb.MiningUpdate
-	Cargo                *spaceminerpb.CargoUpdate
-	Loot                 *spaceminerpb.LootUpdate
-	Progression          *spaceminerpb.AccountProgression
-	PersonalMap          *spaceminerpb.PersonalMap
-	SaleResult           *spaceminerpb.SaleResult
-	PurchaseResult       *spaceminerpb.PurchaseResult
-	ShipSelectionResult  *spaceminerpb.ShipSelectionResult
-	Profile              *spaceminerpb.PublicProfile
-	Leaderboard          *spaceminerpb.Leaderboard
-	ChatMessage          *spaceminerpb.ChatMessage
-	ChatRejected         *spaceminerpb.ChatRejected
-	ActiveMutes          *spaceminerpb.ActiveMutes
-	SafeLogoutResult     *spaceminerpb.SafeLogoutResult
-	Recovery             *spaceminerpb.RecoverySnapshot
-	ProgressNotification *spaceminerpb.ProgressNotification
-	StationState         *spaceminerpb.StationState
-	ExpeditionSummary    *spaceminerpb.ExpeditionSummary
-	ChatPermissions      *spaceminerpb.ChatPermissions
+	Movement              *spaceminerpb.MovementUpdate
+	LeftEntityID          string
+	PublicContent         *session.PublicContent
+	Asteroid              *spaceminerpb.AsteroidState
+	PlayerMining          *spaceminerpb.PlayerMiningState
+	Mining                *spaceminerpb.MiningUpdate
+	Cargo                 *spaceminerpb.CargoUpdate
+	Loot                  *spaceminerpb.LootUpdate
+	Progression           *spaceminerpb.AccountProgression
+	PersonalMap           *spaceminerpb.PersonalMap
+	SaleResult            *spaceminerpb.SaleResult
+	PurchaseResult        *spaceminerpb.PurchaseResult
+	ShipSelectionResult   *spaceminerpb.ShipSelectionResult
+	Profile               *spaceminerpb.PublicProfile
+	Leaderboard           *spaceminerpb.Leaderboard
+	ChatMessage           *spaceminerpb.ChatMessage
+	ChatRejected          *spaceminerpb.ChatRejected
+	MiningCommandRejected *spaceminerpb.MiningCommandRejected
+	ActiveMutes           *spaceminerpb.ActiveMutes
+	SafeLogoutResult      *spaceminerpb.SafeLogoutResult
+	Recovery              *spaceminerpb.RecoverySnapshot
+	ProgressNotification  *spaceminerpb.ProgressNotification
+	StationState          *spaceminerpb.StationState
+	ExpeditionSummary     *spaceminerpb.ExpeditionSummary
+	ChatPermissions       *spaceminerpb.ChatPermissions
 }
 
 // Authenticator supplies the provider-specific handshake message. A production
@@ -457,6 +458,9 @@ func (s *GameSession) readEvents() {
 		}
 		if v := envelope.GetChatRejected(); v != nil {
 			s.Events <- EntityEvent{ChatRejected: v}
+		}
+		if v := envelope.GetMiningCommandRejected(); v != nil {
+			s.Events <- EntityEvent{MiningCommandRejected: v}
 		}
 		if v := envelope.GetActiveMutes(); v != nil {
 			s.Events <- EntityEvent{ActiveMutes: v}

@@ -17,6 +17,7 @@ import (
 	gamecontent "github.com/ignoxx/spaceminer/internal/content"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/protocol"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
 func TestDevAuthEntersUniverseFromCompleteInitialState(t *testing.T) {
@@ -111,6 +112,160 @@ func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 			}
 		case <-ctx.Done():
 			t.Fatalf("results selected=%v purchased=%v profile=%v leaderboard=%v station=%v permissions=%v", selected, purchased, profile, leaderboard, station, permissions)
+		}
+	}
+}
+
+func TestConnectedClientCompletesAuthoritativeMiningLoopAndReceivesRejections(t *testing.T) {
+	app := startedTestApplication(t)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	connected, err := gameclient.Connect(ctx, websocketURL(server.URL), "mining-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connected.Close()
+
+	asteroids := map[string]*spaceminerpb.AsteroidState{}
+	var initialCargo uint32
+	for {
+		select {
+		case event := <-connected.Events:
+			if event.Asteroid != nil {
+				asteroids[event.Asteroid.AsteroidId] = event.Asteroid
+			}
+			if event.Cargo != nil {
+				initialCargo = event.Cargo.Used
+				goto initialStateRead
+			}
+		case <-ctx.Done():
+			t.Fatal("initial mining state was not received")
+		}
+	}
+
+initialStateRead:
+	if err := connected.StartMining(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningRejection(t, ctx, connected.Events, "no asteroid selected")
+	if err := connected.SelectTarget(ctx, "missing-asteroid"); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningRejection(t, ctx, connected.Events, "invalid asteroid target")
+
+	playerPosition := movement.Point{X: float64(connected.Initial.World.X), Y: float64(connected.Initial.World.Y)}
+	var inRange, outOfRange string
+	var initialHP uint32
+	for id, asteroid := range asteroids {
+		position := movement.Dequantize(asteroid.Position.X, asteroid.Position.Y)
+		distance := pointDistance(playerPosition, position)
+		switch {
+		case distance <= 180 && (inRange == "" || asteroid.RemainingHp < initialHP):
+			inRange, initialHP = id, asteroid.RemainingHp
+		case distance > 180 && outOfRange == "":
+			outOfRange = id
+		}
+	}
+	if inRange == "" || outOfRange == "" {
+		t.Fatalf("test world lacks representative asteroids: in_range=%q out_of_range=%q", inRange, outOfRange)
+	}
+
+	if err := connected.SelectTarget(ctx, outOfRange); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningTarget(t, ctx, connected.Events, outOfRange)
+	if err := connected.StartMining(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningRejection(t, ctx, connected.Events, "asteroid is out of mining range")
+
+	if err := connected.SelectTarget(ctx, inRange); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningTarget(t, ctx, connected.Events, inRange)
+	if err := connected.StartMining(ctx); err != nil {
+		t.Fatal(err)
+	}
+	active, hpDecreased, cargoIncreased := false, false, false
+	for !(active && hpDecreased && cargoIncreased) {
+		select {
+		case event := <-connected.Events:
+			if event.PlayerMining != nil && event.PlayerMining.TargetAsteroidId == inRange && event.PlayerMining.MiningActive {
+				active = true
+			}
+			if event.Asteroid != nil && event.Asteroid.AsteroidId == inRange && event.Asteroid.RemainingHp < initialHP {
+				hpDecreased = true
+			}
+			if event.Cargo != nil && event.Cargo.Used > initialCargo {
+				cargoIncreased = true
+			}
+		case <-ctx.Done():
+			t.Fatalf("mining loop active=%v hp_decreased=%v cargo_increased=%v", active, hpDecreased, cargoIncreased)
+		}
+	}
+
+	for {
+		select {
+		case event := <-connected.Events:
+			if event.Asteroid != nil && event.Asteroid.AsteroidId == inRange && event.Asteroid.Depleted {
+				goto depleted
+			}
+		case <-ctx.Done():
+			t.Fatal("selected asteroid did not deplete")
+		}
+	}
+
+depleted:
+	if err := connected.StopMining(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningStopped(t, ctx, connected.Events, inRange)
+	if err := connected.StartMining(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningRejection(t, ctx, connected.Events, "asteroid is depleted")
+}
+
+func waitForMiningRejection(t *testing.T, ctx context.Context, events <-chan gameclient.EntityEvent, reason string) {
+	t.Helper()
+	for {
+		select {
+		case event := <-events:
+			if event.MiningCommandRejected != nil && event.MiningCommandRejected.Reason == reason {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatalf("mining rejection %q was not received", reason)
+		}
+	}
+}
+
+func waitForMiningTarget(t *testing.T, ctx context.Context, events <-chan gameclient.EntityEvent, asteroidID string) {
+	t.Helper()
+	for {
+		select {
+		case event := <-events:
+			if event.PlayerMining != nil && event.PlayerMining.TargetAsteroidId == asteroidID {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatalf("authoritative target %q was not received", asteroidID)
+		}
+	}
+}
+
+func waitForMiningStopped(t *testing.T, ctx context.Context, events <-chan gameclient.EntityEvent, asteroidID string) {
+	t.Helper()
+	for {
+		select {
+		case event := <-events:
+			if event.PlayerMining != nil && event.PlayerMining.TargetAsteroidId == asteroidID && !event.PlayerMining.MiningIntent && !event.PlayerMining.MiningActive {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatalf("mining did not stop for %q", asteroidID)
 		}
 	}
 }

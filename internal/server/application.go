@@ -485,6 +485,7 @@ type worldResynchronized struct {
 }
 type universeEntryRejected struct{ reason string }
 type sessionReplaced struct{}
+type MiningCommandRejected struct{ Reason string }
 type moveTo struct {
 	sessionID   string
 	destination movement.Point
@@ -831,7 +832,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 	case selectTarget:
 		request := message.(selectTarget)
 		connected, exists := w.sessions[request.sessionID]
-		if !exists || (request.asteroidID != "" && w.asteroids[request.asteroidID] == nil) {
+		if !exists {
 			return
 		}
 		w.interruptAutopilot(connected.shipID, time.Now())

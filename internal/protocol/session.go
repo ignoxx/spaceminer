@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 12
+const CurrentCompatibilityVersion uint64 = 13
 
 type TravelMode uint8
 
@@ -259,6 +259,9 @@ func MarshalChatMessage(v ChatMessage) ([]byte, error) {
 }
 func MarshalChatRejected(reason string) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ChatRejected{ChatRejected: &spaceminerpb.ChatRejected{Reason: reason}}})
+}
+func MarshalMiningCommandRejected(reason string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_MiningCommandRejected{MiningCommandRejected: &spaceminerpb.MiningCommandRejected{Reason: reason}}})
 }
 func MarshalActiveMutes(values []ActiveMute) ([]byte, error) {
 	mutes := make([]*spaceminerpb.ActiveMute, len(values))

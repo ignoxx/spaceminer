@@ -193,6 +193,11 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue chat rejection")
 		}
+	case MiningCommandRejected:
+		payload, err := protocol.MarshalMiningCommandRejected(message.Reason)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue mining command rejection")
+		}
 	case ActiveMutesUpdate:
 		payload, err := protocol.MarshalActiveMutes(message.Mutes)
 		if err != nil || !s.enqueueEssential(payload) {
