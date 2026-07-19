@@ -48,7 +48,7 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 
 func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome session.BiomeDefinition) {
 	fillPanel(screen, r, p.panel, p.cyanSoft)
-	s := float64(g.settings.TextScale)
+	s := responsiveTextScale(g.settings.TextScale, r.width, 650)
 	drawText(screen, g.session.Initial.Identity.DisplayName+"  ·  "+biome.Name, float64(r.x+24), float64(r.y+24), 1.55*s, p.text)
 	hull, maxHull, energy, maxEnergy, radiation := 0., 0., 0., 0., 0.
 	target, miningState := "NONE", "IDLE"
@@ -97,7 +97,8 @@ func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome 
 
 func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 	vector.FillRect(screen, r.x, r.y, r.width, r.height, p.panel, false)
-	drawText(screen, "CHAT", float64(r.x+20), float64(r.y+16), 1.2*g.settings.TextScale, p.cyan)
+	textScale := responsiveTextScale(g.settings.TextScale, r.width, 680)
+	drawText(screen, "CHAT", float64(r.x+20), float64(r.y+16), 1.2*textScale, p.cyan)
 	muteRows := 0
 	if g.chatAdministrator {
 		muteRows = min(2, len(g.activeMutes))
@@ -113,25 +114,25 @@ func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 		if m.AccountId == g.selectedChatAccount {
 			marker = "▶ "
 		}
-		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+20), float64(r.y+48+float32(i)*24), g.settings.TextScale, p.text)
+		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+20), float64(r.y+48+float32(i)*24), textScale, p.text)
 	}
 	composer := "Enter · chat"
 	if g.chatTyping {
 		composer = "> " + g.chatInput
 	}
-	drawText(screen, composer, float64(r.x+20), float64(r.y+r.height-28), g.settings.TextScale, p.cyan)
+	drawText(screen, composer, float64(r.x+20), float64(r.y+r.height-28), textScale, p.cyan)
 	if g.chatAdministrator {
-		drawText(screen, "ADMIN  ·  select identity  ·  M mute 10m  ·  U unmute  ·  L list", float64(r.x+190), float64(r.y+16), .78*g.settings.TextScale, p.amber)
+		drawText(screen, "ADMIN  ·  select identity  ·  M mute 10m  ·  U unmute  ·  L list", float64(r.x+190), float64(r.y+16), .78*textScale, p.amber)
 		if muteRows > 0 {
 			muteStart, muteEnd, page, pages := mutePageWindow(len(g.activeMutes), g.mutePage, 2)
 			startY := r.y + r.height - 52 - float32(muteRows*22)
-			drawText(screen, fmt.Sprintf("ACTIVE MUTES  %d/%d  ·  PgUp/PgDn", page+1, pages), float64(r.x+20), float64(startY), .78*g.settings.TextScale, p.amber)
+			drawText(screen, fmt.Sprintf("ACTIVE MUTES  %d/%d  ·  PgUp/PgDn", page+1, pages), float64(r.x+20), float64(startY), .78*textScale, p.amber)
 			for i, mute := range g.activeMutes[muteStart:muteEnd] {
 				marker := ""
 				if mute.AccountId == g.selectedChatAccount {
 					marker = "▶ "
 				}
-				drawText(screen, fmt.Sprintf("%s%s  ·  until %s", marker, mute.DisplayName, time.UnixMilli(mute.ExpiresAtMillis).Format("15:04")), float64(r.x+20), float64(startY+20+float32(i)*22), .82*g.settings.TextScale, p.text)
+				drawText(screen, fmt.Sprintf("%s%s  ·  until %s", marker, mute.DisplayName, time.UnixMilli(mute.ExpiresAtMillis).Format("15:04")), float64(r.x+20), float64(startY+20+float32(i)*22), .82*textScale, p.text)
 			}
 		}
 	}
@@ -257,8 +258,9 @@ func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
 		}
 	}
 	lines := diagnosticLines(g.frame.FPS, g.frame.Update, g.frame.Draw, g.session.RTT(), messages, bytes, len(g.flights)+len(g.asteroids), g.session.Initial.Content.Version, correction)
+	textScale := responsiveTextScale(g.settings.TextScale, r.width, 430)
 	for i, line := range lines {
-		drawText(screen, line, float64(r.x+18), float64(r.y+16+float32(i)*28), .95*g.settings.TextScale, p.text)
+		drawText(screen, line, float64(r.x+18), float64(r.y+16+float32(i)*28), .95*textScale, p.text)
 	}
 }
 

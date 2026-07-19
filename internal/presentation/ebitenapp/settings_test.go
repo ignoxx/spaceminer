@@ -1,6 +1,7 @@
 package ebitenapp
 
 import (
+	"math"
 	"path/filepath"
 	"testing"
 	"time"
@@ -74,6 +75,55 @@ func TestResponsiveLayoutKeepsPanelsEdgeAnchored(t *testing.T) {
 	}
 	if wide.Status.width != standard.Status.width {
 		t.Fatal("panels stretched on wider display")
+	}
+}
+
+func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
+	sizes := [][2]int{{1280, 720}, {1284, 759}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3440, 1440}}
+	overlaps := func(a, b rectangle) bool {
+		return a.x < b.x+b.width && a.x+a.width > b.x && a.y < b.y+b.height && a.y+a.height > b.y
+	}
+	for _, size := range sizes {
+		for _, scale := range []float64{.75, 1, 1.5} {
+			layout := layoutFor(size[0], size[1], scale)
+			panels := map[string]rectangle{
+				"status": layout.Status, "chat": layout.Chat, "minimap": layout.Minimap,
+				"map": layout.Map, "diagnostics": layout.Diagnostics, "station": layout.Station,
+				"profile": layout.Profile, "controls": layout.Controls,
+			}
+			for name, panel := range panels {
+				if panel.x < 0 || panel.y < 0 || panel.width <= 0 || panel.height <= 0 ||
+					panel.x+panel.width > float32(size[0]) || panel.y+panel.height > float32(size[1]) {
+					t.Fatalf("%dx%d scale %.2f %s outside viewport: %+v", size[0], size[1], scale, name, panel)
+				}
+			}
+			for _, pair := range [][2]string{{"status", "chat"}, {"status", "minimap"}, {"chat", "minimap"}} {
+				if overlaps(panels[pair[0]], panels[pair[1]]) {
+					t.Fatalf("%dx%d scale %.2f default panels overlap: %s/%s", size[0], size[1], scale, pair[0], pair[1])
+				}
+			}
+			worldCenter := rectangle{x: float32(size[0])/2 - 60, y: float32(size[1])/2 - 40, width: 120, height: 80}
+			for _, name := range []string{"status", "chat", "minimap"} {
+				if overlaps(worldCenter, panels[name]) {
+					t.Fatalf("%dx%d scale %.2f %s obscures minimum world center: %+v", size[0], size[1], scale, name, panels[name])
+				}
+			}
+		}
+	}
+}
+
+func TestSmallViewportCapsUIScaleWithoutCompoundingTextScale(t *testing.T) {
+	normal := layoutFor(1280, 720, 1)
+	enlarged := layoutFor(1280, 720, 1.5)
+	if enlarged.Status.width != normal.Status.width || enlarged.Chat.width != normal.Chat.width {
+		t.Fatalf("small viewport compounded UI scale: normal=%+v/%+v enlarged=%+v/%+v", normal.Status, normal.Chat, enlarged.Status, enlarged.Chat)
+	}
+	if got := responsiveTextScale(1.4, enlarged.Status.width, 650); got > 1.4 {
+		t.Fatalf("automatic layout enlarged text scale to %.2f", got)
+	}
+	stationRatio := enlarged.Station.width / enlarged.Station.height
+	if math.Abs(float64(stationRatio-1120.0/780.0)) > .001 {
+		t.Fatalf("small station aspect ratio = %.3f", stationRatio)
 	}
 }
 
