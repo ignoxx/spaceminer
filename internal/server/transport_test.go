@@ -228,6 +228,104 @@ depleted:
 	waitForMiningRejection(t, ctx, connected.Events, "asteroid is depleted")
 }
 
+func TestConnectedClientReceivesAsteroidFieldsWhileCrossingAndRevisitingCells(t *testing.T) {
+	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
+	shipPath := filepath.Join(source, "public/ships/starter.toml")
+	data, err := os.ReadFile(shipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.Replace(string(data), "\nspeed = 120\n", "\nspeed = 10000\n", 1))
+	if err := os.WriteFile(shipPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := gamecontent.Load(source, resolveDevelopmentPath("content/assets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := DefaultConfig()
+	config.Interest.NearRadius = 30
+	config.Interest.FarRadius = 30
+	config.World.CellSize = 100
+	config.World.PrefetchMargin = 0
+	config.World.UnloadCooldown = time.Millisecond
+	app, err := NewWithSnapshot(config, snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	connected, err := gameclient.Connect(ctx, websocketURL(server.URL), "cell-travel-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connected.Close()
+
+	waitForAsteroidAt := func(wantX float64) *spaceminerpb.AsteroidState {
+		t.Helper()
+		for {
+			select {
+			case event := <-connected.Events:
+				if event.Asteroid == nil {
+					continue
+				}
+				position := movement.Dequantize(event.Asteroid.Position.X, event.Asteroid.Position.Y)
+				if position == (movement.Point{X: wantX}) {
+					return event.Asteroid
+				}
+			case <-ctx.Done():
+				t.Fatalf("authoritative asteroid at x=%v did not reach connected client", wantX)
+			}
+		}
+	}
+	waitForTransition := func(wantX float64, wantLeftID string) *spaceminerpb.AsteroidState {
+		t.Helper()
+		var asteroid *spaceminerpb.AsteroidState
+		left := false
+		for asteroid == nil || !left {
+			select {
+			case event := <-connected.Events:
+				if event.LeftEntityID == wantLeftID {
+					left = true
+				}
+				if event.Asteroid != nil {
+					position := movement.Dequantize(event.Asteroid.Position.X, event.Asteroid.Position.Y)
+					if position == (movement.Point{X: wantX}) {
+						asteroid = event.Asteroid
+					}
+				}
+			case <-ctx.Done():
+				t.Fatalf("transition to x=%v did not add its asteroid and remove %q", wantX, wantLeftID)
+			}
+		}
+		return asteroid
+	}
+	move := func(x float64) {
+		t.Helper()
+		if err := connected.SendMoveTo(ctx, movement.Point{X: x}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	move(100)
+	first := waitForAsteroidAt(100)
+	move(200)
+	second := waitForTransition(200, first.AsteroidId)
+	if second.FieldId == first.FieldId {
+		t.Fatalf("successive cells shared field id %q", first.FieldId)
+	}
+	move(400)
+	waitForTransition(400, second.AsteroidId)
+	move(100)
+	revisited := waitForAsteroidAt(100)
+	if revisited.AsteroidId != first.AsteroidId || revisited.FieldId != first.FieldId {
+		t.Fatalf("revisited asteroid = %q/%q, want %q/%q", revisited.AsteroidId, revisited.FieldId, first.AsteroidId, first.FieldId)
+	}
+}
+
 func waitForMiningRejection(t *testing.T, ctx context.Context, events <-chan gameclient.EntityEvent, reason string) {
 	t.Helper()
 	for {
