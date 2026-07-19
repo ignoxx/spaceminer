@@ -35,7 +35,7 @@ func DefaultSettings() Settings {
 		Version: settingsVersion, WindowWidth: 1280, WindowHeight: 720, VSync: true,
 		MasterVolume: 0.8, UIScale: 1, TextScale: 1,
 		Panels:   map[string]bool{"chat": true, "minimap": true, "status": true},
-		Bindings: map[string]string{"station": "H", "world_map": "Tab", "diagnostics": "F3", "mine": "Space", "cancel_autopilot": "Escape", "settings": "F10"},
+		Bindings: map[string]string{"controls": "F4", "station": "H", "world_map": "Tab", "diagnostics": "F3", "mine": "Space", "cancel_autopilot": "Escape", "settings": "F10"},
 	}
 }
 
@@ -137,7 +137,7 @@ func bindingKey(name string) (ebiten.Key, bool) {
 }
 
 func bindingActions() []string {
-	return []string{"station", "world_map", "diagnostics", "mine", "cancel_autopilot", "settings"}
+	return []string{"controls", "station", "world_map", "diagnostics", "mine", "cancel_autopilot", "settings"}
 }
 
 func assignBinding(settings *Settings, action, key string) error {

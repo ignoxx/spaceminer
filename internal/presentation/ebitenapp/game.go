@@ -81,6 +81,7 @@ type game struct {
 	settingsPath        string
 	worldMapOpen        bool
 	settingsOpen        bool
+	controlsOpen        bool
 	notifications       []notification
 	seenNotifications   map[string]struct{}
 	width, height       int
@@ -329,6 +330,18 @@ input:
 		}
 		return nil
 	}
+	if g.controlsOpen {
+		if g.justPressed("controls") || inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+			g.controlsOpen = false
+			return nil
+		}
+		x, y := ebiten.CursorPosition()
+		layout := layoutFor(g.width, g.height, g.settings.UIScale)
+		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && controlsCloseRect(layout.Controls).contains(float32(x), float32(y)) {
+			g.controlsOpen = false
+		}
+		return nil
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
 		if g.chatTyping && strings.TrimSpace(g.chatInput) != "" {
 			if err := g.session.PublishChat(context.Background(), g.chatInput); err != nil {
@@ -345,6 +358,10 @@ input:
 			_, n := utf8.DecodeLastRuneInString(g.chatInput)
 			g.chatInput = g.chatInput[:len(g.chatInput)-n]
 		}
+		return nil
+	}
+	if g.justPressed("controls") {
+		g.controlsOpen = true
 		return nil
 	}
 	if g.justPressed("station") {
@@ -413,6 +430,10 @@ input:
 	x, y := ebiten.CursorPosition()
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	if pressed && g.settings.Panels["status"] && controlsAccessRect(layout.Status).contains(float32(x), float32(y)) {
+		g.controlsOpen = true
+		return nil
+	}
 	if pressed && g.settings.Panels["status"] && stationAccessRect(layout.Status).contains(float32(x), float32(y)) {
 		g.toggleStation()
 		return nil
@@ -815,6 +836,8 @@ func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
 		g.beginRebind("cancel_autopilot")
 	case 13:
 		g.beginRebind("settings")
+	case 14:
+		g.beginRebind("controls")
 	}
 	_ = SaveSettings(g.settingsPath, g.settings)
 }
@@ -831,6 +854,9 @@ func (g *game) justPressed(action string) bool {
 
 func (g *game) uiAt(x, y float32, layout interfaceLayout) bool {
 	if g.worldMapOpen || g.settingsOpen {
+		return true
+	}
+	if g.controlsOpen {
 		return true
 	}
 	if g.stationOpen && layout.Station.contains(x, y) {
