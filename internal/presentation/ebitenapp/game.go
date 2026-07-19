@@ -66,6 +66,7 @@ type game struct {
 	leaderboardCategory string
 	mutePage            int
 	stationSurface      *ebiten.Image
+	worldMapSurface     *ebiten.Image
 	worldSurface        *ebiten.Image
 	starsSurface        *ebiten.Image
 	assets              *assetRuntime
@@ -356,6 +357,28 @@ input:
 		})
 		return nil
 	}
+	if g.worldMapOpen {
+		nextOpen, _ := routeWorldMap(true, g.justPressed("world_map"), inpututil.IsKeyJustPressed(ebiten.KeyEscape))
+		g.worldMapOpen = nextOpen
+		if !nextOpen {
+			return nil
+		}
+		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+			x, y := ebiten.CursorPosition()
+			layout := layoutFor(g.width, g.height, g.settings.UIScale)
+			mapLayout := worldMapPanelLayout(layout.Map)
+			if mapLayout.Close.contains(float32(x), float32(y)) {
+				g.worldMapOpen = false
+				return nil
+			}
+			if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
+				if g.travel.SelectSaved(g.personalMap, savedID) {
+					return g.session.StartAutopilot(context.Background(), savedID)
+				}
+			}
+		}
+		return nil
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
 		if g.chatTyping && strings.TrimSpace(g.chatInput) != "" {
 			if err := g.session.PublishChat(context.Background(), g.chatInput); err != nil {
@@ -397,8 +420,10 @@ input:
 		g.stationOpen = false
 		return nil
 	}
-	if g.justPressed("world_map") {
-		g.worldMapOpen = !g.worldMapOpen
+	if nextOpen, consumed := routeWorldMap(false, g.justPressed("world_map"), false); consumed {
+		g.worldMapOpen = nextOpen
+		g.settingsOpen = false
+		g.profileOpen = false
 		return nil
 	}
 	if g.justPressed("diagnostics") {
@@ -461,14 +486,6 @@ input:
 	if pressed && g.settingsOpen {
 		g.handleSettingsClick(float32(x), float32(y), layout)
 		return nil
-	}
-	if pressed && g.worldMapOpen {
-		if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
-			if g.travel.SelectSaved(g.personalMap, savedID) {
-				return g.session.StartAutopilot(context.Background(), savedID)
-			}
-			return nil
-		}
 	}
 	camera := g.camera(now)
 	world := camera.ScreenToWorld(presentation.Point{X: float32(x), Y: float32(y)})
@@ -794,12 +811,11 @@ func recoveredTravel(updates []*spaceminerpb.MovementUpdate, playerShipID string
 }
 
 func (g *game) worldMapDestinationAt(x, y float32, layout interfaceLayout) (string, bool) {
-	r := layout.Map
-	startX, startY := r.x+r.width*.72, r.y+210
-	if x < startX || x > r.x+r.width-20 || y < startY {
+	rows := worldMapPanelLayout(layout.Map).Destinations
+	if !rows.contains(x, y) {
 		return "", false
 	}
-	index := int((y - startY) / 34)
+	index := int((y - rows.y) / 34)
 	values := sortedCoordinates(g.personalMap.Destinations)
 	if index < 0 || index >= len(values) {
 		return "", false
