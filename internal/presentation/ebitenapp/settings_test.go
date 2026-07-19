@@ -26,6 +26,9 @@ func TestSettingsRoundTripAndNormalize(t *testing.T) {
 
 func TestBindingRejectsConflictAndPersistsUniqueAssignment(t *testing.T) {
 	s := DefaultSettings()
+	if s.Bindings["station"] != "H" {
+		t.Fatalf("station binding = %q, want H", s.Bindings["station"])
+	}
 	if err := assignBinding(&s, "mine", "Tab"); err == nil {
 		t.Fatal("accepted duplicate binding")
 	}

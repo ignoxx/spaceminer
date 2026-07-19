@@ -288,6 +288,46 @@ func TestFreshStationStateOpensAndDepartureWinsOverProfileReply(t *testing.T) {
 	}
 }
 
+func TestStationAccessClosesReopensAndPreservesPlayerChoice(t *testing.T) {
+	g := &game{settings: DefaultSettings()}
+	g.applyStationState(&spaceminerpb.StationState{Docked: true, Credits: 12})
+	if label, enabled := g.stationAccess(); !enabled || label != "H  ·  CLOSE STATION" {
+		t.Fatalf("initial station access = %q, enabled=%v", label, enabled)
+	}
+	if !g.toggleStation() || g.stationOpen {
+		t.Fatal("docked station did not close")
+	}
+	g.applyStationState(&spaceminerpb.StationState{Docked: true, Credits: 13})
+	if g.stationOpen {
+		t.Fatal("routine docked update reopened a player-closed station")
+	}
+	if !g.toggleStation() || !g.stationOpen {
+		t.Fatal("docked station did not reopen")
+	}
+	g.applyStationState(&spaceminerpb.StationState{Docked: false})
+	if g.stationOpen {
+		t.Fatal("departure left station interface open")
+	}
+	if label, enabled := g.stationAccess(); enabled || label != "STATION  ·  RETURN TO DOCK" {
+		t.Fatalf("undocked station access = %q, enabled=%v", label, enabled)
+	}
+	if g.toggleStation() || g.stationOpen {
+		t.Fatal("undocked station action opened interface")
+	}
+}
+
+func TestStationAffordanceIsOwnedByStatusPanel(t *testing.T) {
+	g := &game{settings: DefaultSettings(), station: &spaceminerpb.StationState{Docked: true}}
+	layout := layoutFor(2560, 1440, 1)
+	access := stationAccessRect(layout.Status)
+	if !layout.Status.contains(access.x, access.y) || !layout.Status.contains(access.x+access.width, access.y+access.height) {
+		t.Fatalf("station affordance escaped status panel: status=%+v access=%+v", layout.Status, access)
+	}
+	if !g.uiAt(access.x+1, access.y+1, layout) {
+		t.Fatal("station affordance click leaked to movement or targeting")
+	}
+}
+
 func TestMutePagingReachesEveryAuthoritativeEntry(t *testing.T) {
 	if start, end, page, pages := mutePageWindow(5, 2, 2); start != 4 || end != 5 || page != 2 || pages != 3 {
 		t.Fatalf("window=%d:%d page=%d/%d", start, end, page, pages)

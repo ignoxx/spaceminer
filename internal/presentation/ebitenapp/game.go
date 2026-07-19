@@ -347,8 +347,8 @@ input:
 		}
 		return nil
 	}
-	if g.station != nil && g.station.Docked && inpututil.IsKeyJustPressed(ebiten.KeyH) {
-		g.stationOpen = !g.stationOpen
+	if g.justPressed("station") {
+		g.toggleStation()
 		return nil
 	}
 	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyTab) {
@@ -413,6 +413,10 @@ input:
 	x, y := ebiten.CursorPosition()
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	if pressed && g.settings.Panels["status"] && stationAccessRect(layout.Status).contains(float32(x), float32(y)) {
+		g.toggleStation()
+		return nil
+	}
 	if pressed && g.profileOpen && layout.Profile.contains(float32(x), float32(y)) {
 		return nil
 	}
@@ -614,10 +618,32 @@ func (g *game) applyStationState(state *spaceminerpb.StationState) {
 	g.station = state
 	g.currentShipID = state.SelectedShipId
 	g.credits = state.Credits
-	g.stationOpen = state.Docked
 	if changed {
+		g.stationOpen = state.Docked
 		slog.Info("station workspace state", "docked", state.Docked, "open", g.stationOpen)
 	}
+}
+
+func (g *game) stationAccess() (string, bool) {
+	if g.station == nil {
+		return "STATION  ·  STATUS UNAVAILABLE", false
+	}
+	if !g.station.Docked {
+		return "STATION  ·  RETURN TO DOCK", false
+	}
+	action := "OPEN STATION"
+	if g.stationOpen {
+		action = "CLOSE STATION"
+	}
+	return g.settings.Bindings["station"] + "  ·  " + action, true
+}
+
+func (g *game) toggleStation() bool {
+	if g.station == nil || !g.station.Docked {
+		return false
+	}
+	g.stationOpen = !g.stationOpen
+	return true
 }
 
 func (g *game) triggerCue(cue assets.Cue) {
@@ -778,14 +804,16 @@ func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
 	case 7:
 		g.settings.Panels["minimap"] = !g.settings.Panels["minimap"]
 	case 8:
-		g.beginRebind("world_map")
+		g.beginRebind("station")
 	case 9:
-		g.beginRebind("diagnostics")
+		g.beginRebind("world_map")
 	case 10:
-		g.beginRebind("mine")
+		g.beginRebind("diagnostics")
 	case 11:
-		g.beginRebind("cancel_autopilot")
+		g.beginRebind("mine")
 	case 12:
+		g.beginRebind("cancel_autopilot")
+	case 13:
 		g.beginRebind("settings")
 	}
 	_ = SaveSettings(g.settingsPath, g.settings)

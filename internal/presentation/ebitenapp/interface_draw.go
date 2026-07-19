@@ -87,6 +87,8 @@ func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome 
 	if g.miningRejection != "" {
 		drawText(screen, "MINING BLOCKED  ·  "+g.miningRejection, float64(r.x+24), float64(r.y+242), 1.05*s, p.amber)
 	}
+	label, enabled := g.stationAccess()
+	button(screen, stationAccessRect(r), label, enabled, p, s)
 }
 
 func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -273,11 +275,11 @@ func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {
 	r = rectangle{x: r.x + r.width*.25, y: r.y + 80, width: r.width * .5, height: r.height - 160}
 	fillPanel(screen, r, p.panel, p.cyan)
 	drawText(screen, "LOCAL SETTINGS", float64(r.x+28), float64(r.y+24), 1.5*g.settings.TextScale, p.text)
-	lines := []string{fmt.Sprintf("VSync: %t", g.settings.VSync), fmt.Sprintf("Audio: %.0f%%", g.settings.MasterVolume*100), fmt.Sprintf("UI scale: %.0f%%", g.settings.UIScale*100), fmt.Sprintf("Text size: %.0f%%", g.settings.TextScale*100), fmt.Sprintf("Reduced effects: %t", g.settings.ReducedEffects), fmt.Sprintf("Shape indicators: %t", g.settings.ColorblindIndicators), fmt.Sprintf("Chat panel: %t", g.settings.Panels["chat"]), fmt.Sprintf("Minimap panel: %t", g.settings.Panels["minimap"]), "Map binding: " + g.settings.Bindings["world_map"] + "  (click)", "Diagnostics binding: " + g.settings.Bindings["diagnostics"] + "  (click)", "Mine binding: " + g.settings.Bindings["mine"] + "  (click)", "Cancel binding: " + g.settings.Bindings["cancel_autopilot"] + "  (click)", "Settings binding: " + g.settings.Bindings["settings"] + "  (click)", g.bindingFeedback, "Window position and size save on exit."}
+	lines := []string{fmt.Sprintf("VSync: %t", g.settings.VSync), fmt.Sprintf("Audio: %.0f%%", g.settings.MasterVolume*100), fmt.Sprintf("UI scale: %.0f%%", g.settings.UIScale*100), fmt.Sprintf("Text size: %.0f%%", g.settings.TextScale*100), fmt.Sprintf("Reduced effects: %t", g.settings.ReducedEffects), fmt.Sprintf("Shape indicators: %t", g.settings.ColorblindIndicators), fmt.Sprintf("Chat panel: %t", g.settings.Panels["chat"]), fmt.Sprintf("Minimap panel: %t", g.settings.Panels["minimap"]), "Station binding: " + g.settings.Bindings["station"] + "  (click)", "Map binding: " + g.settings.Bindings["world_map"] + "  (click)", "Diagnostics binding: " + g.settings.Bindings["diagnostics"] + "  (click)", "Mine binding: " + g.settings.Bindings["mine"] + "  (click)", "Cancel binding: " + g.settings.Bindings["cancel_autopilot"] + "  (click)", "Settings binding: " + g.settings.Bindings["settings"] + "  (click)", g.bindingFeedback, "Window position and size save on exit."}
 	step := settingsRowStep(r)
 	for i, line := range lines {
 		drawText(screen, line, float64(r.x+28), float64(r.y+82+float32(i)*step), 1.05*g.settings.TextScale, p.text)
 	}
 }
 
-func settingsRowStep(r rectangle) float32 { return max(24, min(48, (r.height-100)/15)) }
+func settingsRowStep(r rectangle) float32 { return max(24, min(48, (r.height-100)/16)) }

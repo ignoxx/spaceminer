@@ -16,6 +16,10 @@ type interfaceLayout struct {
 	Status, Chat, Minimap, Map, Diagnostics, Station, Profile rectangle
 }
 
+func stationAccessRect(status rectangle) rectangle {
+	return rectangle{x: status.x + 24, y: status.y + status.height - 38, width: status.width - 48, height: 28}
+}
+
 func layoutFor(width, height int, userScale float64) interfaceLayout {
 	// Logical coordinates stay on the reference canvas; user scaling changes
 	// panel footprints while edge anchors remain stable on ultrawide displays.

@@ -35,7 +35,7 @@ func DefaultSettings() Settings {
 		Version: settingsVersion, WindowWidth: 1280, WindowHeight: 720, VSync: true,
 		MasterVolume: 0.8, UIScale: 1, TextScale: 1,
 		Panels:   map[string]bool{"chat": true, "minimap": true, "status": true},
-		Bindings: map[string]string{"world_map": "Tab", "diagnostics": "F3", "mine": "Space", "cancel_autopilot": "Escape", "settings": "F10"},
+		Bindings: map[string]string{"station": "H", "world_map": "Tab", "diagnostics": "F3", "mine": "Space", "cancel_autopilot": "Escape", "settings": "F10"},
 	}
 }
 
@@ -74,7 +74,7 @@ func (s *Settings) normalize() {
 	for _, action := range bindingActions() {
 		key := s.Bindings[action]
 		if _, ok := bindingKey(key); !ok || used[key] != "" {
-			for _, candidate := range []string{defaults.Bindings[action], "Tab", "F3", "F4", "F10", "Space", "Escape", "M", "D", "C", "S"} {
+			for _, candidate := range []string{defaults.Bindings[action], "H", "Tab", "F3", "F4", "F10", "Space", "Escape", "M", "D", "C", "S"} {
 				if _, valid := bindingKey(candidate); valid && used[candidate] == "" {
 					key = candidate
 					break
@@ -131,13 +131,13 @@ func DefaultSettingsPath() string {
 }
 
 func bindingKey(name string) (ebiten.Key, bool) {
-	keys := map[string]ebiten.Key{"Tab": ebiten.KeyTab, "F3": ebiten.KeyF3, "F4": ebiten.KeyF4, "F10": ebiten.KeyF10, "Space": ebiten.KeySpace, "Escape": ebiten.KeyEscape, "M": ebiten.KeyM, "D": ebiten.KeyD, "C": ebiten.KeyC, "S": ebiten.KeyS}
+	keys := map[string]ebiten.Key{"H": ebiten.KeyH, "Tab": ebiten.KeyTab, "F3": ebiten.KeyF3, "F4": ebiten.KeyF4, "F10": ebiten.KeyF10, "Space": ebiten.KeySpace, "Escape": ebiten.KeyEscape, "M": ebiten.KeyM, "D": ebiten.KeyD, "C": ebiten.KeyC, "S": ebiten.KeyS}
 	key, ok := keys[name]
 	return key, ok
 }
 
 func bindingActions() []string {
-	return []string{"world_map", "diagnostics", "mine", "cancel_autopilot", "settings"}
+	return []string{"station", "world_map", "diagnostics", "mine", "cancel_autopilot", "settings"}
 }
 
 func assignBinding(settings *Settings, action, key string) error {
