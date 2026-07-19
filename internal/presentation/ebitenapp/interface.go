@@ -14,7 +14,7 @@ import (
 type interfaceLayout struct {
 	Scale                                                     float32
 	Status, Chat, Minimap, Map, Diagnostics, Station, Profile rectangle
-	Controls                                                  rectangle
+	Controls, Notifications                                   rectangle
 }
 
 func responsiveTextScale(userScale float64, panelWidth, referenceWidth float32) float64 {
@@ -59,17 +59,41 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	profileHeight := min(460*s, h-2*margin)
 	controlsWidth := min(1000*s, float32(width)-2*margin)
 	controlsHeight := min(760*s, float32(height)-2*margin)
+	minimap := rectangle{x: w - margin - minimapSize, y: margin, width: minimapSize, height: minimapSize}
+	diagnostics := rectangle{x: w - margin - diagnosticsWidth, y: h - margin - diagnosticsHeight, width: diagnosticsWidth, height: diagnosticsHeight}
+	notificationWidth := min(470, w*.37)
+	notificationTop := minimap.y + minimap.height + 12
+	notificationBottom := diagnostics.y - 12
 	return interfaceLayout{
 		Scale:       s,
 		Status:      rectangle{x: margin, y: margin, width: statusWidth, height: statusHeight},
 		Chat:        rectangle{x: margin, y: h - margin - chatHeight, width: chatWidth, height: chatHeight},
-		Minimap:     rectangle{x: w - margin - minimapSize, y: margin, width: minimapSize, height: minimapSize},
+		Minimap:     minimap,
 		Map:         rectangle{x: float32(width)/2 - mapWidth/2, y: float32(height)/2 - mapHeight/2, width: mapWidth, height: mapHeight},
-		Diagnostics: rectangle{x: w - margin - diagnosticsWidth, y: h - margin - diagnosticsHeight, width: diagnosticsWidth, height: diagnosticsHeight},
+		Diagnostics: diagnostics,
 		Station:     rectangle{x: w/2 - stationWidth/2, y: h/2 - stationHeight/2, width: stationWidth, height: stationHeight},
 		Profile:     rectangle{x: w - margin - profileWidth, y: h/2 - profileHeight/2, width: profileWidth, height: profileHeight},
 		Controls:    rectangle{x: float32(width)/2 - controlsWidth/2, y: float32(height)/2 - controlsHeight/2, width: controlsWidth, height: controlsHeight},
+		Notifications: rectangle{
+			x: w - margin - notificationWidth, y: notificationTop,
+			width: notificationWidth, height: max(0, notificationBottom-notificationTop),
+		},
 	}
+}
+
+func notificationRects(area rectangle, count int) []rectangle {
+	const (
+		cardHeight = float32(58)
+		gap        = float32(12)
+	)
+	capacity := max(0, int((area.height+gap)/(cardHeight+gap)))
+	count = min(count, capacity)
+	result := make([]rectangle, count)
+	y := area.y + area.height - float32(count)*cardHeight - float32(max(0, count-1))*gap
+	for i := range result {
+		result[i] = rectangle{x: area.x, y: y + float32(i)*(cardHeight+gap), width: area.width, height: cardHeight}
+	}
+	return result
 }
 
 type controlReferenceLine struct {

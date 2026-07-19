@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	text "github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 func TestSettingsRoundTripAndNormalize(t *testing.T) {
@@ -89,7 +91,7 @@ func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
 			panels := map[string]rectangle{
 				"status": layout.Status, "chat": layout.Chat, "minimap": layout.Minimap,
 				"map": layout.Map, "diagnostics": layout.Diagnostics, "station": layout.Station,
-				"profile": layout.Profile, "controls": layout.Controls,
+				"profile": layout.Profile, "controls": layout.Controls, "notifications": layout.Notifications,
 			}
 			for name, panel := range panels {
 				if panel.x < 0 || panel.y < 0 || panel.width <= 0 || panel.height <= 0 ||
@@ -108,6 +110,42 @@ func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
 					t.Fatalf("%dx%d scale %.2f %s obscures minimum world center: %+v", size[0], size[1], scale, name, panels[name])
 				}
 			}
+		}
+	}
+}
+
+func TestSmallViewportMinimapLegendFitsRenderedPanelWidth(t *testing.T) {
+	layout := layoutFor(1280, 720, 1)
+	scale := .95 * responsiveTextScale(1, layout.Minimap.width, 360)
+	lines := minimapLegendLines(true, layout.Minimap.width-32, scale)
+	if len(lines) < 2 {
+		t.Fatalf("small colorblind legend was not wrapped: %q", lines)
+	}
+	for _, line := range lines {
+		width, _ := text.Measure(line, activeFontRuntime.face(scale), 0)
+		if width > float64(layout.Minimap.width-32) {
+			t.Fatalf("legend line %q width %.1f exceeds panel content width %.1f", line, width, layout.Minimap.width-32)
+		}
+	}
+}
+
+func TestSmallViewportNotificationsStayBetweenMinimapAndDiagnostics(t *testing.T) {
+	layout := layoutFor(1280, 720, 1)
+	overlaps := func(a, b rectangle) bool {
+		return a.x < b.x+b.width && a.x+a.width > b.x && a.y < b.y+b.height && a.y+a.height > b.y
+	}
+	rects := notificationRects(layout.Notifications, 5)
+	if len(rects) == 0 {
+		t.Fatal("small viewport has no room for a notification")
+	}
+	for _, r := range rects {
+		if r.x < layout.Notifications.x || r.y < layout.Notifications.y ||
+			r.x+r.width > layout.Notifications.x+layout.Notifications.width ||
+			r.y+r.height > layout.Notifications.y+layout.Notifications.height {
+			t.Fatalf("notification outside reserved area: notification=%+v area=%+v", r, layout.Notifications)
+		}
+		if overlaps(r, layout.Minimap) || overlaps(r, layout.Diagnostics) {
+			t.Fatalf("notification overlaps minimap or diagnostics: %+v", r)
 		}
 	}
 }

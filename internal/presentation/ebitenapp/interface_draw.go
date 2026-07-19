@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	text "github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/exploration"
@@ -43,7 +44,7 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	if g.controlsOpen {
 		g.drawControls(screen, l.Controls, p)
 	}
-	g.drawNotifications(screen, p, now)
+	g.drawNotifications(screen, l.Notifications, p, now)
 }
 
 func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome session.BiomeDefinition) {
@@ -173,11 +174,38 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 	} else if g.travel.OrdinaryDestination != nil {
 		plot(*g.travel.OrdinaryDestination, 6, p.amber, false)
 	}
-	legend := "NEARBY"
-	if g.settings.ColorblindIndicators {
-		legend = "SHAPES  □ asteroid  ● player  ◇ station/destination"
+	legendScale := .95 * responsiveTextScale(g.settings.TextScale, r.width, 360)
+	legendLines := minimapLegendLines(g.settings.ColorblindIndicators, r.width-32, legendScale)
+	firstY := r.y + r.height - 28 - float32(len(legendLines)-1)*20
+	for i, line := range legendLines {
+		drawText(screen, line, float64(r.x+16), float64(firstY+float32(i)*20), legendScale, p.muted)
 	}
-	drawText(screen, legend, float64(r.x+16), float64(r.y+r.height-28), .95*g.settings.TextScale, p.muted)
+}
+
+func minimapLegendLines(colorblind bool, availableWidth float32, scale float64) []string {
+	if !colorblind {
+		return []string{"NEARBY"}
+	}
+	candidates := [][]string{
+		{"SHAPES  □ asteroid  ● player  ◇ station/destination"},
+		{"SHAPES  □ asteroid  ● player", "◇ station / destination"},
+		{"SHAPES", "□ asteroid  ● player", "◇ station / destination"},
+	}
+	face := activeFontRuntime.face(scale)
+	for _, lines := range candidates {
+		fits := true
+		for _, line := range lines {
+			width, _ := text.Measure(line, face, 0)
+			if width > float64(availableWidth) {
+				fits = false
+				break
+			}
+		}
+		if fits {
+			return lines
+		}
+	}
+	return candidates[len(candidates)-1]
 }
 
 func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
@@ -264,10 +292,11 @@ func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
 	}
 }
 
-func (g *game) drawNotifications(screen *ebiten.Image, p uiPalette, now time.Time) {
-	for i, n := range g.notifications {
-		y := float32(440 + i*72)
-		drawNotificationCard(screen, rectangle{x: float32(g.width) - 520, y: y, width: 470, height: 58}, n.Kind, n.Message, p, g.settings.TextScale)
+func (g *game) drawNotifications(screen *ebiten.Image, area rectangle, p uiPalette, now time.Time) {
+	rects := notificationRects(area, len(g.notifications))
+	visible := g.notifications[len(g.notifications)-len(rects):]
+	for i, n := range visible {
+		drawNotificationCard(screen, rects[i], n.Kind, n.Message, p, responsiveTextScale(g.settings.TextScale, area.width, 470))
 	}
 }
 
