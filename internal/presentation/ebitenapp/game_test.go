@@ -389,6 +389,29 @@ func TestControlReferenceOverlayOwnsInputAndStaysInViewport(t *testing.T) {
 	}
 }
 
+func TestControlReferenceInputRoutingOwnsOpenAndCloseActions(t *testing.T) {
+	if open, consumed := routeControlReference(false, controlReferenceInput{openBinding: true}); !open || !consumed {
+		t.Fatalf("open binding routed to open=%t consumed=%t, want true/true", open, consumed)
+	}
+	if open, consumed := routeControlReference(true, controlReferenceInput{}); !open || !consumed {
+		t.Fatalf("unrelated gameplay input while open routed to open=%t consumed=%t, want true/true", open, consumed)
+	}
+	for name, input := range map[string]controlReferenceInput{
+		"binding": {openBinding: true},
+		"escape":  {escape: true},
+		"button":  {closeButton: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if open, consumed := routeControlReference(true, input); open || !consumed {
+				t.Fatalf("close routed to open=%t consumed=%t, want false/true", open, consumed)
+			}
+		})
+	}
+	if open, consumed := routeControlReference(false, controlReferenceInput{}); open || consumed {
+		t.Fatalf("inactive controls routed to open=%t consumed=%t, want false/false", open, consumed)
+	}
+}
+
 func TestMutePagingReachesEveryAuthoritativeEntry(t *testing.T) {
 	if start, end, page, pages := mutePageWindow(5, 2, 2); start != 4 || end != 5 || page != 2 || pages != 3 {
 		t.Fatalf("window=%d:%d page=%d/%d", start, end, page, pages)

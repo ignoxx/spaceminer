@@ -109,6 +109,22 @@ type asteroidView struct {
 	receivedAt time.Time
 }
 
+type controlReferenceInput struct {
+	openBinding bool
+	escape      bool
+	closeButton bool
+}
+
+func routeControlReference(open bool, input controlReferenceInput) (nextOpen, consumed bool) {
+	if open {
+		return !(input.openBinding || input.escape || input.closeButton), true
+	}
+	if input.openBinding {
+		return true, true
+	}
+	return false, false
+}
+
 // Run opens a desktop window and draws the supplied renderer-neutral scene.
 func Run(scene presentation.Scene, window foundation.Window, assetRoot string) error {
 	if err := window.Validate(); err != nil {
@@ -331,15 +347,13 @@ input:
 		return nil
 	}
 	if g.controlsOpen {
-		if g.justPressed("controls") || inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-			g.controlsOpen = false
-			return nil
-		}
 		x, y := ebiten.CursorPosition()
 		layout := layoutFor(g.width, g.height, g.settings.UIScale)
-		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && controlsCloseRect(layout.Controls).contains(float32(x), float32(y)) {
-			g.controlsOpen = false
-		}
+		g.controlsOpen, _ = routeControlReference(true, controlReferenceInput{
+			openBinding: g.justPressed("controls"),
+			escape:      inpututil.IsKeyJustPressed(ebiten.KeyEscape),
+			closeButton: inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && controlsCloseRect(layout.Controls).contains(float32(x), float32(y)),
+		})
 		return nil
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
@@ -360,8 +374,8 @@ input:
 		}
 		return nil
 	}
-	if g.justPressed("controls") {
-		g.controlsOpen = true
+	if nextOpen, consumed := routeControlReference(false, controlReferenceInput{openBinding: g.justPressed("controls")}); consumed {
+		g.controlsOpen = nextOpen
 		return nil
 	}
 	if g.justPressed("station") {
@@ -431,7 +445,7 @@ input:
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	if pressed && g.settings.Panels["status"] && controlsAccessRect(layout.Status).contains(float32(x), float32(y)) {
-		g.controlsOpen = true
+		g.controlsOpen, _ = routeControlReference(false, controlReferenceInput{openBinding: true})
 		return nil
 	}
 	if pressed && g.settings.Panels["status"] && stationAccessRect(layout.Status).contains(float32(x), float32(y)) {
