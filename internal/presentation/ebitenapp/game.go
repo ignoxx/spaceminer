@@ -544,6 +544,9 @@ func (g *game) applyMovementUpdate(update *spaceminerpb.MovementUpdate, now time
 		g.flights[update.ShipId] = gameclient.NewAuthoritativeFlight(state, now)
 		return true
 	}
+	if g.session == nil || update.ShipId != g.session.Initial.World.PlayerShipID {
+		return flight.ApplyRemoteAuthoritative(state, now)
+	}
 	return flight.ApplyAuthoritative(state, now)
 }
 
@@ -575,7 +578,11 @@ func shipAt(world movement.Point, flights map[string]*gameclient.Flight, ownID s
 
 func shipIDAt(world movement.Point, flights map[string]*gameclient.Flight, ownID string, now time.Time, radius float64) (string, bool) {
 	for id, flight := range flights {
-		if id != ownID && math.Hypot(world.X-flight.State.At(now).Position.X, world.Y-flight.State.At(now).Position.Y) <= radius {
+		if id == ownID {
+			continue
+		}
+		position := flight.RemoteAt(now).Position
+		if math.Hypot(world.X-position.X, world.Y-position.Y) <= radius {
 			return id, true
 		}
 	}
@@ -933,6 +940,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 	}
 	for id, flight := range g.flights {
 		state := flight.State.At(now)
+		if id != g.session.Initial.World.PlayerShipID {
+			state = flight.RemoteAt(now)
+		}
 		at := camera.WorldToScreen(state.Position)
 		clr := palette.cyan
 		if id != g.session.Initial.World.PlayerShipID {
@@ -961,7 +971,11 @@ func (g *game) Draw(screen *ebiten.Image) {
 		flight := g.flights[shipID]
 		asteroid, ok := g.asteroids[asteroidID]
 		if flight != nil && ok {
-			from := camera.WorldToScreen(flight.State.At(now).Position)
+			state := flight.State.At(now)
+			if shipID != g.session.Initial.World.PlayerShipID {
+				state = flight.RemoteAt(now)
+			}
+			from := camera.WorldToScreen(state.Position)
 			to := camera.WorldToScreen(gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now))
 			drawMiningBeam(screen, from, to, g.effectTime, palette.cyan)
 			g.render.ActiveEffects++
