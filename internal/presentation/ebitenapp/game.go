@@ -1085,25 +1085,26 @@ func (g *game) Draw(screen *ebiten.Image) {
 	}
 	g.render.Effects = time.Since(effectsStarted)
 	for id, saved := range g.personalMap.Destinations {
-		label := "SAVED " + id
+		selected := g.travel.SelectedSaved != nil && g.travel.SelectedSaved.ID == id
+		label := destinationWorldLabel(saved.Label, selected)
 		accent := palette.muted
-		if g.travel.SelectedSaved != nil && g.travel.SelectedSaved.ID == id {
+		if selected {
 			accent = palette.amber
 		}
 		at := camera.WorldToScreen(saved.Point)
 		if visibleInViewport(at, 26, g.width, g.height) {
-			drawMissingEntity(screen, at, 26, label, accent, palette.panel, palette.text)
+			drawWorldAnnotation(screen, at, label, accent)
 		}
 	}
 	if g.travel.ActiveAutopilot != nil {
 		at := camera.WorldToScreen(*g.travel.ActiveAutopilot)
 		if visibleInViewport(at, 34, g.width, g.height) {
-			drawMissingEntity(screen, at, 34, "AUTOPILOT", palette.cyan, palette.panel, palette.text)
+			drawWorldAnnotation(screen, at, "AUTOPILOT DESTINATION", palette.cyan)
 		}
 	} else if g.travel.OrdinaryDestination != nil {
 		at := camera.WorldToScreen(*g.travel.OrdinaryDestination)
 		if visibleInViewport(at, 30, g.width, g.height) {
-			drawMissingEntity(screen, at, 30, "DESTINATION", palette.amber, palette.panel, palette.text)
+			drawWorldAnnotation(screen, at, "TRAVEL DESTINATION", palette.amber)
 		}
 	}
 
@@ -1165,6 +1166,21 @@ func (g *game) drawShowcaseHUD(screen *ebiten.Image, palette uiPalette) {
 
 func drawMissingEntity(screen *ebiten.Image, at presentation.Point, size float32, label string, accent, panel, textColor color.RGBA) {
 	drawPlaceholder(screen, presentation.PlaceholderObject{Label: label, At: at, Size: size}, accent, panel, textColor)
+}
+
+func destinationWorldLabel(label string, selected bool) string {
+	prefix := "SAVED DESTINATION"
+	if selected {
+		prefix = "SELECTED DESTINATION"
+	}
+	if label == "" {
+		return prefix
+	}
+	return prefix + " · " + label
+}
+
+func drawWorldAnnotation(screen *ebiten.Image, at presentation.Point, label string, clr color.RGBA) {
+	drawText(screen, label, float64(at.X)-float64(len([]rune(label)))*3.5, float64(at.Y)-7, .85, clr)
 }
 
 func drawPlaceholder(screen *ebiten.Image, object presentation.PlaceholderObject, accent, panel, textColor color.RGBA) {

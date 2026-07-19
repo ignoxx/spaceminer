@@ -1,5 +1,5 @@
 id = "safe_belt"
-name = "Development Safe Belt"
+name = "Safe Belt"
 background = "images/biomes/safe_belt.png"
 exploration_significance = "The welcoming first step of every expedition"
 radiation = 0

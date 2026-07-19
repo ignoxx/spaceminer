@@ -490,6 +490,15 @@ func TestWorldMapSavedRowsSelectAuthoritativePersonalDestination(t *testing.T) {
 	}
 }
 
+func TestConnectedDestinationLabelsUseAuthoritativeMeaningInsteadOfPlaceholderTerms(t *testing.T) {
+	if got := destinationWorldLabel("Alpha", false); got != "SAVED DESTINATION · Alpha" {
+		t.Fatalf("saved label = %q", got)
+	}
+	if got := destinationWorldLabel("Alpha", true); got != "SELECTED DESTINATION · Alpha" {
+		t.Fatalf("selected label = %q", got)
+	}
+}
+
 func TestWorldMapOwnsInputUntilExplicitlyClosed(t *testing.T) {
 	if open, consumed := routeWorldMap(false, true, false, true); !open || !consumed {
 		t.Fatalf("open route = %v, %v", open, consumed)
