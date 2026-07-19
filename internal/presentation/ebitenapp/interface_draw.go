@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	text "github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/exploration"
@@ -43,12 +44,12 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	if g.controlsOpen {
 		g.drawControls(screen, l.Controls, p)
 	}
-	g.drawNotifications(screen, p, now)
+	g.drawNotifications(screen, l.Notifications, p, now)
 }
 
 func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome session.BiomeDefinition) {
 	fillPanel(screen, r, p.panel, p.cyanSoft)
-	s := float64(g.settings.TextScale)
+	s := responsiveTextScale(g.settings.TextScale, r.width, 650)
 	drawText(screen, g.session.Initial.Identity.DisplayName+"  ·  "+biome.Name, float64(r.x+24), float64(r.y+24), 1.55*s, p.text)
 	hull, maxHull, energy, maxEnergy, radiation := 0., 0., 0., 0., 0.
 	target, miningState := "NONE", "IDLE"
@@ -97,7 +98,8 @@ func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome 
 
 func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 	vector.FillRect(screen, r.x, r.y, r.width, r.height, p.panel, false)
-	drawText(screen, "CHAT", float64(r.x+20), float64(r.y+16), 1.2*g.settings.TextScale, p.cyan)
+	textScale := responsiveTextScale(g.settings.TextScale, r.width, 680)
+	drawText(screen, "CHAT", float64(r.x+20), float64(r.y+16), 1.2*textScale, p.cyan)
 	muteRows := 0
 	if g.chatAdministrator {
 		muteRows = min(2, len(g.activeMutes))
@@ -113,25 +115,25 @@ func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 		if m.AccountId == g.selectedChatAccount {
 			marker = "▶ "
 		}
-		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+20), float64(r.y+48+float32(i)*24), g.settings.TextScale, p.text)
+		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+20), float64(r.y+48+float32(i)*24), textScale, p.text)
 	}
 	composer := "Enter · chat"
 	if g.chatTyping {
 		composer = "> " + g.chatInput
 	}
-	drawText(screen, composer, float64(r.x+20), float64(r.y+r.height-28), g.settings.TextScale, p.cyan)
+	drawText(screen, composer, float64(r.x+20), float64(r.y+r.height-28), textScale, p.cyan)
 	if g.chatAdministrator {
-		drawText(screen, "ADMIN  ·  select identity  ·  M mute 10m  ·  U unmute  ·  L list", float64(r.x+190), float64(r.y+16), .78*g.settings.TextScale, p.amber)
+		drawText(screen, "ADMIN  ·  select identity  ·  M mute 10m  ·  U unmute  ·  L list", float64(r.x+190), float64(r.y+16), .78*textScale, p.amber)
 		if muteRows > 0 {
 			muteStart, muteEnd, page, pages := mutePageWindow(len(g.activeMutes), g.mutePage, 2)
 			startY := r.y + r.height - 52 - float32(muteRows*22)
-			drawText(screen, fmt.Sprintf("ACTIVE MUTES  %d/%d  ·  PgUp/PgDn", page+1, pages), float64(r.x+20), float64(startY), .78*g.settings.TextScale, p.amber)
+			drawText(screen, fmt.Sprintf("ACTIVE MUTES  %d/%d  ·  PgUp/PgDn", page+1, pages), float64(r.x+20), float64(startY), .78*textScale, p.amber)
 			for i, mute := range g.activeMutes[muteStart:muteEnd] {
 				marker := ""
 				if mute.AccountId == g.selectedChatAccount {
 					marker = "▶ "
 				}
-				drawText(screen, fmt.Sprintf("%s%s  ·  until %s", marker, mute.DisplayName, time.UnixMilli(mute.ExpiresAtMillis).Format("15:04")), float64(r.x+20), float64(startY+20+float32(i)*22), .82*g.settings.TextScale, p.text)
+				drawText(screen, fmt.Sprintf("%s%s  ·  until %s", marker, mute.DisplayName, time.UnixMilli(mute.ExpiresAtMillis).Format("15:04")), float64(r.x+20), float64(startY+20+float32(i)*22), .82*textScale, p.text)
 			}
 		}
 	}
@@ -172,11 +174,38 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 	} else if g.travel.OrdinaryDestination != nil {
 		plot(*g.travel.OrdinaryDestination, 6, p.amber, false)
 	}
-	legend := "NEARBY"
-	if g.settings.ColorblindIndicators {
-		legend = "SHAPES  □ asteroid  ● player  ◇ station/destination"
+	legendScale := .95 * responsiveTextScale(g.settings.TextScale, r.width, 360)
+	legendLines := minimapLegendLines(g.settings.ColorblindIndicators, r.width-32, legendScale)
+	firstY := r.y + r.height - 28 - float32(len(legendLines)-1)*20
+	for i, line := range legendLines {
+		drawText(screen, line, float64(r.x+16), float64(firstY+float32(i)*20), legendScale, p.muted)
 	}
-	drawText(screen, legend, float64(r.x+16), float64(r.y+r.height-28), .95*g.settings.TextScale, p.muted)
+}
+
+func minimapLegendLines(colorblind bool, availableWidth float32, scale float64) []string {
+	if !colorblind {
+		return []string{"NEARBY"}
+	}
+	candidates := [][]string{
+		{"SHAPES  □ asteroid  ● player  ◇ station/destination"},
+		{"SHAPES  □ asteroid  ● player", "◇ station / destination"},
+		{"SHAPES", "□ asteroid  ● player", "◇ station / destination"},
+	}
+	face := activeFontRuntime.face(scale)
+	for _, lines := range candidates {
+		fits := true
+		for _, line := range lines {
+			width, _ := text.Measure(line, face, 0)
+			if width > float64(availableWidth) {
+				fits = false
+				break
+			}
+		}
+		if fits {
+			return lines
+		}
+	}
+	return candidates[len(candidates)-1]
 }
 
 func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
@@ -257,15 +286,17 @@ func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
 		}
 	}
 	lines := diagnosticLines(g.frame.FPS, g.frame.Update, g.frame.Draw, g.session.RTT(), messages, bytes, len(g.flights)+len(g.asteroids), g.session.Initial.Content.Version, correction)
+	textScale := responsiveTextScale(g.settings.TextScale, r.width, 430)
 	for i, line := range lines {
-		drawText(screen, line, float64(r.x+18), float64(r.y+16+float32(i)*28), .95*g.settings.TextScale, p.text)
+		drawText(screen, line, float64(r.x+18), float64(r.y+16+float32(i)*28), .95*textScale, p.text)
 	}
 }
 
-func (g *game) drawNotifications(screen *ebiten.Image, p uiPalette, now time.Time) {
-	for i, n := range g.notifications {
-		y := float32(440 + i*72)
-		drawNotificationCard(screen, rectangle{x: float32(g.width) - 520, y: y, width: 470, height: 58}, n.Kind, n.Message, p, g.settings.TextScale)
+func (g *game) drawNotifications(screen *ebiten.Image, area rectangle, p uiPalette, now time.Time) {
+	rects := notificationRects(area, len(g.notifications))
+	visible := g.notifications[len(g.notifications)-len(rects):]
+	for i, n := range visible {
+		drawNotificationCard(screen, rects[i], n.Kind, n.Message, p, responsiveTextScale(g.settings.TextScale, area.width, 470))
 	}
 }
 

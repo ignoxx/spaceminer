@@ -14,7 +14,11 @@ import (
 type interfaceLayout struct {
 	Scale                                                     float32
 	Status, Chat, Minimap, Map, Diagnostics, Station, Profile rectangle
-	Controls                                                  rectangle
+	Controls, Notifications                                   rectangle
+}
+
+func responsiveTextScale(userScale float64, panelWidth, referenceWidth float32) float64 {
+	return userScale * float64(min(1, panelWidth/referenceWidth))
 }
 
 func stationAccessRect(status rectangle) rectangle {
@@ -32,25 +36,64 @@ func controlsCloseRect(controls rectangle) rectangle {
 }
 
 func layoutFor(width, height int, userScale float64) interfaceLayout {
-	// Logical coordinates stay on the reference canvas; user scaling changes
-	// panel footprints while edge anchors remain stable on ultrawide displays.
+	// User scale expresses preference inside viewport caps. It is not multiplied
+	// by an automatic viewport scale, which would compound into oversized UI.
 	s := float32(math.Max(.75, math.Min(1.5, userScale)))
-	margin := float32(48)
+	w, h := float32(width), float32(height)
+	margin := min(float32(48), max(float32(20), min(w, h)*.04))
+	leftLimit := w * .42
+	rightLimit := w * .30
+	statusWidth := min(650*s, leftLimit)
+	statusHeight := min(max(300, 300*s), h*.42)
+	chatWidth := min(680*s, leftLimit)
+	chatHeight := min(310*s, h*.34)
+	minimapSize := min(360*s, rightLimit, h*.36)
+	diagnosticsWidth := min(430*s, rightLimit)
+	diagnosticsHeight := min(250*s, h*.32)
 	mapWidth := min(1440*s, float32(width)-2*margin)
 	mapHeight := min(1000*s, float32(height)-2*margin)
+	stationScale := min(s, (w-2*margin)/1120, (h-2*margin)/780)
+	stationWidth := 1120 * stationScale
+	stationHeight := 780 * stationScale
+	profileWidth := min(600*s, w-2*margin)
+	profileHeight := min(460*s, h-2*margin)
 	controlsWidth := min(1000*s, float32(width)-2*margin)
 	controlsHeight := min(760*s, float32(height)-2*margin)
+	minimap := rectangle{x: w - margin - minimapSize, y: margin, width: minimapSize, height: minimapSize}
+	diagnostics := rectangle{x: w - margin - diagnosticsWidth, y: h - margin - diagnosticsHeight, width: diagnosticsWidth, height: diagnosticsHeight}
+	notificationWidth := min(470, w*.37)
+	notificationTop := minimap.y + minimap.height + 12
+	notificationBottom := diagnostics.y - 12
 	return interfaceLayout{
 		Scale:       s,
-		Status:      rectangle{x: margin, y: margin, width: min(650*s, float32(width)-2*margin), height: 300 * s},
-		Chat:        rectangle{x: margin, y: float32(height) - margin - 310*s, width: 680 * s, height: 310 * s},
-		Minimap:     rectangle{x: float32(width) - margin - 360*s, y: margin, width: 360 * s, height: 360 * s},
+		Status:      rectangle{x: margin, y: margin, width: statusWidth, height: statusHeight},
+		Chat:        rectangle{x: margin, y: h - margin - chatHeight, width: chatWidth, height: chatHeight},
+		Minimap:     minimap,
 		Map:         rectangle{x: float32(width)/2 - mapWidth/2, y: float32(height)/2 - mapHeight/2, width: mapWidth, height: mapHeight},
-		Diagnostics: rectangle{x: float32(width) - margin - 430*s, y: float32(height) - margin - 250*s, width: 430 * s, height: 250 * s},
-		Station:     rectangle{x: float32(width)/2 - 560*s, y: float32(height)/2 - 390*s, width: 1120 * s, height: 780 * s},
-		Profile:     rectangle{x: float32(width) - margin - 600*s, y: 430 * s, width: 600 * s, height: 460 * s},
+		Diagnostics: diagnostics,
+		Station:     rectangle{x: w/2 - stationWidth/2, y: h/2 - stationHeight/2, width: stationWidth, height: stationHeight},
+		Profile:     rectangle{x: w - margin - profileWidth, y: h/2 - profileHeight/2, width: profileWidth, height: profileHeight},
 		Controls:    rectangle{x: float32(width)/2 - controlsWidth/2, y: float32(height)/2 - controlsHeight/2, width: controlsWidth, height: controlsHeight},
+		Notifications: rectangle{
+			x: w - margin - notificationWidth, y: notificationTop,
+			width: notificationWidth, height: max(0, notificationBottom-notificationTop),
+		},
 	}
+}
+
+func notificationRects(area rectangle, count int) []rectangle {
+	const (
+		cardHeight = float32(58)
+		gap        = float32(12)
+	)
+	capacity := max(0, int((area.height+gap)/(cardHeight+gap)))
+	count = min(count, capacity)
+	result := make([]rectangle, count)
+	y := area.y + area.height - float32(count)*cardHeight - float32(max(0, count-1))*gap
+	for i := range result {
+		result[i] = rectangle{x: area.x, y: y + float32(i)*(cardHeight+gap), width: area.width, height: cardHeight}
+	}
+	return result
 }
 
 type controlReferenceLine struct {
