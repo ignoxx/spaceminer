@@ -209,10 +209,26 @@ func minimapLegendLines(colorblind bool, availableWidth float32, scale float64) 
 }
 
 func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
+	width, height := int(math.Ceil(float64(r.width))), int(math.Ceil(float64(r.height)))
+	if g.worldMapSurface == nil || g.worldMapSurface.Bounds().Dx() != width || g.worldMapSurface.Bounds().Dy() != height {
+		g.worldMapSurface = ebiten.NewImage(width, height)
+	}
+	g.worldMapSurface.Clear()
+	g.drawWorldMapBase(g.worldMapSurface, rectangle{width: r.width, height: r.height}, p, player)
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Translate(float64(r.x), float64(r.y))
+	screen.DrawImage(g.worldMapSurface, op)
+}
+
+func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
+	l := worldMapPanelLayout(r)
 	fillPanel(screen, r, p.panel, p.cyan)
-	drawText(screen, "PERSONAL MAP", float64(r.x+30), float64(r.y+24), 1.6*g.settings.TextScale, p.text)
+	s := responsiveTextScale(g.settings.TextScale, r.width, 1440)
+	drawText(screen, "PERSONAL MAP", float64(r.x+30), float64(r.y+22), 1.6*s, p.text)
+	drawText(screen, "Explored space, saved destinations, and straight-line autopilot", float64(r.x+30), float64(r.y+52), .9*s, p.muted)
+	button(screen, l.Close, g.settings.Bindings["world_map"]+"  ·  CLOSE", true, p, s)
 	center, radius := mapBounds(g.personalMap, movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY})
-	mapArea := rectangle{x: r.x + 30, y: r.y + 80, width: r.width * .67, height: r.height - 120}
+	mapArea := l.MapArea
 	vector.FillRect(screen, mapArea.x, mapArea.y, mapArea.width, mapArea.height, color.RGBA{R: 3, G: 11, B: 22, A: 255}, false)
 	tileSize := g.session.Initial.ExplorationTileSize
 	if tileSize <= 0 {
@@ -241,20 +257,25 @@ func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, play
 			vector.StrokeCircle(screen, x, y, 6, 2, p.text, true)
 		}
 	}
-	x := r.x + r.width*.72
-	drawText(screen, "DISCOVERED BIOMES", float64(x), float64(r.y+55), 1.0*g.settings.TextScale, p.cyan)
-	biomeY := r.y + 78
+	x := l.Biomes.x
+	drawText(screen, "DISCOVERED BIOMES", float64(x), float64(l.Biomes.y), 1.0*s, p.cyan)
+	biomeY := l.Biomes.y + 26
+	maxBiomeRows := max(1, int((l.Biomes.height-26)/22))
+	biomeRows := 0
 	for _, biome := range g.content.biomes {
-		if _, known := g.personalMap.Biomes[biome.ID]; known {
-			drawText(screen, "◇ "+biome.Name, float64(x), float64(biomeY), .95*g.settings.TextScale, p.text)
-			biomeY += 24
+		if _, known := g.personalMap.Biomes[biome.ID]; known && biomeRows < maxBiomeRows {
+			drawText(screen, "◇ "+elide(biome.Name, 26), float64(x), float64(biomeY), .95*s, p.text)
+			biomeY += 22
+			biomeRows++
 		}
 	}
-	drawText(screen, "SAVED DESTINATIONS", float64(x), float64(r.y+180), 1.15*g.settings.TextScale, p.cyan)
-	for i, v := range sortedCoordinates(g.personalMap.Destinations) {
-		drawText(screen, fmt.Sprintf("%s  [%.0f, %.0f]", v.Label, v.Point.X, v.Point.Y), float64(x), float64(r.y+220+float32(i)*34), g.settings.TextScale, p.text)
+	drawText(screen, "SAVED DESTINATIONS", float64(x), float64(l.Destinations.y-30), 1.05*s, p.cyan)
+	destinations := sortedCoordinates(g.personalMap.Destinations)
+	maxDestinationRows := max(0, int(l.Destinations.height/34))
+	for i, v := range destinations[:min(len(destinations), maxDestinationRows)] {
+		drawText(screen, elide(fmt.Sprintf("%s  [%.0f, %.0f]", v.Label, v.Point.X, v.Point.Y), 31), float64(x), float64(l.Destinations.y+float32(i)*34), s, p.text)
 	}
-	drawText(screen, "● destination  ○ marker  □ station", float64(r.x+30), float64(r.y+r.height-26), g.settings.TextScale, p.muted)
+	drawText(screen, "● destination  ○ marker  □ station", float64(l.Legend.x), float64(l.Legend.y), s, p.muted)
 }
 
 func revealedTileRect(tile exploration.Tile, tileSize float64, center movement.Point, radius float64, area rectangle) (rectangle, bool) {

@@ -483,9 +483,43 @@ func TestWorldMapSavedRowsSelectAuthoritativePersonalDestination(t *testing.T) {
 	g := &game{personalMap: exploration.NewMap()}
 	g.personalMap.Destinations["alpha"] = exploration.SavedCoordinate{ID: "alpha", Label: "Alpha", Point: movement.Point{X: 10}}
 	layout := layoutFor(2560, 1440, 1)
-	id, ok := g.worldMapDestinationAt(layout.Map.x+layout.Map.width*.75, layout.Map.y+215, layout)
+	rows := worldMapPanelLayout(layout.Map).Destinations
+	id, ok := g.worldMapDestinationAt(rows.x+1, rows.y+1, layout)
 	if !ok || id != "alpha" {
 		t.Fatalf("destination = %q, %v", id, ok)
+	}
+}
+
+func TestWorldMapOwnsInputUntilExplicitlyClosed(t *testing.T) {
+	if open, consumed := routeWorldMap(false, true, false, true); !open || !consumed {
+		t.Fatalf("open route = %v, %v", open, consumed)
+	}
+	if open, consumed := routeWorldMap(false, true, false, false); open || !consumed {
+		t.Fatalf("map binding opened over station: %v, %v", open, consumed)
+	}
+	if open, consumed := routeWorldMap(true, false, false, true); !open || !consumed {
+		t.Fatalf("ordinary input leaked through open map: %v, %v", open, consumed)
+	}
+	for _, closeInput := range [][2]bool{{true, false}, {false, true}} {
+		if open, consumed := routeWorldMap(true, closeInput[0], closeInput[1], true); open || !consumed {
+			t.Fatalf("close route = %v, %v for %v", open, consumed, closeInput)
+		}
+	}
+}
+
+func TestWorldMapPanelRegionsStayBoundedAtSupportedDimensions(t *testing.T) {
+	for _, size := range [][2]int{{1280, 720}, {2560, 1440}} {
+		panel := layoutFor(size[0], size[1], 1).Map
+		l := worldMapPanelLayout(panel)
+		for name, r := range map[string]rectangle{"close": l.Close, "map": l.MapArea, "biomes": l.Biomes, "destinations": l.Destinations, "legend": l.Legend} {
+			if r.width <= 0 || r.height <= 0 || r.x < panel.x || r.y < panel.y ||
+				r.x+r.width > panel.x+panel.width || r.y+r.height > panel.y+panel.height {
+				t.Fatalf("%dx%d %s outside world-map panel: panel=%+v region=%+v", size[0], size[1], name, panel, r)
+			}
+		}
+		if l.MapArea.x+l.MapArea.width >= l.Destinations.x {
+			t.Fatalf("%dx%d map and interactive destination rows overlap", size[0], size[1])
+		}
 	}
 }
 

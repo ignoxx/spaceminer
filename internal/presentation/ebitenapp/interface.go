@@ -17,6 +17,36 @@ type interfaceLayout struct {
 	Controls, Notifications                                   rectangle
 }
 
+type worldMapLayout struct {
+	Panel, Close, MapArea, Biomes, Destinations, Legend rectangle
+}
+
+func worldMapPanelLayout(panel rectangle) worldMapLayout {
+	padding := float32(30)
+	headerHeight := float32(80)
+	footerHeight := float32(42)
+	sidebarX := panel.x + panel.width*.71
+	sidebarWidth := panel.x + panel.width - padding - sidebarX
+	return worldMapLayout{
+		Panel:        panel,
+		Close:        rectangle{x: panel.x + panel.width - 150, y: panel.y + 20, width: 120, height: 34},
+		MapArea:      rectangle{x: panel.x + padding, y: panel.y + headerHeight, width: panel.width * .66, height: panel.height - headerHeight - footerHeight},
+		Biomes:       rectangle{x: sidebarX, y: panel.y + headerHeight, width: sidebarWidth, height: 112},
+		Destinations: rectangle{x: sidebarX, y: panel.y + 210, width: sidebarWidth, height: panel.height - 252},
+		Legend:       rectangle{x: panel.x + padding, y: panel.y + panel.height - 30, width: panel.width - 2*padding, height: 20},
+	}
+}
+
+func routeWorldMap(open, toggle, escape, available bool) (nextOpen, consumed bool) {
+	if open {
+		return !(toggle || escape), true
+	}
+	if toggle {
+		return available, true
+	}
+	return false, false
+}
+
 func responsiveTextScale(userScale float64, panelWidth, referenceWidth float32) float64 {
 	return userScale * float64(min(1, panelWidth/referenceWidth))
 }
