@@ -37,12 +37,12 @@ func worldMapPanelLayout(panel rectangle) worldMapLayout {
 	}
 }
 
-func routeWorldMap(open, toggle, escape bool) (nextOpen, consumed bool) {
+func routeWorldMap(open, toggle, escape, available bool) (nextOpen, consumed bool) {
 	if open {
 		return !(toggle || escape), true
 	}
 	if toggle {
-		return true, true
+		return available, true
 	}
 	return false, false
 }

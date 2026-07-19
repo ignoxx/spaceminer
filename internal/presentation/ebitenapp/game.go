@@ -358,7 +358,7 @@ input:
 		return nil
 	}
 	if g.worldMapOpen {
-		nextOpen, _ := routeWorldMap(true, g.justPressed("world_map"), inpututil.IsKeyJustPressed(ebiten.KeyEscape))
+		nextOpen, _ := routeWorldMap(true, g.justPressed("world_map"), inpututil.IsKeyJustPressed(ebiten.KeyEscape), true)
 		g.worldMapOpen = nextOpen
 		if !nextOpen {
 			return nil
@@ -420,7 +420,7 @@ input:
 		g.stationOpen = false
 		return nil
 	}
-	if nextOpen, consumed := routeWorldMap(false, g.justPressed("world_map"), false); consumed {
+	if nextOpen, consumed := routeWorldMap(false, g.justPressed("world_map"), false, !g.stationOpen); consumed {
 		g.worldMapOpen = nextOpen
 		g.settingsOpen = false
 		g.profileOpen = false

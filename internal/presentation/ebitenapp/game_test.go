@@ -491,14 +491,17 @@ func TestWorldMapSavedRowsSelectAuthoritativePersonalDestination(t *testing.T) {
 }
 
 func TestWorldMapOwnsInputUntilExplicitlyClosed(t *testing.T) {
-	if open, consumed := routeWorldMap(false, true, false); !open || !consumed {
+	if open, consumed := routeWorldMap(false, true, false, true); !open || !consumed {
 		t.Fatalf("open route = %v, %v", open, consumed)
 	}
-	if open, consumed := routeWorldMap(true, false, false); !open || !consumed {
+	if open, consumed := routeWorldMap(false, true, false, false); open || !consumed {
+		t.Fatalf("map binding opened over station: %v, %v", open, consumed)
+	}
+	if open, consumed := routeWorldMap(true, false, false, true); !open || !consumed {
 		t.Fatalf("ordinary input leaked through open map: %v, %v", open, consumed)
 	}
 	for _, closeInput := range [][2]bool{{true, false}, {false, true}} {
-		if open, consumed := routeWorldMap(true, closeInput[0], closeInput[1]); open || !consumed {
+		if open, consumed := routeWorldMap(true, closeInput[0], closeInput[1], true); open || !consumed {
 			t.Fatalf("close route = %v, %v for %v", open, consumed, closeInput)
 		}
 	}
