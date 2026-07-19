@@ -14,10 +14,21 @@ import (
 type interfaceLayout struct {
 	Scale                                                     float32
 	Status, Chat, Minimap, Map, Diagnostics, Station, Profile rectangle
+	Controls                                                  rectangle
 }
 
 func stationAccessRect(status rectangle) rectangle {
-	return rectangle{x: status.x + 24, y: status.y + status.height - 38, width: status.width - 48, height: 28}
+	return rectangle{x: status.x + 24, y: status.y + status.height - 38, width: (status.width - 60) * .62, height: 28}
+}
+
+func controlsAccessRect(status rectangle) rectangle {
+	station := stationAccessRect(status)
+	x := station.x + station.width + 12
+	return rectangle{x: x, y: station.y, width: status.x + status.width - 24 - x, height: station.height}
+}
+
+func controlsCloseRect(controls rectangle) rectangle {
+	return rectangle{x: controls.x + controls.width - 150, y: controls.y + 20, width: 120, height: 34}
 }
 
 func layoutFor(width, height int, userScale float64) interfaceLayout {
@@ -27,6 +38,8 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	margin := float32(48)
 	mapWidth := min(1440*s, float32(width)-2*margin)
 	mapHeight := min(1000*s, float32(height)-2*margin)
+	controlsWidth := min(1000*s, float32(width)-2*margin)
+	controlsHeight := min(760*s, float32(height)-2*margin)
 	return interfaceLayout{
 		Scale:       s,
 		Status:      rectangle{x: margin, y: margin, width: min(650*s, float32(width)-2*margin), height: 300 * s},
@@ -36,6 +49,31 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 		Diagnostics: rectangle{x: float32(width) - margin - 430*s, y: float32(height) - margin - 250*s, width: 430 * s, height: 250 * s},
 		Station:     rectangle{x: float32(width)/2 - 560*s, y: float32(height)/2 - 390*s, width: 1120 * s, height: 780 * s},
 		Profile:     rectangle{x: float32(width) - margin - 600*s, y: 430 * s, width: 600 * s, height: 460 * s},
+		Controls:    rectangle{x: float32(width)/2 - controlsWidth/2, y: float32(height)/2 - controlsHeight/2, width: controlsWidth, height: controlsHeight},
+	}
+}
+
+type controlReferenceLine struct {
+	Input, Action string
+}
+
+func controlReference(settings Settings) []controlReferenceLine {
+	return []controlReferenceLine{
+		{Input: settings.Bindings["controls"], Action: "Open / close this control reference"},
+		{Input: "LMB empty space / hold", Action: "Travel / retarget destination"},
+		{Input: "LMB asteroid", Action: "Select asteroid target"},
+		{Input: settings.Bindings["mine"], Action: "Start / stop mining selected asteroid"},
+		{Input: settings.Bindings["station"], Action: "Open / close station while docked"},
+		{Input: settings.Bindings["world_map"], Action: "Open / close world map outside station"},
+		{Input: "LMB saved map destination", Action: "Start autopilot"},
+		{Input: settings.Bindings["cancel_autopilot"], Action: "Cancel active autopilot"},
+		{Input: settings.Bindings["settings"] + " → Minimap panel", Action: "Show / hide nearby minimap context"},
+		{Input: "Enter", Action: "Open chat / send message"},
+		{Input: "LMB player or chat identity", Action: "Open player profile"},
+		{Input: settings.Bindings["settings"], Action: "Open / close local settings"},
+		{Input: settings.Bindings["diagnostics"], Action: "Toggle development diagnostics"},
+		{Input: "Escape", Action: "Close controls, station, or profile"},
+		{Input: "Tab in station", Action: "Open next station tab"},
 	}
 }
 

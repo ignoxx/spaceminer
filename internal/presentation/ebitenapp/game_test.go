@@ -328,6 +328,90 @@ func TestStationAffordanceIsOwnedByStatusPanel(t *testing.T) {
 	}
 }
 
+func TestControlReferenceProjectsCurrentBindingsAndActualActions(t *testing.T) {
+	settings := DefaultSettings()
+	settings.Bindings["controls"] = "C"
+	settings.Bindings["station"] = "S"
+	settings.Bindings["world_map"] = "M"
+	settings.Bindings["mine"] = "D"
+	settings.Bindings["cancel_autopilot"] = "H"
+	settings.Bindings["settings"] = "F10"
+	settings.Bindings["diagnostics"] = "F3"
+	lines := controlReference(settings)
+	want := map[string]string{
+		"Open / close this control reference":    "C",
+		"Open / close station while docked":      "S",
+		"Open / close world map outside station": "M",
+		"Start / stop mining selected asteroid":  "D",
+		"Cancel active autopilot":                "H",
+		"Open / close local settings":            "F10",
+		"Toggle development diagnostics":         "F3",
+	}
+	for _, line := range lines {
+		if input, exists := want[line.Action]; exists {
+			if line.Input != input {
+				t.Fatalf("%q input = %q, want %q", line.Action, line.Input, input)
+			}
+			delete(want, line.Action)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("control reference omitted binding-backed actions: %v", want)
+	}
+	for _, action := range []string{"Travel / retarget destination", "Select asteroid target", "Show / hide nearby minimap context", "Open chat / send message", "Close controls, station, or profile", "Open next station tab"} {
+		found := false
+		for _, line := range lines {
+			found = found || line.Action == action
+		}
+		if !found {
+			t.Fatalf("control reference omitted actual action %q", action)
+		}
+	}
+}
+
+func TestControlReferenceOverlayOwnsInputAndStaysInViewport(t *testing.T) {
+	g := &game{settings: DefaultSettings()}
+	for _, size := range [][2]int{{1280, 720}, {2560, 1440}} {
+		layout := layoutFor(size[0], size[1], 1)
+		access := controlsAccessRect(layout.Status)
+		if !layout.Status.contains(access.x+1, access.y+1) || !g.uiAt(access.x+1, access.y+1, layout) {
+			t.Fatalf("%dx%d controls affordance leaked input to gameplay: %+v", size[0], size[1], access)
+		}
+		r := layout.Controls
+		if r.x < 0 || r.y < 0 || r.x+r.width > float32(size[0]) || r.y+r.height > float32(size[1]) {
+			t.Fatalf("%dx%d controls outside viewport: %+v", size[0], size[1], r)
+		}
+		g.controlsOpen = true
+		if !g.uiAt(0, 0, layout) {
+			t.Fatalf("%dx%d open controls leaked input to gameplay", size[0], size[1])
+		}
+		g.controlsOpen = false
+	}
+}
+
+func TestControlReferenceInputRoutingOwnsOpenAndCloseActions(t *testing.T) {
+	if open, consumed := routeControlReference(false, controlReferenceInput{openBinding: true}); !open || !consumed {
+		t.Fatalf("open binding routed to open=%t consumed=%t, want true/true", open, consumed)
+	}
+	if open, consumed := routeControlReference(true, controlReferenceInput{}); !open || !consumed {
+		t.Fatalf("unrelated gameplay input while open routed to open=%t consumed=%t, want true/true", open, consumed)
+	}
+	for name, input := range map[string]controlReferenceInput{
+		"binding": {openBinding: true},
+		"escape":  {escape: true},
+		"button":  {closeButton: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if open, consumed := routeControlReference(true, input); open || !consumed {
+				t.Fatalf("close routed to open=%t consumed=%t, want false/true", open, consumed)
+			}
+		})
+	}
+	if open, consumed := routeControlReference(false, controlReferenceInput{}); open || consumed {
+		t.Fatalf("inactive controls routed to open=%t consumed=%t, want false/false", open, consumed)
+	}
+}
+
 func TestMutePagingReachesEveryAuthoritativeEntry(t *testing.T) {
 	if start, end, page, pages := mutePageWindow(5, 2, 2); start != 4 || end != 5 || page != 2 || pages != 3 {
 		t.Fatalf("window=%d:%d page=%d/%d", start, end, page, pages)

@@ -29,6 +29,9 @@ func TestBindingRejectsConflictAndPersistsUniqueAssignment(t *testing.T) {
 	if s.Bindings["station"] != "H" {
 		t.Fatalf("station binding = %q, want H", s.Bindings["station"])
 	}
+	if s.Bindings["controls"] != "F4" {
+		t.Fatalf("controls binding = %q, want F4", s.Bindings["controls"])
+	}
 	if err := assignBinding(&s, "mine", "Tab"); err == nil {
 		t.Fatal("accepted duplicate binding")
 	}

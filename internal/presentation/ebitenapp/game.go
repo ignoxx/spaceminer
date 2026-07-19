@@ -81,6 +81,7 @@ type game struct {
 	settingsPath        string
 	worldMapOpen        bool
 	settingsOpen        bool
+	controlsOpen        bool
 	notifications       []notification
 	seenNotifications   map[string]struct{}
 	width, height       int
@@ -106,6 +107,22 @@ type sessionContent struct {
 type asteroidView struct {
 	state      *spaceminerpb.AsteroidState
 	receivedAt time.Time
+}
+
+type controlReferenceInput struct {
+	openBinding bool
+	escape      bool
+	closeButton bool
+}
+
+func routeControlReference(open bool, input controlReferenceInput) (nextOpen, consumed bool) {
+	if open {
+		return !(input.openBinding || input.escape || input.closeButton), true
+	}
+	if input.openBinding {
+		return true, true
+	}
+	return false, false
 }
 
 // Run opens a desktop window and draws the supplied renderer-neutral scene.
@@ -329,6 +346,16 @@ input:
 		}
 		return nil
 	}
+	if g.controlsOpen {
+		x, y := ebiten.CursorPosition()
+		layout := layoutFor(g.width, g.height, g.settings.UIScale)
+		g.controlsOpen, _ = routeControlReference(true, controlReferenceInput{
+			openBinding: g.justPressed("controls"),
+			escape:      inpututil.IsKeyJustPressed(ebiten.KeyEscape),
+			closeButton: inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && controlsCloseRect(layout.Controls).contains(float32(x), float32(y)),
+		})
+		return nil
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
 		if g.chatTyping && strings.TrimSpace(g.chatInput) != "" {
 			if err := g.session.PublishChat(context.Background(), g.chatInput); err != nil {
@@ -345,6 +372,10 @@ input:
 			_, n := utf8.DecodeLastRuneInString(g.chatInput)
 			g.chatInput = g.chatInput[:len(g.chatInput)-n]
 		}
+		return nil
+	}
+	if nextOpen, consumed := routeControlReference(false, controlReferenceInput{openBinding: g.justPressed("controls")}); consumed {
+		g.controlsOpen = nextOpen
 		return nil
 	}
 	if g.justPressed("station") {
@@ -413,6 +444,10 @@ input:
 	x, y := ebiten.CursorPosition()
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	if pressed && g.settings.Panels["status"] && controlsAccessRect(layout.Status).contains(float32(x), float32(y)) {
+		g.controlsOpen, _ = routeControlReference(false, controlReferenceInput{openBinding: true})
+		return nil
+	}
 	if pressed && g.settings.Panels["status"] && stationAccessRect(layout.Status).contains(float32(x), float32(y)) {
 		g.toggleStation()
 		return nil
@@ -815,6 +850,8 @@ func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
 		g.beginRebind("cancel_autopilot")
 	case 13:
 		g.beginRebind("settings")
+	case 14:
+		g.beginRebind("controls")
 	}
 	_ = SaveSettings(g.settingsPath, g.settings)
 }
@@ -831,6 +868,9 @@ func (g *game) justPressed(action string) bool {
 
 func (g *game) uiAt(x, y float32, layout interfaceLayout) bool {
 	if g.worldMapOpen || g.settingsOpen {
+		return true
+	}
+	if g.controlsOpen {
 		return true
 	}
 	if g.stationOpen && layout.Station.contains(x, y) {
