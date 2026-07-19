@@ -1175,5 +1175,8 @@ func drawText(screen *ebiten.Image, value string, x, y, scale float64, clr color
 }
 
 func MissingAssetMessage(path string) string {
+	if path == UIFontAssetPath {
+		return fmt.Sprintf("missing asset %q; using built-in Go Regular recovery face", path)
+	}
 	return fmt.Sprintf("missing asset %q; using explicit placeholder", path)
 }

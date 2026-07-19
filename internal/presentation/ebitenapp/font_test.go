@@ -68,3 +68,13 @@ func TestUIFontMissingOrInvalidUsesReportedSizeAwareFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestMissingUIFontMessageNamesActualRecovery(t *testing.T) {
+	const want = `missing asset "fonts/Go-Regular.ttf"; using built-in Go Regular recovery face`
+	if got := MissingAssetMessage(UIFontAssetPath); got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
+	if got := MissingAssetMessage("images/ship.png"); got != `missing asset "images/ship.png"; using explicit placeholder` {
+		t.Fatalf("image fallback message changed: %q", got)
+	}
+}
