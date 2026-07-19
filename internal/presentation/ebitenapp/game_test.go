@@ -41,6 +41,12 @@ func TestAuthoritativeMiningProgressClearsStaleRejection(t *testing.T) {
 	if g.miningRejection != "" {
 		t.Fatalf("target change retained rejection %q", g.miningRejection)
 	}
+	g.mining = &spaceminerpb.PlayerMiningState{TargetAsteroidId: "new", MiningIntent: true}
+	g.miningRejection = "asteroid is out of mining range"
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{TargetAsteroidId: "new"})
+	if g.miningRejection != "" {
+		t.Fatalf("cancelled mining retained rejection %q", g.miningRejection)
+	}
 	g.miningRejection = "insufficient energy"
 	g.applyMiningState(&spaceminerpb.PlayerMiningState{TargetAsteroidId: "new", MiningIntent: true, MiningActive: true})
 	if g.miningRejection != "" {

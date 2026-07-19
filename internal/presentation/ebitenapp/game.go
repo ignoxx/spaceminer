@@ -642,7 +642,7 @@ func (g *game) applyMiningState(next *spaceminerpb.PlayerMiningState) {
 	if next.MiningActive && (g.mining == nil || !g.mining.MiningActive) {
 		g.triggerCue(assets.CueMining)
 	}
-	if g.mining == nil || next.TargetAsteroidId != g.mining.TargetAsteroidId || next.MiningActive {
+	if g.mining == nil || next.TargetAsteroidId != g.mining.TargetAsteroidId || !next.MiningIntent || next.MiningActive {
 		g.miningRejection = ""
 	}
 	g.mining = next
