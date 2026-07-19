@@ -1139,6 +1139,83 @@ func TestCellUnloadNotifiesMinerThatActiveExtractionPaused(t *testing.T) {
 	}, "mining pause on cell unload")
 }
 
+func TestAsteroidInterestCrossesCellsAndRevisitsStableField(t *testing.T) {
+	config := DefaultConfig()
+	config.Interest.NearRadius = 30
+	config.Interest.FarRadius = 30
+	config.World.CellSize = 100
+	config.World.PrefetchMargin = 0
+	config.World.UnloadCooldown = time.Millisecond
+	app := NewWithConfig(config)
+	startTestApplication(t, app)
+	probe := connectWorldProbe(t, app, "cell-travel", "cell-travel")
+	sessionID := probe.entered.state.Identity.SessionID
+
+	move := func(x float64) {
+		t.Helper()
+		app.engine.Send(app.world, moveTo{
+			sessionID:   sessionID,
+			destination: movement.Point{X: x},
+			at:          time.Now().Add(-time.Minute),
+		})
+	}
+	waitForCellAsteroid := func(wantX float64) AsteroidUpdate {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case update := <-probe.asteroidUpdates:
+				if update.Asteroid.TemplateID == "foundation-static" && update.Asteroid.Position.X == wantX {
+					return update
+				}
+			case <-deadline:
+				t.Fatalf("static asteroid at x=%v did not enter interest", wantX)
+			}
+		}
+	}
+	waitForLeave := func(wantID string) {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case update := <-probe.leaves:
+				if update.EntityID == wantID {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("asteroid %q did not leave interest", wantID)
+			}
+		}
+	}
+
+	move(100)
+	first := waitForCellAsteroid(100)
+	snapshotDone := make(chan struct{})
+	app.engine.Send(app.world, forceRecoverySnapshot{done: snapshotDone})
+	select {
+	case <-snapshotDone:
+	case <-time.After(time.Second):
+		t.Fatal("cross-cell recovery snapshot was not taken")
+	}
+	app.engine.Send(app.world, panicWorldActor{})
+	inspectExpeditionState(t, app, probe.entered.state.Identity.AccountID, false)
+	move(200)
+	second := waitForCellAsteroid(200)
+	if second.Asteroid.FieldID == first.Asteroid.FieldID {
+		t.Fatalf("successive cells shared field id %q", first.Asteroid.FieldID)
+	}
+	waitForLeave(first.Asteroid.ID)
+
+	move(400)
+	waitForCellAsteroid(400)
+	waitForLeave(second.Asteroid.ID)
+	move(100)
+	revisited := waitForCellAsteroid(100)
+	if revisited.Asteroid.ID != first.Asteroid.ID || revisited.Asteroid.FieldID != first.Asteroid.FieldID {
+		t.Fatalf("revisited asteroid = %q/%q, want %q/%q", revisited.Asteroid.ID, revisited.Asteroid.FieldID, first.Asteroid.ID, first.Asteroid.FieldID)
+	}
+}
+
 func asteroidIDForTemplate(t *testing.T, asteroids []mining.Asteroid, templateID string) string {
 	t.Helper()
 	for _, asteroid := range asteroids {
