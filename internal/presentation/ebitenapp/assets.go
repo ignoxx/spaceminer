@@ -8,15 +8,24 @@ import (
 	_ "image/png"
 	"io"
 	"log/slog"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/audio"
 	"github.com/hajimehoshi/ebiten/v2/audio/vorbis"
+	text "github.com/hajimehoshi/ebiten/v2/text/v2"
+	"golang.org/x/image/font/gofont/goregular"
 
 	"github.com/ignoxx/spaceminer/internal/assets"
 )
 
-const showcaseSampleRate = 48000
+const (
+	showcaseSampleRate = 48000
+	UIFontAssetPath    = "fonts/Go-Regular.ttf"
+	baseUIFontSize     = 14
+)
+
+var activeFontRuntime = newFontRuntime("")
 
 type imageResource struct {
 	cache *assets.CachedFile[image.Image]
@@ -28,18 +37,70 @@ type shaderResource struct {
 	shader *ebiten.Shader
 }
 
+type fontFaceKey struct {
+	size     int
+	fallback bool
+}
+
+type fontRuntime struct {
+	cache          *assets.CachedFile[*text.GoTextFaceSource]
+	fallbackSource *text.GoTextFaceSource
+	faces          map[fontFaceKey]text.Face
+	report         func(string, error)
+}
+
+func newFontRuntime(root string) *fontRuntime {
+	fallback, err := text.NewGoTextFaceSource(bytes.NewReader(goregular.TTF))
+	if err != nil {
+		panic(fmt.Sprintf("parse built-in UI font fallback: %v", err))
+	}
+	return &fontRuntime{
+		cache:          assets.NewCachedFile[*text.GoTextFaceSource](root, UIFontAssetPath),
+		fallbackSource: fallback,
+		faces:          make(map[fontFaceKey]text.Face),
+	}
+}
+
+func (r *fontRuntime) face(scale float64) text.Face {
+	source, changed, err := r.cache.Load(func(data []byte) (*text.GoTextFaceSource, error) {
+		return text.NewGoTextFaceSource(bytes.NewReader(data))
+	})
+	if r.report != nil {
+		r.report(UIFontAssetPath, err)
+	}
+	if changed {
+		clear(r.faces)
+	}
+	fallback := source == nil
+	if fallback {
+		source = r.fallbackSource
+	}
+	size := max(10, int(math.Round(baseUIFontSize*scale)))
+	key := fontFaceKey{size: size, fallback: fallback}
+	if face := r.faces[key]; face != nil {
+		return face
+	}
+	face := &text.GoTextFace{Source: source, Size: float64(size)}
+	r.faces[key] = face
+	return face
+}
+
 type assetRuntime struct {
 	root     string
 	images   map[string]*imageResource
 	shaders  map[string]*shaderResource
 	audio    map[assets.Cue]*assets.CachedFile[io.ReadSeeker]
+	fonts    *fontRuntime
 	context  *audio.Context
 	player   *audio.Player
 	reported map[string]string
 }
 
 func newAssetRuntime(root string) *assetRuntime {
-	return &assetRuntime{root: root, images: map[string]*imageResource{}, shaders: map[string]*shaderResource{}, audio: map[assets.Cue]*assets.CachedFile[io.ReadSeeker]{}, reported: map[string]string{}}
+	r := &assetRuntime{root: root, images: map[string]*imageResource{}, shaders: map[string]*shaderResource{}, audio: map[assets.Cue]*assets.CachedFile[io.ReadSeeker]{}, reported: map[string]string{}}
+	r.fonts = newFontRuntime(root)
+	r.fonts.report = r.report
+	return r
 }
 
 // newConnectedAssetRuntime is the wiring seam that keeps the production

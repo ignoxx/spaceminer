@@ -18,6 +18,11 @@ audio cues. Image and Kage files are checked while drawing and reload after a
 valid edit. An invalid or incomplete edit is reported while the previous valid
 resource remains active. Missing images use a conspicuous crossed-box fallback.
 
+UI text loads `fonts/Go-Regular.ttf` from this same loose bundle and creates
+faces at their rendered pixel sizes. If the font is missing or invalid, the
+client reports it and uses its explicit built-in Go Regular recovery face.
+The bundled font license is retained in `fonts/LICENSE`.
+
 Audio uses the same loose logical paths under `audio/`. Cue files are Ogg
 Vorbis at any source sample rate; playback is resampled to 48 kHz. Audio is
 decoded when the cue is triggered. Replace a file, then trigger that cue again

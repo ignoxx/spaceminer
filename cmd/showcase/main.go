@@ -21,7 +21,8 @@ func main() {
 	flag.Parse()
 
 	scene := presentation.NewPlaceholderScene(presentation.ShowcaseMode)
-	for _, path := range assets.Validate(*assetRoot, scene.RequiredAssets()).Missing {
+	references := append(scene.RequiredAssets(), ebitenapp.UIFontAssetPath)
+	for _, path := range assets.Validate(*assetRoot, references).Missing {
 		slog.Warn(ebitenapp.MissingAssetMessage(path))
 	}
 	slog.Info("starting serverless showcase", "networking", false, "authentication", false)
