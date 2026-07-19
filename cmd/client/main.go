@@ -69,7 +69,8 @@ func main() {
 }
 
 func reportMissingAssets(root string, content session.PublicContent) {
-	for _, path := range assets.Validate(root, presentation.ContentAssetReferences(content)).Missing {
+	references := append(presentation.ContentAssetReferences(content), ebitenapp.UIFontAssetPath)
+	for _, path := range assets.Validate(root, references).Missing {
 		slog.Warn(ebitenapp.MissingAssetMessage(path))
 	}
 }

@@ -15,7 +15,6 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	text "github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
-	"golang.org/x/image/font/basicfont"
 
 	"github.com/ignoxx/spaceminer/internal/assets"
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
@@ -26,8 +25,6 @@ import (
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
-
-var fallbackFace = text.NewGoXFace(basicfont.Face7x13)
 
 type rectangle struct{ x, y, width, height float32 }
 
@@ -136,7 +133,9 @@ func Run(scene presentation.Scene, window foundation.Window, assetRoot string) e
 		ebiten.SetWindowPosition(window.X, window.Y)
 	}
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	return ebiten.RunGame(&game{scene: scene, showcase: scene.Showcase.Clone(), settings: DefaultSettings(), width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newAssetRuntime(assetRoot)})
+	runtime := newAssetRuntime(assetRoot)
+	activeFontRuntime = runtime.fonts
+	return ebiten.RunGame(&game{scene: scene, showcase: scene.Showcase.Clone(), settings: DefaultSettings(), width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: runtime})
 }
 
 func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession, assetRoot string) error {
@@ -180,6 +179,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 		asteroids: make(map[string]asteroidView), activeMining: make(map[string]string), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
 		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
 	}
+	activeFontRuntime = g.assets.fonts
 	runErr := ebiten.RunGame(g)
 	w, h := ebiten.WindowSize()
 	g.settings.WindowWidth, g.settings.WindowHeight = w, h
@@ -974,6 +974,9 @@ func (g *game) Layout(outsideWidth, outsideHeight int) (int, int) {
 
 func (g *game) Draw(screen *ebiten.Image) {
 	drawStarted := time.Now()
+	if g.assets != nil && g.assets.fonts != nil {
+		activeFontRuntime = g.assets.fonts
+	}
 	palette := uiPalette{
 		space:    color.RGBA{R: 4, G: 9, B: 20, A: 255},
 		star:     color.RGBA{R: 148, G: 190, B: 214, A: 180},
@@ -1166,10 +1169,9 @@ func drawBar(screen *ebiten.Image, x, y, width, height float32, value float32, f
 
 func drawText(screen *ebiten.Image, value string, x, y, scale float64, clr color.RGBA) {
 	op := &text.DrawOptions{}
-	op.GeoM.Scale(scale, scale)
 	op.GeoM.Translate(float64(x), float64(y))
 	op.ColorScale.ScaleWithColor(clr)
-	text.Draw(screen, value, fallbackFace, op)
+	text.Draw(screen, value, activeFontRuntime.face(scale), op)
 }
 
 func MissingAssetMessage(path string) string {
