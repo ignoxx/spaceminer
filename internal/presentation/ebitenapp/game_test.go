@@ -32,6 +32,34 @@ func TestAsteroidHitTestingUsesWorldCoordinates(t *testing.T) {
 	}
 }
 
+func TestConnectedInterestEventsAddAndRemoveAsteroidViews(t *testing.T) {
+	g := &game{
+		flights:   map[string]*gameclient.Flight{"asteroid:new-field": {}},
+		asteroids: make(map[string]asteroidView),
+	}
+	receivedAt := time.Unix(10, 0)
+	asteroid := &spaceminerpb.AsteroidState{AsteroidId: "asteroid:new-field"}
+	if !g.applyInterestEvent(gameclient.EntityEvent{Asteroid: asteroid}, receivedAt) {
+		t.Fatal("authoritative asteroid addition was not handled")
+	}
+	view, exists := g.asteroids[asteroid.AsteroidId]
+	if !exists || view.state != asteroid || view.receivedAt != receivedAt {
+		t.Fatalf("connected asteroid view = %+v, exists=%v", view, exists)
+	}
+	if !g.applyInterestEvent(gameclient.EntityEvent{LeftEntityID: asteroid.AsteroidId}, receivedAt.Add(time.Second)) {
+		t.Fatal("authoritative entity leave was not handled")
+	}
+	if _, exists := g.asteroids[asteroid.AsteroidId]; exists {
+		t.Fatal("irrelevant asteroid remained in connected presentation state")
+	}
+	if _, exists := g.flights[asteroid.AsteroidId]; exists {
+		t.Fatal("entity leave no longer removed matching flight state")
+	}
+	if g.applyInterestEvent(gameclient.EntityEvent{}, receivedAt) {
+		t.Fatal("unrelated connected event was consumed")
+	}
+}
+
 func TestAuthoritativeMiningProgressClearsStaleRejection(t *testing.T) {
 	g := &game{
 		mining:          &spaceminerpb.PlayerMiningState{TargetAsteroidId: "old"},

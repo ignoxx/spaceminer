@@ -208,13 +208,7 @@ func (g *game) Update() error {
 				g.session.AcknowledgeRecovery()
 				continue
 			}
-			if event.LeftEntityID != "" {
-				delete(g.flights, event.LeftEntityID)
-				delete(g.asteroids, event.LeftEntityID)
-				continue
-			}
-			if event.Asteroid != nil {
-				g.asteroids[event.Asteroid.AsteroidId] = asteroidView{state: event.Asteroid, receivedAt: now}
+			if g.applyInterestEvent(event, now) {
 				continue
 			}
 			if event.Mining != nil {
@@ -633,6 +627,19 @@ func (g *game) triggerCue(cue assets.Cue) {
 	if g.assets != nil {
 		g.assets.play(cue, g.settings.MasterVolume)
 	}
+}
+
+func (g *game) applyInterestEvent(event gameclient.EntityEvent, receivedAt time.Time) bool {
+	if event.LeftEntityID != "" {
+		delete(g.flights, event.LeftEntityID)
+		delete(g.asteroids, event.LeftEntityID)
+		return true
+	}
+	if event.Asteroid != nil {
+		g.asteroids[event.Asteroid.AsteroidId] = asteroidView{state: event.Asteroid, receivedAt: receivedAt}
+		return true
+	}
+	return false
 }
 
 func (g *game) applyMiningState(next *spaceminerpb.PlayerMiningState) {
