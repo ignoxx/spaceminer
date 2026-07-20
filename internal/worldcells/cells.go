@@ -60,8 +60,9 @@ type Generation struct {
 }
 
 type Override struct {
-	HP        uint32
-	RespawnAt time.Time
+	Coordinate Coordinate
+	HP         uint32
+	RespawnAt  time.Time
 }
 
 type cellState struct {
@@ -134,7 +135,7 @@ func (m *Manager) Reconcile(players []movement.Point, now time.Time) Change {
 			if asteroid.HP == asteroid.MaxHP && asteroid.RespawnAt.IsZero() {
 				delete(m.overrides, id)
 			} else {
-				m.overrides[id] = Override{HP: asteroid.HP, RespawnAt: asteroid.RespawnAt}
+				m.overrides[id] = Override{Coordinate: coordinate, HP: asteroid.HP, RespawnAt: asteroid.RespawnAt}
 			}
 			delete(m.asteroids, id)
 			change.Unloaded = append(change.Unloaded, asteroid)
@@ -213,15 +214,26 @@ func (m *Manager) materialize(coordinate Coordinate, now time.Time) *cellState {
 	center := movement.Point{X: origin.X + m.config.CellSize/2, Y: origin.Y + m.config.CellSize/2}
 	biome, exists := m.BiomeAt(center)
 	if !exists && len(m.biomes) > 0 {
+		m.pruneOrphanedOverrides(coordinate, state)
 		return state
 	}
 	fieldID := stableID("field", m.config.Seed, coordinate, biome.ID)
 	if m.world.Generation.MinAsteroids > 0 {
 		m.materializeGenerated(state, coordinate, origin, biome, fieldID, now)
+		m.pruneOrphanedOverrides(coordinate, state)
 		return state
 	}
 	m.materializeLegacy(state, coordinate, origin, biome, fieldID, now)
+	m.pruneOrphanedOverrides(coordinate, state)
 	return state
+}
+
+func (m *Manager) pruneOrphanedOverrides(coordinate Coordinate, state *cellState) {
+	for id, override := range m.overrides {
+		if override.Coordinate == coordinate && state.asteroids[id] == nil {
+			delete(m.overrides, id)
+		}
+	}
 }
 
 func (m *Manager) materializeLegacy(state *cellState, coordinate Coordinate, origin movement.Point, biome Biome, fieldID string, now time.Time) {
@@ -265,7 +277,10 @@ func (m *Manager) materializeGenerated(state *cellState, coordinate Coordinate, 
 		if template == nil {
 			continue
 		}
-		id := stableEntityID(m.config.Seed, coordinate, slotID+":"+template.ID)
+		// Generated identity belongs to the deterministic field slot, not the
+		// currently selected template. Compatible weight changes may replace
+		// that slot's template while its mutable depletion state remains.
+		id := stableEntityID(m.config.Seed, coordinate, slotID)
 		familyID := selectFamily(m.config.Seed, coordinate, slotID, biome.FamilyWeights)
 		if familyID == "" {
 			familyID = template.FamilyID

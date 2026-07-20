@@ -156,6 +156,110 @@ func TestGeneratedFieldReloadPreservesStableDepletion(t *testing.T) {
 	t.Fatalf("stable asteroid %q was not reconstructed: %+v", depleted.ID, reloaded.Loaded)
 }
 
+func TestGeneratedWeightReloadPreservesSlotIdentityAndDepletion(t *testing.T) {
+	config := Config{Seed: 7, CellSize: 100, InterestRadius: 1, UnloadCooldown: time.Second}
+	templates := []Template{
+		{ID: "static", Weight: 1, MaxHP: 10},
+		{ID: "orbital", Weight: 1, MaxHP: 20, Orbit: &mining.Orbit{SemiMajorAxis: 5, SemiMinorAxis: 3, Period: time.Minute}},
+	}
+	staticRules := World{Generation: Generation{
+		MinAsteroids: 1, MaxAsteroids: 1, PlacementMarginRatio: .1, MinimumSeparationRatio: .2,
+		StaticWeight: 1,
+	}}
+	orbitalRules := staticRules
+	orbitalRules.Generation.StaticWeight = 0
+	orbitalRules.Generation.OrbitalWeight = 1
+	biomes := []Biome{{ID: "biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "family", Weight: 1}}}}
+
+	manager := New(config, templates)
+	manager.SetWorldRules(staticRules, biomes)
+	now := time.Unix(100, 0)
+	loaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now)
+	if len(loaded.Loaded) != 1 || loaded.Loaded[0].TemplateID != "static" {
+		t.Fatalf("initial generated asteroid = %+v", loaded.Loaded)
+	}
+	loaded.Loaded[0].HP = 3
+	id := loaded.Loaded[0].ID
+
+	manager.SetWorldRules(orbitalRules, biomes)
+	refreshed := manager.RematerializeActive(now.Add(time.Second))
+	if len(refreshed.Loaded) != 1 {
+		t.Fatalf("rematerialized asteroids = %d, want 1", len(refreshed.Loaded))
+	}
+	got := refreshed.Loaded[0]
+	if got.ID != id || got.TemplateID != "orbital" || got.HP != 3 || got.Orbit == nil {
+		t.Fatalf("weight-rematerialized asteroid = %+v, want id %q with orbital template and 3 HP", got, id)
+	}
+
+	manager.Reconcile(nil, now.Add(time.Second))
+	manager.Reconcile(nil, now.Add(2*time.Second))
+	reloaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now.Add(3*time.Second))
+	if len(reloaded.Loaded) != 1 || reloaded.Loaded[0].ID != id || reloaded.Loaded[0].TemplateID != "orbital" || reloaded.Loaded[0].HP != 3 {
+		t.Fatalf("reloaded asteroid = %+v, want stable orbital id %q with 3 HP", reloaded.Loaded, id)
+	}
+}
+
+func TestGeneratedCountReloadPrunesRemovedSlotOverride(t *testing.T) {
+	config := Config{Seed: 7, CellSize: 100, InterestRadius: 1}
+	biomes := []Biome{{ID: "biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "family", Weight: 1}}}}
+	manager := New(config, []Template{{ID: "static", Weight: 1, MaxHP: 10}})
+	manager.SetWorldRules(
+		World{Generation: Generation{MinAsteroids: 2, MaxAsteroids: 2, PlacementMarginRatio: .1, MinimumSeparationRatio: .2, StaticWeight: 1}},
+		biomes,
+	)
+	now := time.Unix(100, 0)
+	loaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now)
+	for _, asteroid := range loaded.Loaded {
+		asteroid.HP = 3
+	}
+	manager.Reconcile(nil, now)
+	if len(manager.overrides) != 2 {
+		t.Fatalf("unloaded overrides = %d, want 2", len(manager.overrides))
+	}
+
+	manager.SetWorldRules(
+		World{Generation: Generation{MinAsteroids: 1, MaxAsteroids: 1, PlacementMarginRatio: .1, MinimumSeparationRatio: .2, StaticWeight: 1}},
+		biomes,
+	)
+	reloaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now.Add(time.Second))
+	if len(reloaded.Loaded) != 1 || reloaded.Loaded[0].HP != 3 {
+		t.Fatalf("reloaded asteroids = %+v, want one retained partial asteroid", reloaded.Loaded)
+	}
+	if len(manager.overrides) != 1 {
+		t.Fatalf("count reload retained %d overrides, want only the generated slot", len(manager.overrides))
+	}
+}
+
+func TestGeneratedBiomeWeightsInfluenceFamilySelection(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 1000, InterestRadius: 1}
+	world := World{Generation: Generation{
+		MinAsteroids: 100, MaxAsteroids: 100, MinimumSeparationRatio: .01,
+		StaticWeight: 1,
+	}}
+	buildCounts := func(weights []FamilyWeight) map[string]int {
+		manager := New(config, []Template{{ID: "static", Weight: 1, MaxHP: 1}})
+		manager.SetWorldRules(world, []Biome{{
+			ID: "weighted", MinDistance: 0, MaxDistance: 10000, ArcDegrees: 360,
+			FamilyWeights: weights,
+		}})
+		manager.Reconcile([]movement.Point{{X: 500, Y: 500}}, time.Unix(1, 0))
+		counts := make(map[string]int)
+		for _, asteroid := range manager.Asteroids() {
+			counts[asteroid.FamilyID]++
+		}
+		return counts
+	}
+
+	commonWeighted := buildCounts([]FamilyWeight{{FamilyID: "common", Weight: 9}, {FamilyID: "rare", Weight: 1}})
+	rareWeighted := buildCounts([]FamilyWeight{{FamilyID: "common", Weight: 1}, {FamilyID: "rare", Weight: 9}})
+	if commonWeighted["common"] <= commonWeighted["rare"] || commonWeighted["rare"] == 0 {
+		t.Fatalf("9:1 common weighting produced %v", commonWeighted)
+	}
+	if rareWeighted["rare"] <= rareWeighted["common"] || rareWeighted["common"] == 0 {
+		t.Fatalf("1:9 common weighting produced %v", rareWeighted)
+	}
+}
+
 func TestUnloadCooldownAndReloadApplyOverride(t *testing.T) {
 	config := Config{Seed: 7, CellSize: 100, InterestRadius: 1, UnloadCooldown: 30 * time.Second}
 	manager := New(config, []Template{{ID: "static", MaxHP: 10}})

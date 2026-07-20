@@ -896,7 +896,7 @@ func TestAuthoredNonOriginStationOwnsSpawnAndDocking(t *testing.T) {
 	}
 }
 
-func TestLiveContentTemplateRemovalEvictsVisibleAsteroidAndMiningState(t *testing.T) {
+func TestLiveContentTemplateRemovalRematerializesStableGeneratedSlot(t *testing.T) {
 	app := startedTestApplication(t)
 	probe := connectWorldProbe(t, app, "template-removal", "template-removal")
 	if len(probe.entered.asteroids) == 0 {
@@ -938,17 +938,23 @@ func TestLiveContentTemplateRemovalEvictsVisibleAsteroidAndMiningState(t *testin
 	}
 
 	deadline := time.After(2 * time.Second)
-	left, cleared, stopped := false, false, false
-	for !left || !cleared || !stopped {
+	updated, preserved := false, false
+	for !updated || !preserved {
 		select {
 		case update := <-probe.leaves:
-			left = left || update.EntityID == asteroidID
+			if update.EntityID == asteroidID {
+				t.Fatalf("stable generated slot %q left interest after compatible template removal", asteroidID)
+			}
+		case update := <-probe.asteroidUpdates:
+			if update.Asteroid.ID == asteroidID && update.Asteroid.TemplateID != asteroid.TemplateID {
+				updated = true
+			}
 		case update := <-probe.mining:
-			cleared = cleared || (update.TargetID == "" && !update.MiningIntent && !update.MiningActive)
-		case update := <-probe.sharedMining:
-			stopped = stopped || (update.AsteroidID == asteroidID && !update.Active)
+			if update.TargetID == asteroidID && update.MiningIntent {
+				preserved = true
+			}
 		case <-deadline:
-			t.Fatalf("removal state: left=%v cleared=%v stopped=%v", left, cleared, stopped)
+			t.Fatalf("rematerialized state: updated=%v preserved=%v", updated, preserved)
 		}
 	}
 }
