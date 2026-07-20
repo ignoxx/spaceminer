@@ -17,12 +17,12 @@ func worldTemplates(public gamecontent.Public) []worldcells.Template {
 	templates := make([]worldcells.Template, 0, len(public.Asteroids))
 	for _, definition := range public.Asteroids {
 		template := worldcells.Template{
-			ID: definition.ID, FamilyID: definition.FamilyID, Position: movement.Point{X: definition.X, Y: definition.Y},
+			ID: definition.ID, FamilyID: definition.FamilyID, Weight: definition.GenerationWeight,
 			MaxHP: definition.MaxHP, Resistance: definition.Resistance, RespawnDelay: time.Duration(definition.RespawnSeconds * float64(time.Second)),
 		}
 		if definition.Motion == "orbital" {
 			template.Orbit = &mining.Orbit{
-				Center: movement.Point{X: definition.X, Y: definition.Y}, SemiMajorAxis: definition.SemiMajorAxis,
+				SemiMajorAxis: definition.SemiMajorAxis,
 				SemiMinorAxis: definition.SemiMinorAxis, Period: time.Duration(definition.PeriodSeconds * float64(time.Second)), PhaseRadians: definition.PhaseRadians,
 			}
 		}
@@ -32,7 +32,16 @@ func worldTemplates(public gamecontent.Public) []worldcells.Template {
 }
 
 func worldRules(public gamecontent.Public) (worldcells.World, []worldcells.Biome) {
-	world := worldcells.World{ID: public.World.ID, StationID: public.World.StationID, StationName: public.World.StationName, StationVisual: public.World.StationVisual, Station: movement.Point{X: public.World.StationX, Y: public.World.StationY}, SafeZoneRadius: public.World.SafeZoneRadius}
+	generation := public.World.AsteroidFieldGeneration
+	world := worldcells.World{
+		ID: public.World.ID, StationID: public.World.StationID, StationName: public.World.StationName, StationVisual: public.World.StationVisual,
+		Station: movement.Point{X: public.World.StationX, Y: public.World.StationY}, SafeZoneRadius: public.World.SafeZoneRadius,
+		Generation: worldcells.Generation{
+			MinAsteroids: generation.MinAsteroids, MaxAsteroids: generation.MaxAsteroids,
+			PlacementMarginRatio: generation.PlacementMarginRatio, MinimumSeparationRatio: generation.MinimumSeparationRatio,
+			StaticWeight: generation.StaticWeight, OrbitalWeight: generation.OrbitalWeight,
+		},
+	}
 	biomes := make([]worldcells.Biome, 0, len(public.Biomes))
 	for _, value := range public.Biomes {
 		biome := worldcells.Biome{ID: value.ID, Name: value.Name, Background: value.Background, ExplorationSignificance: value.ExplorationSignificance, Radiation: value.Radiation, RadiationDamagePerSecond: value.RadiationDamagePerSecond, MinDistance: value.MinDistance, MaxDistance: value.MaxDistance, DirectionDegrees: value.DirectionDegrees, ArcDegrees: value.ArcDegrees}
@@ -60,10 +69,6 @@ func (w *worldActor) applyMiningBalance(ctx *actor.Context, now time.Time) {
 	for shipID, player := range w.miners {
 		w.applyMinerBalance(shipID, player)
 	}
-	definitions := make(map[string]gamecontent.Asteroid)
-	for _, definition := range w.content.Active().Public().Asteroids {
-		definitions[definition.ID] = definition
-	}
 	w.cells.SetTemplates(worldTemplates(w.content.Active().Public()))
 	world, biomes := worldRules(w.content.Active().Public())
 	w.cells.SetWorldRules(world, biomes)
@@ -75,24 +80,6 @@ func (w *worldActor) applyMiningBalance(ctx *actor.Context, now time.Time) {
 	w.removeDeletedAsteroids(ctx, change.Unloaded)
 	for _, asteroid := range change.Loaded {
 		w.asteroidEntities[asteroid.ID] = w.asteroidMap.NewEntity(&asteroidComponent{Asteroid: asteroid})
-	}
-	for _, asteroid := range w.asteroids {
-		definition, exists := definitions[asteroid.TemplateID]
-		if !exists {
-			continue
-		}
-		if definition.Motion == "orbital" {
-			asteroid.Orbit = &mining.Orbit{Center: movement.Point{X: asteroid.CellOrigin.X + definition.X, Y: asteroid.CellOrigin.Y + definition.Y}, SemiMajorAxis: definition.SemiMajorAxis, SemiMinorAxis: definition.SemiMinorAxis, Period: time.Duration(definition.PeriodSeconds * float64(time.Second)), PhaseRadians: definition.PhaseRadians}
-		} else {
-			asteroid.Orbit = nil
-			asteroid.Position = movement.Point{X: asteroid.CellOrigin.X + definition.X, Y: asteroid.CellOrigin.Y + definition.Y}
-		}
-		asteroid.MaxHP = definition.MaxHP
-		if asteroid.HP > asteroid.MaxHP {
-			asteroid.HP = asteroid.MaxHP
-		}
-		asteroid.Resistance = definition.Resistance
-		asteroid.RespawnDelay = time.Duration(definition.RespawnSeconds * float64(time.Second))
 	}
 }
 

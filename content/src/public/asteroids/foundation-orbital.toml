@@ -1,8 +1,7 @@
 id = "foundation-orbital"
 family_id = "foundation"
 motion = "orbital"
-x = 300
-y = 300
+generation_weight = 1
 semi_major_axis = 180
 semi_minor_axis = 90
 period_seconds = 30

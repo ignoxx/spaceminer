@@ -183,6 +183,7 @@ message WorldDefinition {
   string station_visual = 4;
   QuantizedPoint station = 5;
   double safe_zone_radius = 6;
+  AsteroidFieldGeneration asteroid_field_generation = 7;
 }
 
 message AsteroidFamilyDefinition {
@@ -194,8 +195,7 @@ message AsteroidFamilyDefinition {
 message AsteroidDefinition {
   string id = 1;
   string family_id = 2;
-  double x = 3;
-  double y = 4;
+  reserved 3, 4;
   uint32 max_hp = 5;
   double resistance = 6;
   double respawn_seconds = 7;
@@ -204,6 +204,7 @@ message AsteroidDefinition {
   double semi_minor_axis = 10;
   double period_seconds = 11;
   double phase_radians = 12;
+  double generation_weight = 13;
 }
 
 message ResourceDefinition {
@@ -366,6 +367,7 @@ message ExpeditionSummary {
   repeated string discovery_ids = 17;
 }
 message ChatPermissions { bool administrator = 1; }
+
 message SaleResult {
   bool accepted = 1;
   string reason = 2;
@@ -398,3 +400,12 @@ message PersonalMap {
   repeated SavedCoordinate markers = 5;
 }
 message MiningCommandRejected { string reason = 1; }
+
+message AsteroidFieldGeneration {
+  uint32 min_asteroids = 1;
+  uint32 max_asteroids = 2;
+  double placement_margin_ratio = 3;
+  double minimum_separation_ratio = 4;
+  double static_weight = 5;
+  double orbital_weight = 6;
+}

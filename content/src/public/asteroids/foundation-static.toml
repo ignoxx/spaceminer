@@ -1,8 +1,7 @@
 id = "foundation-static"
 family_id = "foundation"
 motion = "static"
-x = 100
-y = 0
+generation_weight = 1
 max_hp = 20
 resistance = 10
 respawn_seconds = 5

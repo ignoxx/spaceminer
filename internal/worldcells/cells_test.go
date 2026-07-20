@@ -3,6 +3,7 @@ package worldcells
 import (
 	"fmt"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -27,6 +28,235 @@ func TestGenerationIsStableForSeedAndCell(t *testing.T) {
 		if _, collision := differentSeed.Asteroids()[id]; collision {
 			t.Fatalf("different world seed reproduced entity id %q", id)
 		}
+	}
+}
+
+func TestAuthoredGenerationProducesStableVariedSeparatedFields(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 1000, InterestRadius: 1}
+	templates := []Template{
+		{ID: "static", FamilyID: "fallback", Weight: 1, MaxHP: 10},
+		{ID: "orbital", FamilyID: "fallback", Weight: 1, MaxHP: 20, Orbit: &mining.Orbit{SemiMajorAxis: 20, SemiMinorAxis: 10, Period: time.Minute}},
+	}
+	world := World{Generation: Generation{
+		MinAsteroids: 8, MaxAsteroids: 12, PlacementMarginRatio: .1, MinimumSeparationRatio: .08,
+		StaticWeight: 3, OrbitalWeight: 1,
+	}}
+	biomes := []Biome{{ID: "weighted", MinDistance: 0, MaxDistance: 10000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "common", Weight: 9}, {FamilyID: "rare", Weight: 1}}}}
+	build := func(seed uint64, players []movement.Point) *Manager {
+		cfg := config
+		cfg.Seed = seed
+		manager := New(cfg, templates)
+		manager.SetWorldRules(world, biomes)
+		manager.Reconcile(players, time.Unix(100, 0))
+		return manager
+	}
+
+	first := build(42, []movement.Point{{X: 500, Y: 500}})
+	second := build(42, []movement.Point{{X: 500, Y: 500}})
+	if !reflect.DeepEqual(first.Asteroids(), second.Asteroids()) {
+		t.Fatal("same seed, cell, and content did not reproduce the generated field")
+	}
+	if got := len(first.Asteroids()); got < 8 || got > 12 {
+		t.Fatalf("asteroid count = %d, want authored range [8,12]", got)
+	}
+	var positions []movement.Point
+	static, orbital := false, false
+	for _, asteroid := range first.Asteroids() {
+		anchor := asteroid.Position
+		if asteroid.Orbit != nil {
+			anchor = asteroid.Orbit.Center
+			orbital = true
+		} else {
+			static = true
+		}
+		if anchor.X < 100 || anchor.X > 900 || anchor.Y < 100 || anchor.Y > 900 {
+			t.Fatalf("generated anchor %+v exceeds authored placement margin", anchor)
+		}
+		if !separated(anchor, positions, 80) {
+			t.Fatalf("generated anchor %+v violates authored minimum separation: %v", anchor, positions)
+		}
+		positions = append(positions, anchor)
+		if asteroid.FamilyID != "common" && asteroid.FamilyID != "rare" {
+			t.Fatalf("family %q did not come from biome weights", asteroid.FamilyID)
+		}
+	}
+	if !static || !orbital {
+		t.Fatalf("authored motion weights produced static=%v orbital=%v", static, orbital)
+	}
+
+	differentCell := build(42, []movement.Point{{X: 1500, Y: 500}})
+	differentSeed := build(43, []movement.Point{{X: 500, Y: 500}})
+	if reflect.DeepEqual(relativeAnchors(first), relativeAnchors(differentCell)) {
+		t.Fatal("different cells reproduced an identical relative layout")
+	}
+	if reflect.DeepEqual(relativeAnchors(first), relativeAnchors(differentSeed)) {
+		t.Fatal("different seeds reproduced an identical relative layout")
+	}
+}
+
+func relativeAnchors(manager *Manager) []movement.Point {
+	result := make([]movement.Point, 0, len(manager.Asteroids()))
+	for _, asteroid := range manager.Asteroids() {
+		position := asteroid.Position
+		if asteroid.Orbit != nil {
+			position = asteroid.Orbit.Center
+		}
+		result = append(result, movement.Point{X: position.X - asteroid.CellOrigin.X, Y: position.Y - asteroid.CellOrigin.Y})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].X == result[j].X {
+			return result[i].Y < result[j].Y
+		}
+		return result[i].X < result[j].X
+	})
+	return result
+}
+
+func TestGeneratedFieldsAreIndependentOfMaterializationOrder(t *testing.T) {
+	config := Config{Seed: 77, CellSize: 100, InterestRadius: 1, UnloadCooldown: time.Hour}
+	template := Template{ID: "static", Weight: 1, MaxHP: 10}
+	world := World{Generation: Generation{MinAsteroids: 3, MaxAsteroids: 5, PlacementMarginRatio: .1, MinimumSeparationRatio: .2, StaticWeight: 1}}
+	build := func(players []movement.Point) *Manager {
+		manager := New(config, []Template{template})
+		manager.SetWorldRules(world, []Biome{{ID: "biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "family", Weight: 1}}}})
+		for _, player := range players {
+			manager.Reconcile([]movement.Point{player}, time.Unix(1, 0))
+		}
+		return manager
+	}
+	leftThenRight := build([]movement.Point{{X: 50, Y: 50}, {X: 150, Y: 50}})
+	rightThenLeft := build([]movement.Point{{X: 150, Y: 50}, {X: 50, Y: 50}})
+	if !reflect.DeepEqual(leftThenRight.Asteroids(), rightThenLeft.Asteroids()) {
+		t.Fatal("cell visitation order changed generated asteroid identities or baselines")
+	}
+}
+
+func TestGeneratedFieldReloadPreservesStableDepletion(t *testing.T) {
+	config := Config{Seed: 7, CellSize: 100, InterestRadius: 1, UnloadCooldown: time.Second}
+	manager := New(config, []Template{{ID: "static", Weight: 1, MaxHP: 10}})
+	manager.SetWorldRules(
+		World{Generation: Generation{MinAsteroids: 2, MaxAsteroids: 2, PlacementMarginRatio: .1, MinimumSeparationRatio: .2, StaticWeight: 1}},
+		[]Biome{{ID: "biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "family", Weight: 1}}}},
+	)
+	now := time.Unix(100, 0)
+	loaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now)
+	depleted := loaded.Loaded[0]
+	depleted.HP = 3
+	manager.Reconcile(nil, now)
+	manager.Reconcile(nil, now.Add(time.Second))
+	reloaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now.Add(2*time.Second))
+	for _, asteroid := range reloaded.Loaded {
+		if asteroid.ID == depleted.ID {
+			if asteroid.HP != 3 {
+				t.Fatalf("reloaded HP = %d, want 3", asteroid.HP)
+			}
+			return
+		}
+	}
+	t.Fatalf("stable asteroid %q was not reconstructed: %+v", depleted.ID, reloaded.Loaded)
+}
+
+func TestGeneratedWeightReloadPreservesSlotIdentityAndDepletion(t *testing.T) {
+	config := Config{Seed: 7, CellSize: 100, InterestRadius: 1, UnloadCooldown: time.Second}
+	templates := []Template{
+		{ID: "static", Weight: 1, MaxHP: 10},
+		{ID: "orbital", Weight: 1, MaxHP: 20, Orbit: &mining.Orbit{SemiMajorAxis: 5, SemiMinorAxis: 3, Period: time.Minute}},
+	}
+	staticRules := World{Generation: Generation{
+		MinAsteroids: 1, MaxAsteroids: 1, PlacementMarginRatio: .1, MinimumSeparationRatio: .2,
+		StaticWeight: 1,
+	}}
+	orbitalRules := staticRules
+	orbitalRules.Generation.StaticWeight = 0
+	orbitalRules.Generation.OrbitalWeight = 1
+	biomes := []Biome{{ID: "biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "family", Weight: 1}}}}
+
+	manager := New(config, templates)
+	manager.SetWorldRules(staticRules, biomes)
+	now := time.Unix(100, 0)
+	loaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now)
+	if len(loaded.Loaded) != 1 || loaded.Loaded[0].TemplateID != "static" {
+		t.Fatalf("initial generated asteroid = %+v", loaded.Loaded)
+	}
+	loaded.Loaded[0].HP = 3
+	id := loaded.Loaded[0].ID
+
+	manager.SetWorldRules(orbitalRules, biomes)
+	refreshed := manager.RematerializeActive(now.Add(time.Second))
+	if len(refreshed.Loaded) != 1 {
+		t.Fatalf("rematerialized asteroids = %d, want 1", len(refreshed.Loaded))
+	}
+	got := refreshed.Loaded[0]
+	if got.ID != id || got.TemplateID != "orbital" || got.HP != 3 || got.Orbit == nil {
+		t.Fatalf("weight-rematerialized asteroid = %+v, want id %q with orbital template and 3 HP", got, id)
+	}
+
+	manager.Reconcile(nil, now.Add(time.Second))
+	manager.Reconcile(nil, now.Add(2*time.Second))
+	reloaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now.Add(3*time.Second))
+	if len(reloaded.Loaded) != 1 || reloaded.Loaded[0].ID != id || reloaded.Loaded[0].TemplateID != "orbital" || reloaded.Loaded[0].HP != 3 {
+		t.Fatalf("reloaded asteroid = %+v, want stable orbital id %q with 3 HP", reloaded.Loaded, id)
+	}
+}
+
+func TestGeneratedCountReloadPrunesRemovedSlotOverride(t *testing.T) {
+	config := Config{Seed: 7, CellSize: 100, InterestRadius: 1}
+	biomes := []Biome{{ID: "biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360, FamilyWeights: []FamilyWeight{{FamilyID: "family", Weight: 1}}}}
+	manager := New(config, []Template{{ID: "static", Weight: 1, MaxHP: 10}})
+	manager.SetWorldRules(
+		World{Generation: Generation{MinAsteroids: 2, MaxAsteroids: 2, PlacementMarginRatio: .1, MinimumSeparationRatio: .2, StaticWeight: 1}},
+		biomes,
+	)
+	now := time.Unix(100, 0)
+	loaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now)
+	for _, asteroid := range loaded.Loaded {
+		asteroid.HP = 3
+	}
+	manager.Reconcile(nil, now)
+	if len(manager.overrides) != 2 {
+		t.Fatalf("unloaded overrides = %d, want 2", len(manager.overrides))
+	}
+
+	manager.SetWorldRules(
+		World{Generation: Generation{MinAsteroids: 1, MaxAsteroids: 1, PlacementMarginRatio: .1, MinimumSeparationRatio: .2, StaticWeight: 1}},
+		biomes,
+	)
+	reloaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, now.Add(time.Second))
+	if len(reloaded.Loaded) != 1 || reloaded.Loaded[0].HP != 3 {
+		t.Fatalf("reloaded asteroids = %+v, want one retained partial asteroid", reloaded.Loaded)
+	}
+	if len(manager.overrides) != 1 {
+		t.Fatalf("count reload retained %d overrides, want only the generated slot", len(manager.overrides))
+	}
+}
+
+func TestGeneratedBiomeWeightsInfluenceFamilySelection(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 1000, InterestRadius: 1}
+	world := World{Generation: Generation{
+		MinAsteroids: 100, MaxAsteroids: 100, MinimumSeparationRatio: .01,
+		StaticWeight: 1,
+	}}
+	buildCounts := func(weights []FamilyWeight) map[string]int {
+		manager := New(config, []Template{{ID: "static", Weight: 1, MaxHP: 1}})
+		manager.SetWorldRules(world, []Biome{{
+			ID: "weighted", MinDistance: 0, MaxDistance: 10000, ArcDegrees: 360,
+			FamilyWeights: weights,
+		}})
+		manager.Reconcile([]movement.Point{{X: 500, Y: 500}}, time.Unix(1, 0))
+		counts := make(map[string]int)
+		for _, asteroid := range manager.Asteroids() {
+			counts[asteroid.FamilyID]++
+		}
+		return counts
+	}
+
+	commonWeighted := buildCounts([]FamilyWeight{{FamilyID: "common", Weight: 9}, {FamilyID: "rare", Weight: 1}})
+	rareWeighted := buildCounts([]FamilyWeight{{FamilyID: "common", Weight: 1}, {FamilyID: "rare", Weight: 9}})
+	if commonWeighted["common"] <= commonWeighted["rare"] || commonWeighted["rare"] == 0 {
+		t.Fatalf("9:1 common weighting produced %v", commonWeighted)
+	}
+	if rareWeighted["rare"] <= rareWeighted["common"] || rareWeighted["common"] == 0 {
+		t.Fatalf("1:9 common weighting produced %v", rareWeighted)
 	}
 }
 

@@ -151,9 +151,11 @@ func TestProtocolRoundTrip(t *testing.T) {
 			Ships:            []session.ShipDefinition{{ID: "starter", Name: "Starter Ship", Description: "Balanced", Role: "generalist", Visual: "ships/starter.png", Speed: 120, CargoCapacity: 24}},
 			Biomes:           []session.BiomeDefinition{{ID: "safe", Name: "Safe", Background: "biomes/safe.png", ExplorationSignificance: "First", MinDistance: 0, MaxDistance: 100, ArcDegrees: 360, AsteroidFamilies: []session.AsteroidFamilyWeight{{FamilyID: "foundation", Weight: 1}}}},
 			AsteroidFamilies: []session.AsteroidFamilyDefinition{{ID: "foundation", Name: "Foundation", Visual: "asteroids/foundation.png"}},
+			Asteroids:        []session.AsteroidDefinition{{ID: "static", FamilyID: "foundation", Motion: "static", GenerationWeight: 2, MaxHP: 10, Resistance: 1, RespawnSeconds: 5}},
 			Resources:        []session.ResourceDefinition{{ID: "ferrite", Name: "Ferrite", Icon: "resources/ferrite.png", CreditValue: 5}},
 			Achievements:     []session.AchievementDefinition{{ID: "first", Name: "First", Description: "First haul", Icon: "achievements/first.png", Condition: "credits_earned", Threshold: 1, Title: "Prospector"}},
-			World:            session.WorldDefinition{ID: "shared-universe", StationID: "central", StationName: "Central", StationVisual: "stations/central.png", SafeZoneRadius: 100},
+			World: session.WorldDefinition{ID: "shared-universe", StationID: "central", StationName: "Central", StationVisual: "stations/central.png", SafeZoneRadius: 100,
+				AsteroidFieldGeneration: session.AsteroidFieldGeneration{MinAsteroids: 3, MaxAsteroids: 5, PlacementMarginRatio: .1, MinimumSeparationRatio: .2, StaticWeight: 3, OrbitalWeight: 1}},
 		},
 		World: session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: "ship:dev:miner", X: 12, Y: -8, CurrentBiomeID: "safe", InSafeZone: true, World: session.WorldDefinition{ID: "shared-universe", StationID: "central", StationName: "Central", StationVisual: "stations/central.png", SafeZoneRadius: 100}},
 	}
@@ -188,6 +190,9 @@ func TestProtocolRoundTrip(t *testing.T) {
 			}
 			if public.World.StationId != "central" || public.Biomes[0].AsteroidFamilies[0].FamilyId != "foundation" {
 				t.Fatalf("public world facts = %+v", public)
+			}
+			if public.World.AsteroidFieldGeneration.GetMaxAsteroids() != 5 || public.Asteroids[0].GenerationWeight != 2 {
+				t.Fatalf("public generation constraints = %+v / %+v", public.World.AsteroidFieldGeneration, public.Asteroids)
 			}
 		case 2:
 			if got := envelope.GetWorld().GetX(); got != want.World.X {

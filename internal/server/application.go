@@ -552,6 +552,10 @@ type inspectExpedition struct {
 	accountID string
 	reply     chan expeditionSnapshot
 }
+type inspectShipMovement struct {
+	shipID string
+	reply  chan movement.State
+}
 type purchaseShip struct {
 	sessionID, shipID string
 	queuedAt          time.Time
@@ -993,6 +997,9 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			value.Hull, value.MaxHull, value.Energy, value.MaxEnergy = player.Hull, player.MaxHull, player.Energy, player.BatteryCapacity
 		}
 		request.reply <- value
+	case inspectShipMovement:
+		request := message.(inspectShipMovement)
+		request.reply <- w.ships[request.shipID]
 	}
 }
 
@@ -1781,7 +1788,16 @@ func (w *worldActor) applyActiveShipBalance(now time.Time) {
 }
 
 func sessionContent(value gamecontent.Public) session.PublicContent {
-	result := session.PublicContent{Version: value.Version, World: session.WorldDefinition{ID: value.World.ID, StationID: value.World.StationID, StationName: value.World.StationName, StationVisual: value.World.StationVisual, StationX: value.World.StationX, StationY: value.World.StationY, SafeZoneRadius: value.World.SafeZoneRadius}}
+	generation := value.World.AsteroidFieldGeneration
+	result := session.PublicContent{Version: value.Version, World: session.WorldDefinition{
+		ID: value.World.ID, StationID: value.World.StationID, StationName: value.World.StationName, StationVisual: value.World.StationVisual,
+		StationX: value.World.StationX, StationY: value.World.StationY, SafeZoneRadius: value.World.SafeZoneRadius,
+		AsteroidFieldGeneration: session.AsteroidFieldGeneration{
+			MinAsteroids: generation.MinAsteroids, MaxAsteroids: generation.MaxAsteroids,
+			PlacementMarginRatio: generation.PlacementMarginRatio, MinimumSeparationRatio: generation.MinimumSeparationRatio,
+			StaticWeight: generation.StaticWeight, OrbitalWeight: generation.OrbitalWeight,
+		},
+	}}
 	for _, v := range value.Ships {
 		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementID, InsuranceMode: v.InsuranceMode, InsurancePricePercent: v.InsurancePricePercent})
 	}
@@ -1796,7 +1812,7 @@ func sessionContent(value gamecontent.Public) session.PublicContent {
 		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.ID, Name: v.Name, Visual: v.Visual})
 	}
 	for _, v := range value.Asteroids {
-		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.ID, FamilyID: v.FamilyID, Motion: v.Motion, X: v.X, Y: v.Y, SemiMajorAxis: v.SemiMajorAxis, SemiMinorAxis: v.SemiMinorAxis, PeriodSeconds: v.PeriodSeconds, PhaseRadians: v.PhaseRadians, MaxHP: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
+		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.ID, FamilyID: v.FamilyID, Motion: v.Motion, GenerationWeight: v.GenerationWeight, SemiMajorAxis: v.SemiMajorAxis, SemiMinorAxis: v.SemiMinorAxis, PeriodSeconds: v.PeriodSeconds, PhaseRadians: v.PhaseRadians, MaxHP: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
 	}
 	for _, v := range value.Resources {
 		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.ID, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})
