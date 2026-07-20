@@ -120,12 +120,15 @@ func (p *Player) StopMining() bool {
 func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration, now time.Time, random *rand.Rand) Result {
 	asteroid.UpdatePosition(now)
 	result := Result{Extracted: make(map[string]uint32)}
-	if asteroid.Respawn(now) {
-		result.Respawned, result.Changed = true, true
-		p.MiningActive = valid(p, asteroid) && len(loot) > 0
+	if asteroid.HP == 0 {
+		if p.StopMining() {
+			result.Changed = true
+		}
+		if asteroid.Respawn(now) {
+			result.Respawned, result.Changed = true, true
+		}
 		return result
 	}
-
 	wasActive := p.MiningActive
 	p.MiningActive = valid(p, asteroid) && len(loot) > 0
 	if wasActive != p.MiningActive {
@@ -183,6 +186,7 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 	if asteroid.HP == 0 {
 		asteroid.RespawnAt = now.Add(asteroid.RespawnDelay)
 		result.Depleted = true
+		p.StopMining()
 	}
 	regenerate(p, seconds-extractionSeconds)
 	p.MiningActive = valid(p, asteroid)

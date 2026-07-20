@@ -115,16 +115,44 @@ func TestDepletedAsteroidRejectsMiningThenRespawns(t *testing.T) {
 	p.StartMining()
 	rng := rand.New(rand.NewPCG(5, 6))
 	result := Step(&p, &asteroid, loot(), time.Second, time.Unix(10, 0), rng)
-	if !result.Depleted || asteroid.HP != 0 || p.MiningActive {
-		t.Fatalf("depletion = %+v hp %d active %v", result, asteroid.HP, p.MiningActive)
+	if !result.Depleted || asteroid.HP != 0 || p.MiningIntent || p.MiningActive {
+		t.Fatalf("depletion = %+v hp %d intent %v active %v", result, asteroid.HP, p.MiningIntent, p.MiningActive)
 	}
+	respawnAt := asteroid.RespawnAt
 	Step(&p, &asteroid, loot(), time.Second, time.Unix(14, 0), rng)
-	if asteroid.HP != 0 {
-		t.Fatal("asteroid respawned before its deadline")
+	if asteroid.HP != 0 || asteroid.RespawnAt != respawnAt {
+		t.Fatal("asteroid changed before its respawn deadline")
 	}
 	result = Step(&p, &asteroid, loot(), 0, time.Unix(15, 0), rng)
-	if !result.Respawned || asteroid.HP != asteroid.MaxHP || !p.MiningActive {
-		t.Fatalf("respawn = %+v hp %d active %v", result, asteroid.HP, p.MiningActive)
+	if !result.Respawned || asteroid.HP != asteroid.MaxHP || p.MiningIntent || p.MiningActive {
+		t.Fatalf("respawn = %+v hp %d intent %v active %v", result, asteroid.HP, p.MiningIntent, p.MiningActive)
+	}
+	if result := Step(&p, &asteroid, loot(), 0, time.Unix(16, 0), rng); result.Respawned {
+		t.Fatal("asteroid respawned more than once")
+	}
+	if asteroid.HP != asteroid.MaxHP {
+		t.Fatal("idle respawned asteroid lost HP without deliberate mining activation")
+	}
+	if !p.StartMining() {
+		t.Fatal("deliberate mining activation was rejected after respawn")
+	}
+	Step(&p, &asteroid, loot(), time.Second, time.Unix(17, 0), rng)
+	if asteroid.HP >= asteroid.MaxHP || !p.MiningActive {
+		t.Fatal("deliberate mining activation did not restart extraction")
+	}
+}
+
+func TestStaleMiningIntentIsClearedWhileAsteroidIsDepleted(t *testing.T) {
+	p, asteroid := fixture()
+	asteroid.HP = 0
+	asteroid.RespawnAt = time.Unix(20, 0)
+	p.SelectTarget(asteroid.ID)
+	p.StartMining()
+
+	result := Step(&p, &asteroid, loot(), time.Second, time.Unix(10, 0), rand.New(rand.NewPCG(5, 6)))
+
+	if !result.Changed || p.MiningIntent || p.MiningActive || asteroid.HP != 0 {
+		t.Fatalf("stale request = result %+v intent %v active %v hp %d", result, p.MiningIntent, p.MiningActive, asteroid.HP)
 	}
 }
 

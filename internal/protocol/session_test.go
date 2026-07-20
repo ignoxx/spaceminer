@@ -359,6 +359,38 @@ func TestSharedAsteroidAndMiningUpdatesContainNoPrivateLootData(t *testing.T) {
 	}
 }
 
+func TestDepletedAndRespawnedAsteroidStatesAreExplicit(t *testing.T) {
+	respawnAt := time.Now().Add(time.Minute).Truncate(time.Millisecond)
+	asteroid := mining.Asteroid{ID: "asteroid:depletion", MaxHP: 20, RespawnAt: respawnAt}
+	data, err := MarshalAsteroid(&asteroid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := UnmarshalServer(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	depleted := envelope.GetAsteroid()
+	if !depleted.GetDepleted() || depleted.GetRemainingHp() != 0 || depleted.GetRespawnAtMillis() != respawnAt.UnixMilli() {
+		t.Fatalf("depleted asteroid state = %+v", depleted)
+	}
+
+	asteroid.HP = asteroid.MaxHP
+	asteroid.RespawnAt = time.Time{}
+	data, err = MarshalAsteroid(&asteroid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err = UnmarshalServer(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respawned := envelope.GetAsteroid()
+	if respawned.GetDepleted() || respawned.GetRemainingHp() != asteroid.MaxHP || respawned.GetRespawnAtMillis() != 0 {
+		t.Fatalf("respawned asteroid state = %+v", respawned)
+	}
+}
+
 func TestEntityLeftProtocolRoundTrip(t *testing.T) {
 	data, err := MarshalEntityLeft("ship:one")
 	if err != nil {
