@@ -278,12 +278,22 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 func revealedTileRect(tile exploration.Tile, tileSize float64, center movement.Point, radius float64, area rectangle) (rectangle, bool) {
 	minPoint := movement.Point{X: float64(tile.X) * tileSize, Y: float64(tile.Y) * tileSize}
 	maxPoint := movement.Point{X: minPoint.X + tileSize, Y: minPoint.Y + tileSize}
-	x1, y1, ok1 := mapPoint(minPoint, center, radius, area)
-	x2, y2, ok2 := mapPoint(maxPoint, center, radius, area)
-	if !ok1 && !ok2 {
+	x1, y1 := projectMapPoint(minPoint, center, radius, area)
+	x2, y2 := projectMapPoint(maxPoint, center, radius, area)
+	tileRect := rectangle{
+		x:      min(x1, x2),
+		y:      min(y1, y2),
+		width:  float32(math.Abs(float64(x2 - x1))),
+		height: float32(math.Abs(float64(y2 - y1))),
+	}
+	left := max(tileRect.x, area.x)
+	top := max(tileRect.y, area.y)
+	right := min(tileRect.x+tileRect.width, area.x+area.width)
+	bottom := min(tileRect.y+tileRect.height, area.y+area.height)
+	if right <= left || bottom <= top {
 		return rectangle{}, false
 	}
-	return rectangle{x: min(x1, x2), y: min(y1, y2), width: max(2, float32(math.Abs(float64(x2-x1)))), height: max(2, float32(math.Abs(float64(y2-y1))))}, true
+	return rectangle{x: left, y: top, width: right - left, height: bottom - top}, true
 }
 
 func mapPoint(point, center movement.Point, radius float64, area rectangle) (float32, float32, bool) {
@@ -291,7 +301,13 @@ func mapPoint(point, center movement.Point, radius float64, area rectangle) (flo
 	if math.Abs(dx) > 1 || math.Abs(dy) > 1 {
 		return 0, 0, false
 	}
-	return area.x + area.width/2 + float32(dx)*area.width/2, area.y + area.height/2 + float32(dy)*area.height/2, true
+	x, y := projectMapPoint(point, center, radius, area)
+	return x, y, true
+}
+
+func projectMapPoint(point, center movement.Point, radius float64, area rectangle) (float32, float32) {
+	dx, dy := (point.X-center.X)/radius, (point.Y-center.Y)/radius
+	return area.x + area.width/2 + float32(dx)*area.width/2, area.y + area.height/2 + float32(dy)*area.height/2
 }
 
 func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
