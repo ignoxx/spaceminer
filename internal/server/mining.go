@@ -180,8 +180,13 @@ func (w *worldActor) selectTarget(ctx *actor.Context, sessionID, asteroidID stri
 		return
 	}
 	if asteroidID != "" {
-		if _, exists := w.asteroids[asteroidID]; !exists || !connected.asteroids[asteroidID] {
+		asteroid, exists := w.asteroids[asteroidID]
+		if !exists || !connected.asteroids[asteroidID] {
 			ctx.Send(connected.actor, MiningCommandRejected{Reason: "invalid asteroid target"})
+			return
+		}
+		if asteroid.HP == 0 {
+			ctx.Send(connected.actor, MiningCommandRejected{Reason: "asteroid is depleted"})
 			return
 		}
 	}
@@ -258,6 +263,7 @@ func miningUnavailableReason(player *mining.Player, asteroid *mining.Asteroid, h
 func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
 	targeted := make(map[string]bool)
 	changedAsteroids := make(map[string]*mining.Asteroid)
+	depletedAsteroids := make(map[string]struct{})
 	for _, connected := range w.sessions {
 		player := w.miners[connected.shipID]
 		asteroid := w.asteroids[player.TargetID]
@@ -272,6 +278,14 @@ func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
 			// tick. Publish its final authoritative state once, not one
 			// intermediate essential message per miner.
 			changedAsteroids[asteroid.ID] = asteroid
+		}
+		if result.Depleted {
+			depletedAsteroids[asteroid.ID] = struct{}{}
+		}
+		if result.Respawned {
+			// A recovered stale request from the depleted incarnation must not
+			// resume for another miner later in this same world tick.
+			w.endMiningForDepletedAsteroid(ctx, asteroid.ID)
 		}
 		if wasActive != player.MiningActive {
 			w.publishMining(ctx, MiningStateUpdate{ShipID: connected.shipID, AsteroidID: player.TargetID, Active: player.MiningActive})
@@ -301,6 +315,9 @@ func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
 			ctx.Send(connected.actor, LootUpdate{Extracted: maps.Clone(result.Extracted)})
 		}
 	}
+	for asteroidID := range depletedAsteroids {
+		w.endMiningForDepletedAsteroid(ctx, asteroidID)
+	}
 	for _, asteroid := range changedAsteroids {
 		w.publishAsteroid(ctx, asteroid)
 	}
@@ -310,6 +327,21 @@ func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
 		}
 		if asteroid.Respawn(now) {
 			w.publishAsteroid(ctx, asteroid)
+		}
+	}
+}
+
+func (w *worldActor) endMiningForDepletedAsteroid(ctx *actor.Context, asteroidID string) {
+	for _, connected := range w.sessions {
+		player := w.miners[connected.shipID]
+		if player.TargetID != asteroidID || (!player.MiningIntent && !player.MiningActive) {
+			continue
+		}
+		wasActive := player.MiningActive
+		player.StopMining()
+		ctx.Send(connected.actor, playerMiningUpdate(player))
+		if wasActive {
+			w.publishMining(ctx, MiningStateUpdate{ShipID: connected.shipID, AsteroidID: asteroidID})
 		}
 	}
 }

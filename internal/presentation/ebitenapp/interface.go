@@ -140,7 +140,7 @@ func controlReference(settings Settings) []controlReferenceLine {
 		{Input: "LMB empty space / hold", Action: "Travel / retarget destination"},
 		{Input: "LMB asteroid", Action: "Select asteroid target"},
 		{Input: settings.Bindings["mine"], Action: "Start / stop mining selected asteroid"},
-		{Input: settings.Bindings["station"], Action: "Open / close station while docked"},
+		{Input: settings.Bindings["station"], Action: "Return to station / open or close while docked"},
 		{Input: settings.Bindings["world_map"], Action: "Open / close world map outside station"},
 		{Input: "LMB saved map destination", Action: "Start autopilot"},
 		{Input: settings.Bindings["cancel_autopilot"], Action: "Cancel active autopilot"},

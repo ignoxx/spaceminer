@@ -1,6 +1,7 @@
 package ebitenapp
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/presentation"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
@@ -29,6 +31,24 @@ func TestAsteroidHitTestingUsesWorldCoordinates(t *testing.T) {
 	}
 	if _, hit := asteroidAt(movement.Point{X: 0, Y: 0}, asteroids, now, 28); hit {
 		t.Fatal("hit asteroid outside world-space radius")
+	}
+}
+
+func TestDepletedAsteroidIsUnavailableToConnectedHitTesting(t *testing.T) {
+	now := time.Unix(10, 0)
+	asteroids := map[string]asteroidView{
+		"depleted": {
+			state: &spaceminerpb.AsteroidState{
+				AsteroidId: "depleted",
+				Position:   &spaceminerpb.QuantizedPoint{X: 100, Y: 100},
+				Depleted:   true,
+			},
+			receivedAt: now,
+		},
+	}
+
+	if id, hit := asteroidAt(movement.Point{X: 10, Y: 10}, asteroids, now, 28); hit {
+		t.Fatalf("depleted asteroid remained mineable through connected hit testing: %q", id)
 	}
 }
 
@@ -142,6 +162,137 @@ func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
 				t.Fatalf("zero-latency reconciliation changed prediction: before=%+v after=%+v", state, reconciled)
 			}
 		})
+	}
+}
+
+func TestHeldMovementPredictionContinuesAcrossInteractiveRegions(t *testing.T) {
+	now := time.Unix(1, 0)
+	g := &game{
+		input:         gameclient.NewDestinationInput(),
+		flights:       map[string]*gameclient.Flight{"me": {State: movement.State{UpdatedAt: now}}},
+		currentShipID: "selected",
+		content:       sessionContent{ships: []session.ShipDefinition{{ID: "selected", Speed: 120}}},
+	}
+	if _, sent := g.updateDestinationInput("me", true, true, movement.Point{X: 1000}, false, now); !sent {
+		t.Fatal("initial world press did not start travel")
+	}
+	crossed := movement.Point{X: 1100}
+	if point, sent := g.updateDestinationInput("me", false, true, crossed, true, now.Add(100*time.Millisecond)); !sent || point != crossed {
+		t.Fatalf("crossing interactive region produced point=%+v sent=%v", point, sent)
+	}
+	if destination := g.flights["me"].State.Destination; destination != crossed {
+		t.Fatalf("local prediction destination = %+v, want crossed cursor %+v", destination, crossed)
+	}
+	if g.travel.OrdinaryDestination == nil || *g.travel.OrdinaryDestination != crossed {
+		t.Fatalf("presented destination = %+v, want crossed cursor %+v", g.travel.OrdinaryDestination, crossed)
+	}
+	returned := movement.Point{X: 1200}
+	if point, sent := g.updateDestinationInput("me", false, true, returned, false, now.Add(200*time.Millisecond)); !sent || point != returned {
+		t.Fatalf("returning to world produced point=%+v sent=%v", point, sent)
+	}
+}
+
+func TestWorldOwnedHeldGestureDoesNotActivateCrossedPresentationHandlers(t *testing.T) {
+	now := time.Unix(1, 0)
+	g := &game{
+		session: &gameclient.GameSession{Initial: session.InitialState{World: session.WorldSnapshot{
+			PlayerShipID: "me",
+		}}},
+		input:     gameclient.NewDestinationInput(),
+		flights:   map[string]*gameclient.Flight{"me": {State: movement.State{UpdatedAt: now}}},
+		asteroids: make(map[string]asteroidView),
+		chat: []*spaceminerpb.ChatMessage{{
+			AccountId: "chat-account",
+		}},
+		currentShipID: "selected",
+		content:       sessionContent{ships: []session.ShipDefinition{{ID: "selected", Speed: 120}}},
+		settings:      DefaultSettings(),
+		station:       &spaceminerpb.StationState{Docked: true},
+		width:         1280,
+		height:        720,
+	}
+	if _, sent := g.updateDestinationInput("me", true, true, movement.Point{X: 1000}, false, now); !sent {
+		t.Fatal("initial world press did not own the gesture")
+	}
+
+	layout := layoutFor(g.width, g.height, g.settings.UIScale)
+	for _, crossed := range []struct {
+		name string
+		x, y int
+	}{
+		{"controls affordance", int(controlsAccessRect(layout.Status).x + 2), int(controlsAccessRect(layout.Status).y + 2)},
+		{"station affordance", int(stationAccessRect(layout.Status).x + 2), int(stationAccessRect(layout.Status).y + 2)},
+		{"chat", int(layout.Chat.x + 2), int(layout.Chat.y + 50)},
+		{"minimap", int(layout.Minimap.x + 2), int(layout.Minimap.y + 2)},
+	} {
+		t.Run(crossed.name, func(t *testing.T) {
+			if err := g.updatePointer(now.Add(50*time.Millisecond), crossed.x, crossed.y, false, true); err != nil {
+				t.Fatalf("crossing handler: %v", err)
+			}
+			if g.controlsOpen || g.stationOpen || g.profileOpen || g.profileAccountID != "" || g.moderationAccountID != "" {
+				t.Fatalf("crossed handler activated state: controls=%v station=%v profile=%v profile_account=%q moderation_account=%q",
+					g.controlsOpen, g.stationOpen, g.profileOpen, g.profileAccountID, g.moderationAccountID)
+			}
+		})
+	}
+
+	g.settings.Diagnostics = true
+	if err := g.updatePointer(now.Add(50*time.Millisecond), int(layout.Diagnostics.x+2), int(layout.Diagnostics.y+2), false, true); err != nil {
+		t.Fatalf("crossing diagnostics handler: %v", err)
+	}
+
+	g.stationOpen = true
+	tabWidth := (float32(1120) - 56) / float32(len(stationTabs))
+	stationScale := layout.Station.width / 1120
+	stationTabX := layout.Station.x + (28+tabWidth*1.5)*stationScale
+	stationTabY := layout.Station.y + 100*stationScale
+	if err := g.updatePointer(now.Add(50*time.Millisecond), int(stationTabX), int(stationTabY), false, true); err != nil {
+		t.Fatalf("crossing station tab handler: %v", err)
+	}
+	if g.stationTab != 0 {
+		t.Fatalf("crossed station tab selected tab %d", g.stationTab)
+	}
+	g.stationOpen = false
+
+	g.profileOpen = true
+	if err := g.updatePointer(now.Add(50*time.Millisecond), int(layout.Profile.x+2), int(layout.Profile.y+2), false, true); err != nil {
+		t.Fatalf("crossing profile surface: %v", err)
+	}
+	if !g.profileOpen {
+		t.Fatal("crossed profile surface changed profile state")
+	}
+	g.profileOpen = false
+
+	centerX, centerY := g.width/2, g.height/2
+	center := movement.Point{}
+	g.flights["other"] = &gameclient.Flight{State: movement.State{Position: center, UpdatedAt: now}}
+	if err := g.updatePointer(now.Add(50*time.Millisecond), centerX, centerY, false, true); err != nil {
+		t.Fatalf("crossing ship handler: %v", err)
+	}
+	if g.profileOpen {
+		t.Fatal("crossed ship opened profile")
+	}
+	delete(g.flights, "other")
+
+	g.asteroids["target"] = asteroidView{
+		state:      &spaceminerpb.AsteroidState{AsteroidId: "target", Position: &spaceminerpb.QuantizedPoint{}},
+		receivedAt: now,
+	}
+	if err := g.updatePointer(now.Add(50*time.Millisecond), centerX, centerY, false, true); err != nil {
+		t.Fatalf("crossing asteroid handler: %v", err)
+	}
+	if g.mining != nil {
+		t.Fatalf("crossed asteroid changed target state: %+v", g.mining)
+	}
+	delete(g.asteroids, "target")
+
+	g.personalMap = exploration.NewMap()
+	g.personalMap.Destinations["saved"] = exploration.SavedCoordinate{ID: "saved", Point: center}
+	if err := g.updatePointer(now.Add(50*time.Millisecond), centerX, centerY, false, true); err != nil {
+		t.Fatalf("crossing saved-destination handler: %v", err)
+	}
+	if g.travel.ActiveAutopilot != nil || g.travel.SelectedSaved != nil {
+		t.Fatalf("crossed saved destination activated autopilot: %+v", g.travel)
 	}
 }
 
@@ -413,11 +564,17 @@ func TestStationAccessClosesReopensAndPreservesPlayerChoice(t *testing.T) {
 	if g.stationOpen {
 		t.Fatal("departure left station interface open")
 	}
-	if label, enabled := g.stationAccess(); enabled || label != "STATION  ·  RETURN TO DOCK" {
+	if label, enabled := g.stationAccess(); !enabled || label != "H  ·  RETURN TO STATION" {
 		t.Fatalf("undocked station access = %q, enabled=%v", label, enabled)
 	}
 	if g.toggleStation() || g.stationOpen {
 		t.Fatal("undocked station action opened interface")
+	}
+	station := movement.Point{X: 175, Y: -90}
+	g.content.world.StationX, g.content.world.StationY = station.X, station.Y
+	g.travel.OrdinaryDestination = &station
+	if label, enabled := g.stationAccess(); !enabled || label != "H  ·  RETURNING TO STATION" {
+		t.Fatalf("returning station access = %q, enabled=%v", label, enabled)
 	}
 }
 
@@ -430,6 +587,48 @@ func TestStationAffordanceIsOwnedByStatusPanel(t *testing.T) {
 	}
 	if !g.uiAt(access.x+1, access.y+1, layout) {
 		t.Fatal("station affordance click leaked to movement or targeting")
+	}
+	if !screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 130, Y: 100}, stationHitRadius) {
+		t.Fatal("rendered station hit area omitted a visible station point")
+	}
+	if screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 141, Y: 100}, stationHitRadius) {
+		t.Fatal("rendered station hit area captured unrelated world input")
+	}
+}
+
+func TestUndockedStationActionSendsAuthoredReturnAndPredictsTravel(t *testing.T) {
+	now := time.Unix(20, 0)
+	station := movement.Point{X: 175, Y: -90}
+	var sent movement.Point
+	g := &game{
+		station:       &spaceminerpb.StationState{Docked: false},
+		currentShipID: "starter",
+		playerShipID:  "ship:player",
+		flights:       make(map[string]*gameclient.Flight),
+		settings:      DefaultSettings(),
+		content: sessionContent{
+			world: session.WorldDefinition{StationX: station.X, StationY: station.Y},
+			ships: []session.ShipDefinition{{ID: "starter", Speed: 120}},
+		},
+		sendMoveTo: func(_ context.Context, destination movement.Point) error {
+			sent = destination
+			return nil
+		},
+	}
+	if err := g.activateStation(now); err != nil {
+		t.Fatal(err)
+	}
+	if sent != station {
+		t.Fatalf("station action sent %+v, want authored %+v", sent, station)
+	}
+	if !g.returningToStation() {
+		t.Fatal("station action did not publish returning presentation")
+	}
+	if flight := g.flights[g.playerShipID]; flight == nil || flight.State.Destination != station || flight.State.Speed != 120 {
+		t.Fatalf("station action prediction = %+v", flight)
+	}
+	if g.stationOpen {
+		t.Fatal("undocked return action opened station interface")
 	}
 }
 
@@ -444,13 +643,13 @@ func TestControlReferenceProjectsCurrentBindingsAndActualActions(t *testing.T) {
 	settings.Bindings["diagnostics"] = "F3"
 	lines := controlReference(settings)
 	want := map[string]string{
-		"Open / close this control reference":    "C",
-		"Open / close station while docked":      "S",
-		"Open / close world map outside station": "M",
-		"Start / stop mining selected asteroid":  "D",
-		"Cancel active autopilot":                "H",
-		"Open / close local settings":            "F10",
-		"Toggle development diagnostics":         "F3",
+		"Open / close this control reference":            "C",
+		"Return to station / open or close while docked": "S",
+		"Open / close world map outside station":         "M",
+		"Start / stop mining selected asteroid":          "D",
+		"Cancel active autopilot":                        "H",
+		"Open / close local settings":                    "F10",
+		"Toggle development diagnostics":                 "F3",
 	}
 	for _, line := range lines {
 		if input, exists := want[line.Action]; exists {

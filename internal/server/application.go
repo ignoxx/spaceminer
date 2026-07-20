@@ -930,6 +930,10 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				journey.LastPosition = state.Position
 				journey.FurthestPoint = max(journey.FurthestPoint, pointDistance(w.cells.World().Station, state.Position))
 				if state.Speed == 0 && state.Position == w.cells.World().Station {
+					// Make the authoritative arrival visible before completing
+					// the expedition. Completion publishes docked state and
+					// captures recovery from w.ships.
+					w.ships[shipID] = state
 					w.finishExpedition(ctx, shipID, now)
 				}
 			}
