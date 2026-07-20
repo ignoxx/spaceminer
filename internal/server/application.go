@@ -565,6 +565,7 @@ type selectHangarShip struct {
 }
 type socialQuery struct {
 	sessionID, profileAccountID string
+	profileRequestID            uint64
 	leaderboard                 *protocol.LeaderboardQuery
 }
 type requestStationState struct{ sessionID string }
@@ -625,7 +626,10 @@ type SafeLogoutResult struct {
 	Accepted bool
 	Reason   string
 }
-type ProfileResult struct{ Profile progression.Profile }
+type ProfileResult struct {
+	Profile   progression.Profile
+	RequestID uint64
+}
 type LeaderboardResult struct {
 	Category           string
 	Ranks              []progression.Rank
@@ -1272,7 +1276,7 @@ func (w *worldActor) publishSocial(ctx *actor.Context, loaded socialProgressionL
 	}
 	if loaded.request.profileAccountID != "" {
 		if a, ok := byID[loaded.request.profileAccountID]; ok {
-			ctx.Send(connected.actor, ProfileResult{Profile: progression.PublicProfile(a, a.DisplayName, "")})
+			ctx.Send(connected.actor, ProfileResult{Profile: progression.PublicProfile(a, a.DisplayName, ""), RequestID: loaded.request.profileRequestID})
 		}
 		return
 	}

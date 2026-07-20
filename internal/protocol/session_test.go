@@ -26,7 +26,7 @@ func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile, err := MarshalGetProfile("private-key")
+	profile, err := MarshalGetProfile("private-key", 41)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,9 @@ func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
 	}{
 		{purchase, func(m ClientMessage) bool { return m.PurchaseShip != nil && *m.PurchaseShip == "scout" }},
 		{selection, func(m ClientMessage) bool { return m.SelectShip != nil && *m.SelectShip == "scout" }},
-		{profile, func(m ClientMessage) bool { return m.ProfileAccountID != nil && *m.ProfileAccountID == "private-key" }},
+		{profile, func(m ClientMessage) bool {
+			return m.ProfileAccountID != nil && *m.ProfileAccountID == "private-key" && m.ProfileRequestID == 41
+		}},
 		{leaderboard, func(m ClientMessage) bool { return m.Leaderboard != nil && m.Leaderboard.Radius == 2 }},
 	} {
 		m, err := UnmarshalClient(tc.payload)
@@ -48,12 +50,16 @@ func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
 			t.Fatalf("command decode=%+v err=%v", m, err)
 		}
 	}
-	payload, err := MarshalProfile(progression.Profile{DisplayName: "Pilot", LifetimeScore: 9})
+	payload, err := MarshalProfile(progression.Profile{DisplayName: "Pilot", LifetimeScore: 9}, 41)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(payload), "private-key") {
 		t.Fatal("profile leaked account key")
+	}
+	envelope, err := UnmarshalServer(payload)
+	if err != nil || envelope.GetProfile().RequestId != 41 {
+		t.Fatalf("profile request correlation = %+v err=%v", envelope.GetProfile(), err)
 	}
 	payload, err = MarshalLeaderboard("lifetime_score", []progression.Rank{{Rank: 1, AccountID: "private-key", DisplayName: "Pilot", Value: 9}}, "private-key")
 	if err != nil {

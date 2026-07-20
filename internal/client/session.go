@@ -287,8 +287,8 @@ func (s *GameSession) SelectShip(ctx context.Context, id string) error {
 	}
 	return s.connection.Write(ctx, websocket.MessageBinary, p)
 }
-func (s *GameSession) GetProfile(ctx context.Context, accountID string) error {
-	p, e := protocol.MarshalGetProfile(accountID)
+func (s *GameSession) GetProfile(ctx context.Context, accountID string, requestID uint64) error {
+	p, e := protocol.MarshalGetProfile(accountID, requestID)
 	if e != nil {
 		return e
 	}

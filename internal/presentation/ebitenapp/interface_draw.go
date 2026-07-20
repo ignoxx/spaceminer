@@ -111,10 +111,7 @@ func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 	count := int((r.height - 70 - float32(muteHeight)) / 24)
 	start := max(0, len(g.chat)-count)
 	for i, m := range g.chat[start:] {
-		marker := ""
-		if m.AccountId == g.selectedChatAccount {
-			marker = "SELECTED · "
-		}
+		marker := g.chatIdentityMarker(m.AccountId)
 		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+20), float64(r.y+48+float32(i)*24), textScale, p.text)
 	}
 	composer := "Enter · chat"
@@ -130,8 +127,8 @@ func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 			drawText(screen, fmt.Sprintf("ACTIVE MUTES  %d/%d  ·  PgUp/PgDn", page+1, pages), float64(r.x+20), float64(startY), .78*textScale, p.amber)
 			for i, mute := range g.activeMutes[muteStart:muteEnd] {
 				marker := ""
-				if mute.AccountId == g.selectedChatAccount {
-					marker = "SELECTED · "
+				if mute.AccountId == g.moderationAccountID {
+					marker = "ADMIN TARGET · "
 				}
 				drawText(screen, fmt.Sprintf("%s%s  ·  until %s", marker, mute.DisplayName, time.UnixMilli(mute.ExpiresAtMillis).Format("15:04")), float64(r.x+20), float64(startY+20+float32(i)*22), .82*textScale, p.text)
 			}

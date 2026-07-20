@@ -65,6 +65,10 @@ func controlsCloseRect(controls rectangle) rectangle {
 	return rectangle{x: controls.x + controls.width - 150, y: controls.y + 20, width: 120, height: 34}
 }
 
+func profileCloseRect(profile rectangle) rectangle {
+	return rectangle{x: profile.x + profile.width - 142, y: profile.y + 14, width: 120, height: 34}
+}
+
 func layoutFor(width, height int, userScale float64) interfaceLayout {
 	// User scale expresses preference inside viewport caps. It is not multiplied
 	// by an automatic viewport scale, which would compound into oversized UI.

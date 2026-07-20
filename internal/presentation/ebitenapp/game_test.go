@@ -274,10 +274,10 @@ func TestFreshStationStateOpensAndDepartureWinsOverProfileReply(t *testing.T) {
 	if !g.stationOpen || g.credits != 12 {
 		t.Fatalf("fresh docked state open=%v credits=%d", g.stationOpen, g.credits)
 	}
-	g.applyStationState(&spaceminerpb.StationState{Docked: false})
-	g.applyProfile(&spaceminerpb.PublicProfile{DisplayName: "Neighbour"})
-	if g.stationOpen || !g.profileOpen || g.profile.DisplayName != "Neighbour" {
-		t.Fatalf("undocked profile station=%v profile=%v", g.stationOpen, g.profileOpen)
+	g.stationOpen = false
+	requestID := g.beginProfileRequest("neighbour-account")
+	if !g.applyProfile(&spaceminerpb.PublicProfile{DisplayName: "Neighbour", RequestId: requestID}) {
+		t.Fatal("current profile reply was not applied")
 	}
 	layout := layoutFor(2560, 1440, 1)
 	if g.uiAt(1200, 700, layout) {
@@ -285,6 +285,111 @@ func TestFreshStationStateOpensAndDepartureWinsOverProfileReply(t *testing.T) {
 	}
 	if !g.uiAt(layout.Profile.x+2, layout.Profile.y+2, layout) {
 		t.Fatal("profile overlay did not own its own input")
+	}
+	g.applyStationState(&spaceminerpb.StationState{Docked: false})
+	if g.applyProfile(&spaceminerpb.PublicProfile{DisplayName: "Neighbour", RequestId: requestID}) {
+		t.Fatal("delayed profile reply reopened focus after departure")
+	}
+	if g.stationOpen || g.profileOpen || g.profile != nil || g.profileAccountID != "" {
+		t.Fatalf("departure station=%v profile=%v account=%q", g.stationOpen, g.profileOpen, g.profileAccountID)
+	}
+}
+
+func TestChatProfileSelectionMovesAndRejectsDelayedReplies(t *testing.T) {
+	message := &spaceminerpb.ChatMessage{AccountId: "first-account", DisplayName: "First", Text: "hello"}
+	g := &game{chat: []*spaceminerpb.ChatMessage{message}}
+	firstRequest := g.selectChatIdentity(message.AccountId)
+	if firstRequest == 0 || !g.profileOpen || g.profileAccountID != message.AccountId {
+		t.Fatalf("chat selection request=%d open=%v account=%q", firstRequest, g.profileOpen, g.profileAccountID)
+	}
+	if got := g.chatIdentityMarker(message.AccountId); got != "PROFILE · " {
+		t.Fatalf("non-admin marker=%q", got)
+	}
+	if g.moderationAccountID != "" {
+		t.Fatalf("ordinary profile selection changed moderation target %q", g.moderationAccountID)
+	}
+	if message.AccountId != "first-account" || message.DisplayName != "First" {
+		t.Fatalf("presentation selection mutated authoritative chat identity: %+v", message)
+	}
+
+	secondRequest := g.selectChatIdentity("second-account")
+	if secondRequest <= firstRequest || g.profileAccountID != "second-account" {
+		t.Fatalf("replacement request=%d after %d account=%q", secondRequest, firstRequest, g.profileAccountID)
+	}
+	if got := g.chatIdentityMarker("first-account"); got != "" {
+		t.Fatalf("old identity retained marker %q", got)
+	}
+	if g.applyProfile(&spaceminerpb.PublicProfile{DisplayName: "First", RequestId: firstRequest}) {
+		t.Fatal("delayed replaced profile reply was applied")
+	}
+	if !g.applyProfile(&spaceminerpb.PublicProfile{DisplayName: "Second", RequestId: secondRequest}) {
+		t.Fatal("current replacement profile reply was rejected")
+	}
+	if g.profile == nil || g.profile.DisplayName != "Second" {
+		t.Fatalf("replacement profile=%+v", g.profile)
+	}
+}
+
+func TestProfileDismissalsClearTransientFocus(t *testing.T) {
+	inputs := map[string]profileDismissInput{
+		"Escape":             {escape: true},
+		"close control":      {closeButton: true},
+		"modal transition":   {modalTransition: true},
+		"station transition": {stationTransition: true},
+	}
+	for name, input := range inputs {
+		t.Run(name, func(t *testing.T) {
+			g := &game{}
+			requestID := g.beginProfileRequest("account")
+			g.applyProfile(&spaceminerpb.PublicProfile{DisplayName: "Pilot", RequestId: requestID})
+			if !g.dismissProfile(input) {
+				t.Fatal("open profile did not consume dismissal")
+			}
+			if g.profileOpen || g.profile != nil || g.profileAccountID != "" || g.profileRequestID != 0 {
+				t.Fatalf("dismissal left transient state: open=%v profile=%+v account=%q request=%d", g.profileOpen, g.profile, g.profileAccountID, g.profileRequestID)
+			}
+			if g.applyProfile(&spaceminerpb.PublicProfile{DisplayName: "Pilot", RequestId: requestID}) {
+				t.Fatal("delayed reply restored dismissed profile")
+			}
+		})
+	}
+	g := &game{}
+	g.beginProfileRequest("account")
+	if g.dismissProfile(profileDismissInput{}) || !g.profileOpen {
+		t.Fatal("unrelated input dismissed profile")
+	}
+	layout := layoutFor(2560, 1440, 1)
+	closeControl := profileCloseRect(layout.Profile)
+	if !layout.Profile.contains(closeControl.x+1, closeControl.y+1) {
+		t.Fatalf("profile close control escaped overlay: profile=%+v close=%+v", layout.Profile, closeControl)
+	}
+}
+
+func TestAdministratorModerationTargetSurvivesProfileClosure(t *testing.T) {
+	g := &game{chatAdministrator: true}
+	requestID := g.selectChatIdentity("moderated-account")
+	if g.moderationAccountID != "moderated-account" || g.profileAccountID != "moderated-account" {
+		t.Fatalf("admin chat selection moderation=%q profile=%q", g.moderationAccountID, g.profileAccountID)
+	}
+	if got := g.chatIdentityMarker("moderated-account"); got != "PROFILE · ADMIN TARGET · " {
+		t.Fatalf("open administrator marker=%q", got)
+	}
+	g.dismissProfile(profileDismissInput{escape: true})
+	if g.moderationAccountID != "moderated-account" {
+		t.Fatal("closing public profile silently changed moderation intent")
+	}
+	if got := g.chatIdentityMarker("moderated-account"); got != "ADMIN TARGET · " {
+		t.Fatalf("closed administrator marker=%q", got)
+	}
+	if g.applyProfile(&spaceminerpb.PublicProfile{DisplayName: "Stale", RequestId: requestID}) {
+		t.Fatal("delayed reply restored closed administrator profile focus")
+	}
+
+	ordinary := &game{}
+	ordinary.selectChatIdentity("ordinary-account")
+	ordinary.closeProfile()
+	if ordinary.moderationAccountID != "" || ordinary.chatIdentityMarker("ordinary-account") != "" {
+		t.Fatal("non-administrator gained persistent moderation selection")
 	}
 }
 

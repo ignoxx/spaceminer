@@ -289,7 +289,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 			s.closeAfterDrain = true
 		}
 	case ProfileResult:
-		payload, err := protocol.MarshalProfile(message.Profile)
+		payload, err := protocol.MarshalProfile(message.Profile, message.RequestID)
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue profile")
 		}
@@ -398,7 +398,7 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 		case message.SelectShip != nil:
 			sendWorld(ctx, s.world, s.metrics, selectHangarShip{sessionID: s.sessionID, shipID: *message.SelectShip})
 		case message.ProfileAccountID != nil:
-			sendWorld(ctx, s.world, s.metrics, socialQuery{sessionID: s.sessionID, profileAccountID: *message.ProfileAccountID})
+			sendWorld(ctx, s.world, s.metrics, socialQuery{sessionID: s.sessionID, profileAccountID: *message.ProfileAccountID, profileRequestID: message.ProfileRequestID})
 		case message.Leaderboard != nil:
 			sendWorld(ctx, s.world, s.metrics, socialQuery{sessionID: s.sessionID, leaderboard: message.Leaderboard})
 		case message.PublishChat != nil:

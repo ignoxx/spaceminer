@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 13
+const CurrentCompatibilityVersion uint64 = 14
 
 type TravelMode uint8
 
@@ -40,6 +40,7 @@ type ClientMessage struct {
 	SellCargo                                  bool
 	SaveCoordinate                             *SaveCoordinate
 	PurchaseShip, SelectShip, ProfileAccountID *string
+	ProfileRequestID                           uint64
 	Leaderboard                                *LeaderboardQuery
 	PublishChat                                *string
 	MuteAccount                                *MuteAccount
@@ -133,8 +134,8 @@ func MarshalPurchaseShip(id string) ([]byte, error) {
 func MarshalSelectShip(id string) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SelectShip{SelectShip: &spaceminerpb.SelectShip{ShipId: id}}})
 }
-func MarshalGetProfile(id string) ([]byte, error) {
-	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_GetProfile{GetProfile: &spaceminerpb.GetProfile{AccountId: id}}})
+func MarshalGetProfile(id string, requestID uint64) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_GetProfile{GetProfile: &spaceminerpb.GetProfile{AccountId: id, RequestId: requestID}}})
 }
 func MarshalGetLeaderboard(category, nearby string, radius uint32) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_GetLeaderboard{GetLeaderboard: &spaceminerpb.GetLeaderboard{Category: category, NearbyAccountId: nearby, Radius: radius}}})
@@ -225,7 +226,7 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		return ClientMessage{SelectShip: &v}, nil
 	case *spaceminerpb.ClientEnvelope_GetProfile:
 		v := payload.GetProfile.AccountId
-		return ClientMessage{ProfileAccountID: &v}, nil
+		return ClientMessage{ProfileAccountID: &v, ProfileRequestID: payload.GetProfile.RequestId}, nil
 	case *spaceminerpb.ClientEnvelope_GetLeaderboard:
 		v := payload.GetLeaderboard
 		return ClientMessage{Leaderboard: &LeaderboardQuery{Category: v.Category, NearbyAccountID: v.NearbyAccountId, Radius: v.Radius}}, nil
@@ -511,8 +512,8 @@ func MarshalShipSelectionResult(accepted bool, reason, shipID string) ([]byte, e
 func MarshalSafeLogoutResult(accepted bool, reason string) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_SafeLogoutResult{SafeLogoutResult: &spaceminerpb.SafeLogoutResult{Accepted: accepted, Reason: reason}}})
 }
-func MarshalProfile(p progression.Profile) ([]byte, error) {
-	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Profile{Profile: &spaceminerpb.PublicProfile{DisplayName: p.DisplayName, CurrentShipId: p.CurrentShipID, Title: p.Title, LatestAchievementId: p.LatestAchievementID, LifetimeScore: p.LifetimeScore, ShipsCollected: p.ShipsCollected, DiscoveriesCollected: p.DiscoveriesCollected, FurthestExpedition: p.FurthestExpedition, LargestCargoHaul: p.LargestCargoHaul}}})
+func MarshalProfile(p progression.Profile, requestID uint64) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Profile{Profile: &spaceminerpb.PublicProfile{DisplayName: p.DisplayName, CurrentShipId: p.CurrentShipID, Title: p.Title, LatestAchievementId: p.LatestAchievementID, LifetimeScore: p.LifetimeScore, ShipsCollected: p.ShipsCollected, DiscoveriesCollected: p.DiscoveriesCollected, FurthestExpedition: p.FurthestExpedition, LargestCargoHaul: p.LargestCargoHaul, RequestId: requestID}}})
 }
 func MarshalLeaderboard(category string, ranks []progression.Rank, requester string) ([]byte, error) {
 	values := make([]*spaceminerpb.LeaderboardRank, len(ranks))

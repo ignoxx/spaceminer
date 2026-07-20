@@ -84,7 +84,8 @@ func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 	if err = connected.PurchaseShip(ctx, "starter"); err != nil {
 		t.Fatal(err)
 	}
-	if err = connected.GetProfile(ctx, connected.Initial.Identity.AccountID); err != nil {
+	const profileRequestID = 73
+	if err = connected.GetProfile(ctx, connected.Initial.Identity.AccountID, profileRequestID); err != nil {
 		t.Fatal(err)
 	}
 	if err = connected.GetLeaderboard(ctx, "lifetime_score", "", 2); err != nil {
@@ -101,7 +102,7 @@ func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 				purchased = !e.PurchaseResult.Accepted && strings.Contains(e.PurchaseResult.Reason, "already owned")
 			}
 			if e.Profile != nil {
-				profile = e.Profile.DisplayName == "social-client" && e.Profile.CurrentShipId == "starter"
+				profile = e.Profile.DisplayName == "social-client" && e.Profile.CurrentShipId == "starter" && e.Profile.RequestId == profileRequestID
 			}
 			if e.Leaderboard != nil {
 				leaderboard = len(e.Leaderboard.Ranks) == 1 && e.Leaderboard.Ranks[0].IsRequester
