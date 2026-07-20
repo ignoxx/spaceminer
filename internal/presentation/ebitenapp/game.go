@@ -38,63 +38,66 @@ const (
 )
 
 type game struct {
-	scene               presentation.Scene
-	session             *gameclient.GameSession
-	sendMoveTo          func(context.Context, movement.Point) error
-	playerShipID        string
-	input               gameclient.DestinationInput
-	flights             map[string]*gameclient.Flight
-	asteroids           map[string]asteroidView
-	activeMining        map[string]string
-	content             sessionContent
-	credits             uint64
-	personalMap         exploration.Map
-	travel              gameclient.TravelPresentation
-	chat                []*spaceminerpb.ChatMessage
-	chatInput           string
-	chatTyping          bool
-	selectedChatAccount string
-	activeMutes         []*spaceminerpb.ActiveMute
-	chatAdministrator   bool
-	mining              *spaceminerpb.PlayerMiningState
-	miningRejection     string
-	cargo               *spaceminerpb.CargoUpdate
-	station             *spaceminerpb.StationState
-	expeditionSummary   *spaceminerpb.ExpeditionSummary
-	saleResult          *spaceminerpb.SaleResult
-	purchaseResult      *spaceminerpb.PurchaseResult
-	selectionResult     *spaceminerpb.ShipSelectionResult
-	profile             *spaceminerpb.PublicProfile
-	profileOpen         bool
-	leaderboard         *spaceminerpb.Leaderboard
-	stationOpen         bool
-	stationTab          int
-	stationShipIndex    int
-	leaderboardCategory string
-	mutePage            int
-	stationSurface      *ebiten.Image
-	worldMapSurface     *ebiten.Image
-	worldSurface        *ebiten.Image
-	starsSurface        *ebiten.Image
-	assets              *assetRuntime
-	showcase            *presentation.ShowcaseFixture
-	currentShipID       string
-	cueSink             func(assets.Cue)
-	effectTime          float64
-	lastShowcaseUpdate  time.Time
-	settings            Settings
-	settingsPath        string
-	worldMapOpen        bool
-	settingsOpen        bool
-	controlsOpen        bool
-	notifications       []notification
-	seenNotifications   map[string]struct{}
-	width, height       int
-	frame               frameStats
-	render              renderFrameStats
-	updateStarted       time.Time
-	rebindingAction     string
-	bindingFeedback     string
+	scene                presentation.Scene
+	session              *gameclient.GameSession
+	sendMoveTo           func(context.Context, movement.Point) error
+	playerShipID         string
+	input                gameclient.DestinationInput
+	flights              map[string]*gameclient.Flight
+	asteroids            map[string]asteroidView
+	activeMining         map[string]string
+	content              sessionContent
+	credits              uint64
+	personalMap          exploration.Map
+	travel               gameclient.TravelPresentation
+	chat                 []*spaceminerpb.ChatMessage
+	chatInput            string
+	chatTyping           bool
+	moderationAccountID  string
+	profileAccountID     string
+	profileRequestID     uint64
+	nextProfileRequestID uint64
+	activeMutes          []*spaceminerpb.ActiveMute
+	chatAdministrator    bool
+	mining               *spaceminerpb.PlayerMiningState
+	miningRejection      string
+	cargo                *spaceminerpb.CargoUpdate
+	station              *spaceminerpb.StationState
+	expeditionSummary    *spaceminerpb.ExpeditionSummary
+	saleResult           *spaceminerpb.SaleResult
+	purchaseResult       *spaceminerpb.PurchaseResult
+	selectionResult      *spaceminerpb.ShipSelectionResult
+	profile              *spaceminerpb.PublicProfile
+	profileOpen          bool
+	leaderboard          *spaceminerpb.Leaderboard
+	stationOpen          bool
+	stationTab           int
+	stationShipIndex     int
+	leaderboardCategory  string
+	mutePage             int
+	stationSurface       *ebiten.Image
+	worldMapSurface      *ebiten.Image
+	worldSurface         *ebiten.Image
+	starsSurface         *ebiten.Image
+	assets               *assetRuntime
+	showcase             *presentation.ShowcaseFixture
+	currentShipID        string
+	cueSink              func(assets.Cue)
+	effectTime           float64
+	lastShowcaseUpdate   time.Time
+	settings             Settings
+	settingsPath         string
+	worldMapOpen         bool
+	settingsOpen         bool
+	controlsOpen         bool
+	notifications        []notification
+	seenNotifications    map[string]struct{}
+	width, height        int
+	frame                frameStats
+	render               renderFrameStats
+	updateStarted        time.Time
+	rebindingAction      string
+	bindingFeedback      string
 }
 
 type uiPalette struct{ space, star, cyan, cyanSoft, amber, panel, text, muted color.RGBA }
@@ -118,6 +121,10 @@ type controlReferenceInput struct {
 	openBinding bool
 	escape      bool
 	closeButton bool
+}
+
+type profileDismissInput struct {
+	escape, closeButton, modalTransition, stationTransition bool
 }
 
 func routeControlReference(open bool, input controlReferenceInput) (nextOpen, consumed bool) {
@@ -406,6 +413,7 @@ input:
 	}
 	if nextOpen, consumed := routeControlReference(false, controlReferenceInput{openBinding: g.justPressed("controls")}); consumed {
 		g.controlsOpen = nextOpen
+		g.dismissProfile(profileDismissInput{modalTransition: true})
 		return nil
 	}
 	if g.justPressed("station") {
@@ -419,7 +427,7 @@ input:
 		return nil
 	}
 	if g.profileOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		g.profileOpen = false
+		g.dismissProfile(profileDismissInput{escape: true})
 		return nil
 	}
 	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
@@ -429,7 +437,7 @@ input:
 	if nextOpen, consumed := routeWorldMap(false, g.justPressed("world_map"), false, !g.stationOpen); consumed {
 		g.worldMapOpen = nextOpen
 		g.settingsOpen = false
-		g.profileOpen = false
+		g.dismissProfile(profileDismissInput{modalTransition: true})
 		return nil
 	}
 	if g.justPressed("diagnostics") {
@@ -439,6 +447,9 @@ input:
 	}
 	if g.justPressed("settings") {
 		g.settingsOpen = !g.settingsOpen
+		if g.settingsOpen {
+			g.dismissProfile(profileDismissInput{modalTransition: true})
+		}
 		return nil
 	}
 	if g.justPressed("mine") && g.mining != nil {
@@ -461,11 +472,11 @@ input:
 		g.mutePage = clampMutePage(g.mutePage+1, len(g.activeMutes), 2)
 		return nil
 	}
-	if g.chatAdministrator && g.selectedChatAccount != "" && inpututil.IsKeyJustPressed(ebiten.KeyM) {
-		_ = g.session.MuteChatAccount(context.Background(), g.selectedChatAccount, 10*time.Minute)
+	if g.chatAdministrator && g.moderationAccountID != "" && inpututil.IsKeyJustPressed(ebiten.KeyM) {
+		_ = g.session.MuteChatAccount(context.Background(), g.moderationAccountID, 10*time.Minute)
 	}
-	if g.chatAdministrator && g.selectedChatAccount != "" && inpututil.IsKeyJustPressed(ebiten.KeyU) {
-		_ = g.session.UnmuteChatAccount(context.Background(), g.selectedChatAccount)
+	if g.chatAdministrator && g.moderationAccountID != "" && inpututil.IsKeyJustPressed(ebiten.KeyU) {
+		_ = g.session.UnmuteChatAccount(context.Background(), g.moderationAccountID)
 	}
 	if g.justPressed("cancel_autopilot") && g.travel.ActiveAutopilot != nil {
 		if err := g.session.StopAutopilot(context.Background()); err != nil {
@@ -490,6 +501,10 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 	}
 	if pressed && g.settings.Panels["status"] && stationAccessRect(layout.Status).contains(float32(x), float32(y)) {
 		return g.activateStation(now)
+	}
+	if pressed && g.profileOpen && profileCloseRect(layout.Profile).contains(float32(x), float32(y)) {
+		g.dismissProfile(profileDismissInput{closeButton: true})
+		return nil
 	}
 	if pressed && g.profileOpen && layout.Profile.contains(float32(x), float32(y)) {
 		return nil
@@ -521,7 +536,7 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 			index := int((float32(y) - (muteStart + 16)) / 22)
 			if index >= 0 && index < muteRows {
 				start, _, _, _ := mutePageWindow(len(g.activeMutes), g.mutePage, 2)
-				g.selectedChatAccount = g.activeMutes[start+index].AccountId
+				g.moderationAccountID = g.activeMutes[start+index].AccountId
 				return nil
 			}
 		}
@@ -529,19 +544,16 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 		start := max(0, len(g.chat)-count)
 		index := start + int((float32(y)-(layout.Chat.y+48))/24)
 		if index >= start && index < len(g.chat) {
-			g.selectedChatAccount = g.chat[index].AccountId
-			g.profileOpen = true
-			_ = g.session.GetProfile(context.Background(), g.selectedChatAccount)
-			return nil
+			accountID := g.chat[index].AccountId
+			g.selectChatIdentity(accountID)
+			return g.requestProfile(accountID)
 		}
 	}
 	overInteractive := g.uiAt(float32(x), float32(y), layout) || interactiveAt(float32(x), float32(y), g.scene)
 	if otherShipID, hit := shipIDAt(world, g.flights, g.session.Initial.World.PlayerShipID, now, 28); hit {
 		overInteractive = true
 		if pressed {
-			g.profileOpen = true
-			_ = g.session.GetProfile(context.Background(), strings.TrimPrefix(otherShipID, "ship:"))
-			return nil
+			return g.requestProfile(strings.TrimPrefix(otherShipID, "ship:"))
 		}
 	}
 	if !pressed {
@@ -697,6 +709,7 @@ func (g *game) applyStationState(state *spaceminerpb.StationState) {
 	g.currentShipID = state.SelectedShipId
 	g.credits = state.Credits
 	if changed {
+		g.dismissProfile(profileDismissInput{stationTransition: true})
 		g.stationOpen = state.Docked
 		slog.Info("station workspace state", "docked", state.Docked, "open", g.stationOpen)
 	}
@@ -724,6 +737,7 @@ func (g *game) toggleStation() bool {
 	if g.station == nil || !g.station.Docked {
 		return false
 	}
+	g.dismissProfile(profileDismissInput{modalTransition: true})
 	g.stationOpen = !g.stationOpen
 	return true
 }
@@ -856,12 +870,69 @@ func (g *game) applyShipSelectionResult(result *spaceminerpb.ShipSelectionResult
 	g.triggerCue(assets.CueShipSelection)
 }
 
-func (g *game) applyProfile(profile *spaceminerpb.PublicProfile) {
-	if profile == nil {
-		return
+func (g *game) beginProfileRequest(accountID string) uint64 {
+	g.nextProfileRequestID++
+	if g.nextProfileRequestID == 0 {
+		g.nextProfileRequestID++
+	}
+	g.profileAccountID = accountID
+	g.profileRequestID = g.nextProfileRequestID
+	g.profile = nil
+	g.profileOpen = true
+	return g.profileRequestID
+}
+
+func (g *game) selectChatIdentity(accountID string) uint64 {
+	if g.chatAdministrator {
+		g.moderationAccountID = accountID
+	}
+	return g.beginProfileRequest(accountID)
+}
+
+func (g *game) requestProfile(accountID string) error {
+	requestID := g.profileRequestID
+	if !g.profileOpen || g.profileAccountID != accountID || requestID == 0 {
+		requestID = g.beginProfileRequest(accountID)
+	}
+	if err := g.session.GetProfile(context.Background(), accountID, requestID); err != nil {
+		g.closeProfile()
+		return err
+	}
+	return nil
+}
+
+func (g *game) closeProfile() {
+	g.profile = nil
+	g.profileOpen = false
+	g.profileAccountID = ""
+	g.profileRequestID = 0
+}
+
+func (g *game) dismissProfile(input profileDismissInput) bool {
+	if !g.profileOpen || !(input.escape || input.closeButton || input.modalTransition || input.stationTransition) {
+		return false
+	}
+	g.closeProfile()
+	return true
+}
+
+func (g *game) applyProfile(profile *spaceminerpb.PublicProfile) bool {
+	if profile == nil || !g.profileOpen || g.profileRequestID == 0 || profile.RequestId != g.profileRequestID {
+		return false
 	}
 	g.profile = profile
-	g.profileOpen = true
+	return true
+}
+
+func (g *game) chatIdentityMarker(accountID string) string {
+	marker := ""
+	if g.profileOpen && accountID == g.profileAccountID {
+		marker = "PROFILE · "
+	}
+	if g.chatAdministrator && accountID == g.moderationAccountID {
+		marker += "ADMIN TARGET · "
+	}
+	return marker
 }
 
 func recoveredTravel(updates []*spaceminerpb.MovementUpdate, playerShipID string) gameclient.TravelPresentation {

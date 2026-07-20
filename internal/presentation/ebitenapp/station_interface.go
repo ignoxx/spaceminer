@@ -345,7 +345,7 @@ func (g *game) drawProfile(screen *ebiten.Image, r rectangle, p uiPalette) {
 func (g *game) drawProfileOverlay(screen *ebiten.Image, r rectangle, p uiPalette) {
 	fillPanel(screen, r, p.panel, p.cyanSoft)
 	drawText(screen, "PUBLIC PROFILE", float64(r.x+22), float64(r.y+18), 1.0*g.settings.TextScale, p.cyan)
-	drawText(screen, "Esc close", float64(r.x+r.width-100), float64(r.y+18), .8*g.settings.TextScale, p.muted)
+	button(screen, profileCloseRect(r), "CLOSE", true, p, g.settings.TextScale)
 	body := rectangle{x: r.x + 22, y: r.y + 58, width: r.width - 44, height: r.height - 78}
 	g.drawProfile(screen, body, p)
 }

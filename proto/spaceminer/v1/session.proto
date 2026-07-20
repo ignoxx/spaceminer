@@ -58,7 +58,7 @@ message SafeLogout {}
 message GetStationState {}
 message PurchaseShip { string ship_id = 1; }
 message SelectShip { string ship_id = 1; }
-message GetProfile { string account_id = 1; }
+message GetProfile { string account_id = 1; uint64 request_id = 2; }
 message GetLeaderboard { string category = 1; string nearby_account_id = 2; uint32 radius = 3; }
 
 message ServerEnvelope {
@@ -378,7 +378,7 @@ message SaleResult {
 }
 message PurchaseResult { bool accepted = 1; string reason = 2; string operation_id = 3; string ship_id = 4; uint64 cost = 5; uint64 credits = 6; }
 message ShipSelectionResult { bool accepted = 1; string reason = 2; string ship_id = 3; }
-message PublicProfile { string display_name = 1; string current_ship_id = 2; string title = 3; string latest_achievement_id = 4; uint64 lifetime_score = 5; uint64 ships_collected = 6; uint64 discoveries_collected = 7; double furthest_expedition = 8; uint64 largest_cargo_haul = 9; }
+message PublicProfile { string display_name = 1; string current_ship_id = 2; string title = 3; string latest_achievement_id = 4; uint64 lifetime_score = 5; uint64 ships_collected = 6; uint64 discoveries_collected = 7; double furthest_expedition = 8; uint64 largest_cargo_haul = 9; uint64 request_id = 10; }
 message LeaderboardRank { uint64 rank = 1; string display_name = 2; double value = 3; bool is_requester = 4; }
 message Leaderboard { string category = 1; repeated LeaderboardRank ranks = 2; }
 message ChatMessage { uint64 id = 1; int64 timestamp_millis = 2; string display_name = 3; string account_id = 4; string text = 5; }
