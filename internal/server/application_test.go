@@ -1128,7 +1128,7 @@ func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		value := strings.Replace(string(data), "max_hp = 20", "max_hp = 1", 1)
+		value := strings.Replace(string(data), "max_hp = 20", "max_hp = 3", 1)
 		value = strings.Replace(value, "respawn_seconds = 5", "respawn_seconds = 0.2", 1)
 		if err := os.WriteFile(asteroidPath, []byte(value), 0o600); err != nil {
 			t.Fatal(err)
@@ -1149,13 +1149,40 @@ func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
 		t.Fatal("initial interest contained no generated asteroid")
 	}
 	selected := probe.entered.asteroids[0]
+	for _, asteroid := range probe.entered.asteroids {
+		if asteroid.Orbit == nil {
+			selected = asteroid
+			break
+		}
+	}
 	asteroidID := selected.ID
 	sessionID := probe.entered.state.Identity.SessionID
 	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: selected.Position, at: time.Now().Add(-time.Minute)})
 	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
 	app.engine.Send(app.world, startMining{sessionID: sessionID})
+	wantPlayerMining(t, probe.mining, func(update PlayerMiningUpdate) bool {
+		return update.TargetID == asteroidID && update.MiningIntent && update.MiningActive
+	}, "active mining before depletion")
+	wantSharedMining(t, probe.sharedMining, true)
 	wantAsteroid(t, probe.asteroidUpdates, func(update AsteroidUpdate) bool { return update.Asteroid.HP == 0 }, "depletion")
+	wantPlayerMining(t, probe.mining, func(update PlayerMiningUpdate) bool {
+		return update.TargetID == asteroidID && !update.MiningIntent && !update.MiningActive
+	}, "mining ended by depletion")
+	wantSharedMining(t, probe.sharedMining, false)
 	wantAsteroid(t, probe.asteroidUpdates, func(update AsteroidUpdate) bool { return update.Asteroid.HP == update.Asteroid.MaxHP }, "respawn")
+
+	select {
+	case update := <-probe.mining:
+		if update.MiningIntent || update.MiningActive {
+			t.Fatalf("respawn resumed mining without player activation: %+v", update)
+		}
+	case <-time.After(250 * time.Millisecond):
+	}
+	app.engine.Send(app.world, startMining{sessionID: sessionID})
+	wantPlayerMining(t, probe.mining, func(update PlayerMiningUpdate) bool {
+		return update.TargetID == asteroidID && update.MiningIntent && update.MiningActive
+	}, "deliberate mining restart after respawn")
+	wantAsteroid(t, probe.asteroidUpdates, func(update AsteroidUpdate) bool { return update.Asteroid.HP == 0 }, "second deliberate depletion")
 }
 
 func TestCellUnloadNotifiesMinerThatActiveExtractionPaused(t *testing.T) {

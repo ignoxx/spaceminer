@@ -32,6 +32,24 @@ func TestAsteroidHitTestingUsesWorldCoordinates(t *testing.T) {
 	}
 }
 
+func TestDepletedAsteroidIsUnavailableToConnectedHitTesting(t *testing.T) {
+	now := time.Unix(10, 0)
+	asteroids := map[string]asteroidView{
+		"depleted": {
+			state: &spaceminerpb.AsteroidState{
+				AsteroidId: "depleted",
+				Position:   &spaceminerpb.QuantizedPoint{X: 100, Y: 100},
+				Depleted:   true,
+			},
+			receivedAt: now,
+		},
+	}
+
+	if id, hit := asteroidAt(movement.Point{X: 10, Y: 10}, asteroids, now, 28); hit {
+		t.Fatalf("depleted asteroid remained mineable through connected hit testing: %q", id)
+	}
+}
+
 func TestConnectedInterestEventsAddAndRemoveAsteroidViews(t *testing.T) {
 	g := &game{
 		flights:   map[string]*gameclient.Flight{"asteroid:new-field": {}},

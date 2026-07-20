@@ -119,14 +119,14 @@ func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 }
 
 func TestConnectedClientCompletesAuthoritativeMiningLoopAndReceivesRejections(t *testing.T) {
-	app, err := NewWithSnapshot(DefaultConfig(), snapshotWithStarterSpeed(t, 10000))
+	app, err := NewWithSnapshot(DefaultConfig(), snapshotWithFastDepletion(t, 10000, 5))
 	if err != nil {
 		t.Fatal(err)
 	}
 	startTestApplication(t, app)
 	server := httptest.NewServer(testSessionHandler(app))
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	connected, err := gameclient.Connect(ctx, websocketURL(server.URL), "mining-client")
 	if err != nil {
@@ -212,26 +212,159 @@ initialStateRead:
 		}
 	}
 
-	for {
+	depletedState, miningEnded := false, false
+	var respawnAtMillis int64
+	for !(depletedState && miningEnded) {
 		select {
 		case event := <-connected.Events:
 			if event.Asteroid != nil && event.Asteroid.AsteroidId == targetID && event.Asteroid.Depleted {
-				goto depleted
+				if event.Asteroid.RemainingHp != 0 || event.Asteroid.RespawnAtMillis == 0 {
+					t.Fatalf("invalid depleted asteroid state: %+v", event.Asteroid)
+				}
+				depletedState = true
+				respawnAtMillis = event.Asteroid.RespawnAtMillis
+			}
+			if event.PlayerMining != nil && event.PlayerMining.TargetAsteroidId == targetID && !event.PlayerMining.MiningIntent && !event.PlayerMining.MiningActive {
+				miningEnded = true
 			}
 		case <-ctx.Done():
-			t.Fatal("selected asteroid did not deplete")
+			t.Fatalf("depletion transition depleted=%v mining_ended=%v", depletedState, miningEnded)
 		}
 	}
 
-depleted:
-	if err := connected.StopMining(ctx); err != nil {
+	if err := connected.SelectTarget(ctx, targetID); err != nil {
 		t.Fatal(err)
 	}
-	waitForMiningStopped(t, ctx, connected.Events, targetID)
+	waitForMiningRejection(t, ctx, connected.Events, "asteroid is depleted")
 	if err := connected.StartMining(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitForMiningRejection(t, ctx, connected.Events, "asteroid is depleted")
+
+	if err := connected.GetStationState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case event := <-connected.Events:
+			assertAsteroidStillCooling(t, event, targetID, respawnAtMillis, "pre-docking station check")
+			if event.StationState != nil && !event.StationState.Docked {
+				goto confirmedAwayDuringCooldown
+			}
+		case <-ctx.Done():
+			t.Fatal("client was not authoritatively away from the station during asteroid cooldown")
+		}
+	}
+
+confirmedAwayDuringCooldown:
+	if err := connected.SendMoveTo(ctx, movement.Point{}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if err := connected.GetStationState(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			select {
+			case event := <-connected.Events:
+				assertAsteroidStillCooling(t, event, targetID, respawnAtMillis, "docking")
+				if event.StationState == nil {
+					continue
+				}
+				if event.StationState.Docked {
+					goto dockedDuringCooldown
+				}
+				goto pollDockingAgain
+			case <-ctx.Done():
+				t.Fatal("client did not dock during asteroid cooldown")
+			}
+		}
+	pollDockingAgain:
+		time.Sleep(20 * time.Millisecond)
+	}
+
+dockedDuringCooldown:
+	if err := connected.GetStationState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case event := <-connected.Events:
+			assertAsteroidStillCooling(t, event, targetID, respawnAtMillis, "station reopen")
+			if event.StationState != nil {
+				if !event.StationState.Docked {
+					t.Fatalf("reopened station state was not docked: %+v", event.StationState)
+				}
+				goto stationReopenedDuringCooldown
+			}
+		case <-ctx.Done():
+			t.Fatal("station state did not reopen during asteroid cooldown")
+		}
+	}
+
+stationReopenedDuringCooldown:
+	if err := connected.SelectTarget(ctx, targetID); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningRejection(t, ctx, connected.Events, "asteroid is depleted")
+	if err := connected.SellCargo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case event := <-connected.Events:
+			assertAsteroidStillCooling(t, event, targetID, respawnAtMillis, "cargo sale")
+			if event.SaleResult != nil {
+				if !event.SaleResult.Accepted {
+					t.Fatalf("sale during asteroid cooldown was rejected: %+v", event.SaleResult)
+				}
+				goto soldDuringCooldown
+			}
+		case <-ctx.Done():
+			t.Fatal("cargo sale during asteroid cooldown was not received")
+		}
+	}
+
+soldDuringCooldown:
+	for {
+		select {
+		case event := <-connected.Events:
+			if event.Asteroid != nil && event.Asteroid.AsteroidId == targetID && !event.Asteroid.Depleted {
+				if event.Asteroid.ServerTimeMillis < respawnAtMillis {
+					t.Fatalf("asteroid respawned before authoritative deadline: state=%+v deadline=%d", event.Asteroid, respawnAtMillis)
+				}
+				if event.Asteroid.RemainingHp != event.Asteroid.MaxHp {
+					t.Fatalf("respawned asteroid = %+v", event.Asteroid)
+				}
+				goto respawned
+			}
+		case <-ctx.Done():
+			t.Fatal("configured asteroid respawn was not published")
+		}
+	}
+
+respawned:
+	if err := connected.SendMoveTo(ctx, targetPosition); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(250 * time.Millisecond)
+	if err := connected.SelectTarget(ctx, targetID); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningTarget(t, ctx, connected.Events, targetID)
+	if err := connected.StartMining(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case event := <-connected.Events:
+			if event.PlayerMining != nil && event.PlayerMining.TargetAsteroidId == targetID && event.PlayerMining.MiningIntent && event.PlayerMining.MiningActive {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("explicit post-respawn mining activation was not accepted")
+		}
+	}
 }
 
 func TestConnectedClientReceivesAsteroidFieldsWhileCrossingAndRevisitingCells(t *testing.T) {
@@ -375,6 +508,17 @@ func waitForMiningStopped(t *testing.T, ctx context.Context, events <-chan gamec
 		case <-ctx.Done():
 			t.Fatalf("mining did not stop for %q", asteroidID)
 		}
+	}
+}
+
+func assertAsteroidStillCooling(t *testing.T, event gameclient.EntityEvent, asteroidID string, respawnAtMillis int64, phase string) {
+	t.Helper()
+	asteroid := event.Asteroid
+	if asteroid == nil || asteroid.AsteroidId != asteroidID {
+		return
+	}
+	if !asteroid.Depleted || asteroid.RemainingHp != 0 || asteroid.RespawnAtMillis != respawnAtMillis {
+		t.Fatalf("asteroid cooldown changed during %s: state=%+v deadline=%d", phase, asteroid, respawnAtMillis)
 	}
 }
 
@@ -719,6 +863,37 @@ func websocketURL(httpURL string) string { return "ws" + strings.TrimPrefix(http
 
 func snapshotWithStarterSpeed(t *testing.T, speed int) *gamecontent.Snapshot {
 	return snapshotWithGeneratedFieldOptions(t, speed, false)
+}
+
+func snapshotWithFastDepletion(t *testing.T, speed int, respawnSeconds float64) *gamecontent.Snapshot {
+	t.Helper()
+	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
+	shipPath := filepath.Join(source, "public/ships/starter.toml")
+	data, err := os.ReadFile(shipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.Replace(string(data), "\nspeed = 120\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
+	if err := os.WriteFile(shipPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"foundation-static.toml", "foundation-orbital.toml"} {
+		asteroidPath := filepath.Join(source, "public/asteroids", name)
+		data, err = os.ReadFile(asteroidPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value := strings.Replace(string(data), "max_hp = 20", "max_hp = 5", 1)
+		value = strings.Replace(value, "respawn_seconds = 5", fmt.Sprintf("respawn_seconds = %g", respawnSeconds), 1)
+		if err := os.WriteFile(asteroidPath, []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, err := gamecontent.Load(source, resolveDevelopmentPath("content/assets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot
 }
 
 func snapshotWithStaticGeneratedFields(t *testing.T, speed int) *gamecontent.Snapshot {

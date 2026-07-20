@@ -930,6 +930,9 @@ func (g *game) camera(now time.Time) presentation.Camera {
 func asteroidAt(world movement.Point, asteroids map[string]asteroidView, now time.Time, radius float64) (string, bool) {
 	closest, closestDistance := "", radius
 	for id, asteroid := range asteroids {
+		if asteroid.state.GetDepleted() {
+			continue
+		}
 		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
 		distance := math.Hypot(world.X-position.X, world.Y-position.Y)
 		if distance <= closestDistance {
@@ -1066,6 +1069,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 	}
 	for _, asteroid := range g.asteroids {
+		if asteroid.state.GetDepleted() {
+			continue
+		}
 		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
 		label := g.content.asteroidFamilies[asteroid.state.FamilyId]
 		if label == "" {
