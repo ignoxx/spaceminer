@@ -415,6 +415,24 @@ func TestRemoteArrivalAfterHeldRetargetingSettlesWithoutReleaseSnap(t *testing.T
 	}
 }
 
+func TestSevereRemoteIdleDivergenceStillCorrectsDecisively(t *testing.T) {
+	startedAt := time.Unix(400, 0)
+	destination := movement.Point{X: 10_000}
+	flight := NewAuthoritativeFlight(movement.State{
+		Destination: destination, Speed: 1, UpdatedAt: startedAt,
+	}, startedAt)
+
+	deliveredAt := startedAt.Add(time.Second)
+	if !flight.ApplyRemoteAuthoritative(movement.State{
+		Position: destination, Destination: destination, UpdatedAt: deliveredAt,
+	}, deliveredAt) {
+		t.Fatal("severe authoritative idle correction was rejected")
+	}
+	if got := flight.RemoteAt(deliveredAt).Position; got != destination {
+		t.Fatalf("severe idle divergence remained visually stale at %+v, want decisive correction to %+v", got, destination)
+	}
+}
+
 func TestStaleDeliveryDuringRemoteInterpolationCannotRewindOrReplaceDestination(t *testing.T) {
 	serverAt := time.Unix(200, 0)
 	clientAt := time.Unix(20_000, 0)
