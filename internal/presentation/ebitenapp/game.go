@@ -473,8 +473,17 @@ input:
 		}
 	}
 	x, y := ebiten.CursorPosition()
+	return g.updatePointer(
+		now,
+		x,
+		y,
+		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft),
+		ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft),
+	)
+}
+
+func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error {
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
-	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	if pressed && g.settings.Panels["status"] && controlsAccessRect(layout.Status).contains(float32(x), float32(y)) {
 		g.controlsOpen, _ = routeControlReference(false, controlReferenceInput{openBinding: true})
 		return nil
@@ -564,7 +573,7 @@ input:
 	point, send := g.updateDestinationInput(
 		g.session.Initial.World.PlayerShipID,
 		pressed,
-		ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft),
+		down,
 		world,
 		overInteractive,
 		now,
@@ -977,6 +986,9 @@ func (g *game) camera(now time.Time) presentation.Camera {
 func asteroidAt(world movement.Point, asteroids map[string]asteroidView, now time.Time, radius float64) (string, bool) {
 	closest, closestDistance := "", radius
 	for id, asteroid := range asteroids {
+		if asteroid.state.GetDepleted() {
+			continue
+		}
 		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
 		distance := math.Hypot(world.X-position.X, world.Y-position.Y)
 		if distance <= closestDistance {
@@ -1113,6 +1125,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 	}
 	for _, asteroid := range g.asteroids {
+		if asteroid.state.GetDepleted() {
+			continue
+		}
 		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
 		label := g.content.asteroidFamilies[asteroid.state.FamilyId]
 		if label == "" {
