@@ -32,9 +32,16 @@ var (
 	identityPanel = rectangle{x: 72, y: 64, width: 700, height: 182}
 )
 
+const (
+	stationPresentationSize = float32(80)
+	stationHitRadius        = stationPresentationSize / 2
+)
+
 type game struct {
 	scene               presentation.Scene
 	session             *gameclient.GameSession
+	sendMoveTo          func(context.Context, movement.Point) error
+	playerShipID        string
 	input               gameclient.DestinationInput
 	flights             map[string]*gameclient.Flight
 	asteroids           map[string]asteroidView
@@ -176,7 +183,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	}
 	ebiten.SetVsyncEnabled(settings.VSync)
 	g := &game{
-		scene: scene, session: session, input: gameclient.NewDestinationInput(), flights: flights,
+		scene: scene, session: session, sendMoveTo: session.SendMoveTo, playerShipID: session.Initial.World.PlayerShipID, input: gameclient.NewDestinationInput(), flights: flights,
 		asteroids: make(map[string]asteroidView), activeMining: make(map[string]string), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
 		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
 	}
@@ -488,7 +495,7 @@ input:
 	camera := g.camera(now)
 	world := camera.ScreenToWorld(presentation.Point{X: float32(x), Y: float32(y)})
 	station := g.stationPoint()
-	if pressed && screenPointAt(presentation.Point{X: float32(x), Y: float32(y)}, camera.WorldToScreen(station), 40) {
+	if pressed && screenPointAt(presentation.Point{X: float32(x), Y: float32(y)}, camera.WorldToScreen(station), stationHitRadius) {
 		return g.activateStation(now)
 	}
 	if pressed && layout.Chat.contains(float32(x), float32(y)) && y >= int(layout.Chat.y+40) && y < int(layout.Chat.y+layout.Chat.height-42) {
@@ -724,7 +731,7 @@ func (g *game) activateStation(now time.Time) error {
 }
 
 func (g *game) returnToStation(now time.Time) error {
-	if g.session == nil {
+	if g.sendMoveTo == nil {
 		return nil
 	}
 	ship, authored := g.ship(g.currentShipID)
@@ -732,8 +739,8 @@ func (g *game) returnToStation(now time.Time) error {
 		return nil
 	}
 	station := g.stationPoint()
-	g.predictOrdinaryDestination(g.session.Initial.World.PlayerShipID, station, ship.Speed, now)
-	return g.session.SendMoveTo(context.Background(), station)
+	g.predictOrdinaryDestination(g.playerShipID, station, ship.Speed, now)
+	return g.sendMoveTo(context.Background(), station)
 }
 
 func (g *game) returningToStation() bool {
@@ -1085,8 +1092,8 @@ func (g *game) Draw(screen *ebiten.Image) {
 	if visibleInViewport(stationAt, float32(g.content.world.SafeZoneRadius*camera.Scale*2), g.width, g.height) {
 		vector.StrokeCircle(screen, stationAt.X, stationAt.Y, float32(g.content.world.SafeZoneRadius*camera.Scale), 4, palette.cyanSoft, true)
 	}
-	if visibleInViewport(stationAt, 80, g.width, g.height) {
-		g.drawPresentationObject(screen, stationAt, 80, g.content.world.StationName, g.content.world.StationVisual, palette.cyan, palette)
+	if visibleInViewport(stationAt, stationPresentationSize, g.width, g.height) {
+		g.drawPresentationObject(screen, stationAt, stationPresentationSize, g.content.world.StationName, g.content.world.StationVisual, palette.cyan, palette)
 		g.render.DrawnObjects++
 	}
 	for id, flight := range g.flights {

@@ -77,7 +77,7 @@ func TestConnectedClientReturnsToAuthoredStationAndDocksOnce(t *testing.T) {
 	server := httptest.NewServer(testSessionHandler(app))
 	defer server.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	connected, err := gameclient.Connect(ctx, websocketURL(server.URL), "station-return-client")
 	if err != nil {
@@ -89,12 +89,23 @@ func TestConnectedClientReturnsToAuthoredStationAndDocksOnce(t *testing.T) {
 		t.Fatalf("connected authored station = (%v,%v), want %+v", connected.Initial.World.World.StationX, connected.Initial.World.World.StationY, authored)
 	}
 
-	departure := movement.Point{X: stationX + 900, Y: stationY + 700}
-	if err := connected.SendMoveTo(ctx, departure); err != nil {
-		t.Fatal(err)
+	departures := []movement.Point{
+		{X: stationX + 900, Y: stationY + 700},
+		{X: stationX - 900, Y: stationY + 700},
+		{X: stationX - 900, Y: stationY - 700},
+		{X: stationX + 900, Y: stationY - 700},
 	}
-	waitForConnectedStationState(t, ctx, connected.Events, false)
+	for _, departure := range departures {
+		if err := connected.SendMoveTo(ctx, departure); err != nil {
+			t.Fatal(err)
+		}
+		waitForConnectedStationState(t, ctx, connected.Events, false)
+		returnConnectedClientAndWait(t, ctx, connected, authored)
+	}
+}
 
+func returnConnectedClientAndWait(t *testing.T, ctx context.Context, connected *gameclient.GameSession, authored movement.Point) {
+	t.Helper()
 	// Repeated return input must keep targeting the exact authored station and
 	// must not create duplicate docking completion.
 	for range 2 {
@@ -102,6 +113,7 @@ func TestConnectedClientReturnsToAuthoredStationAndDocksOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	wantX, wantY := movement.Quantize(authored)
 	sawExactReturn := false
 	docked, summaries := 0, 0
 	settle := time.NewTimer(500 * time.Millisecond)
@@ -110,8 +122,7 @@ func TestConnectedClientReturnsToAuthoredStationAndDocksOnce(t *testing.T) {
 		select {
 		case event := <-connected.Events:
 			if update := event.Movement; update != nil && update.ShipId == connected.Initial.World.PlayerShipID &&
-				update.Destination.X == int32(stationX*movement.UnitsPerWireUnit) &&
-				update.Destination.Y == int32(stationY*movement.UnitsPerWireUnit) {
+				update.Destination.X == wantX && update.Destination.Y == wantY {
 				sawExactReturn = true
 			}
 			if event.StationState != nil && event.StationState.Docked {
@@ -130,6 +141,69 @@ func TestConnectedClientReturnsToAuthoredStationAndDocksOnce(t *testing.T) {
 			return
 		case <-ctx.Done():
 			t.Fatalf("return transition timed out exact=%v docked=%d summaries=%d", sawExactReturn, docked, summaries)
+		}
+	}
+}
+
+func TestConnectedClientReconnectsDuringStationReturn(t *testing.T) {
+	const stationX, stationY = -180, 260
+	app, err := NewWithSnapshot(DefaultConfig(), snapshotWithStarterSpeedAndStation(t, 1000, stationX, stationY))
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	const identity = "station-return-reconnect"
+	first, err := gameclient.Connect(ctx, websocketURL(server.URL), identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authored := movement.Point{X: stationX, Y: stationY}
+	if err := first.SendMoveTo(ctx, movement.Point{X: stationX + 500, Y: stationY - 400}); err != nil {
+		t.Fatal(err)
+	}
+	waitForConnectedStationState(t, ctx, first.Events, false)
+	time.Sleep(150 * time.Millisecond)
+	if err := first.SendMoveTo(ctx, authored); err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+
+	reconnected, err := gameclient.Connect(ctx, websocketURL(server.URL), identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reconnected.Close()
+	// A repeated return after reconnect must remain safe and exact.
+	if err := reconnected.SendMoveTo(ctx, authored); err != nil {
+		t.Fatal(err)
+	}
+	docked, summaries := 0, 0
+	settle := time.NewTimer(time.Second)
+	defer settle.Stop()
+	for {
+		select {
+		case event := <-reconnected.Events:
+			if event.StationState != nil && event.StationState.Docked {
+				docked++
+			}
+			if event.ExpeditionSummary != nil {
+				summaries++
+			}
+			if docked == 1 && summaries == 1 {
+				settle.Reset(250 * time.Millisecond)
+			}
+		case <-settle.C:
+			if docked != 1 || summaries != 1 {
+				t.Fatalf("reconnected return docked=%d summaries=%d", docked, summaries)
+			}
+			return
+		case <-ctx.Done():
+			t.Fatalf("reconnected return timed out docked=%d summaries=%d", docked, summaries)
 		}
 	}
 }

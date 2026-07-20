@@ -1,6 +1,7 @@
 package ebitenapp
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -333,11 +334,47 @@ func TestStationAffordanceIsOwnedByStatusPanel(t *testing.T) {
 	if !g.uiAt(access.x+1, access.y+1, layout) {
 		t.Fatal("station affordance click leaked to movement or targeting")
 	}
-	if !screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 130, Y: 100}, 40) {
+	if !screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 130, Y: 100}, stationHitRadius) {
 		t.Fatal("rendered station hit area omitted a visible station point")
 	}
-	if screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 141, Y: 100}, 40) {
+	if screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 141, Y: 100}, stationHitRadius) {
 		t.Fatal("rendered station hit area captured unrelated world input")
+	}
+}
+
+func TestUndockedStationActionSendsAuthoredReturnAndPredictsTravel(t *testing.T) {
+	now := time.Unix(20, 0)
+	station := movement.Point{X: 175, Y: -90}
+	var sent movement.Point
+	g := &game{
+		station:       &spaceminerpb.StationState{Docked: false},
+		currentShipID: "starter",
+		playerShipID:  "ship:player",
+		flights:       make(map[string]*gameclient.Flight),
+		settings:      DefaultSettings(),
+		content: sessionContent{
+			world: session.WorldDefinition{StationX: station.X, StationY: station.Y},
+			ships: []session.ShipDefinition{{ID: "starter", Speed: 120}},
+		},
+		sendMoveTo: func(_ context.Context, destination movement.Point) error {
+			sent = destination
+			return nil
+		},
+	}
+	if err := g.activateStation(now); err != nil {
+		t.Fatal(err)
+	}
+	if sent != station {
+		t.Fatalf("station action sent %+v, want authored %+v", sent, station)
+	}
+	if !g.returningToStation() {
+		t.Fatal("station action did not publish returning presentation")
+	}
+	if flight := g.flights[g.playerShipID]; flight == nil || flight.State.Destination != station || flight.State.Speed != 120 {
+		t.Fatalf("station action prediction = %+v", flight)
+	}
+	if g.stationOpen {
+		t.Fatal("undocked return action opened station interface")
 	}
 }
 
