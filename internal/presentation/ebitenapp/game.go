@@ -117,6 +117,22 @@ type asteroidView struct {
 	receivedAt time.Time
 }
 
+type asteroidWorldPresentation uint8
+
+const depletedAsteroidPlaceholderLabel = "DEPLETED"
+
+const (
+	asteroidWorldSprite asteroidWorldPresentation = iota
+	asteroidWorldDepletedPlaceholder
+)
+
+func worldPresentationForAsteroid(state *spaceminerpb.AsteroidState) asteroidWorldPresentation {
+	if state != nil && state.GetDepleted() {
+		return asteroidWorldDepletedPlaceholder
+	}
+	return asteroidWorldSprite
+}
+
 type controlReferenceInput struct {
 	openBinding bool
 	escape      bool
@@ -1196,19 +1212,22 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 	}
 	for _, asteroid := range g.asteroids {
-		if asteroid.state.GetDepleted() {
+		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+		at := camera.WorldToScreen(position)
+		if !visibleInViewport(at, 44, g.width, g.height) {
 			continue
 		}
-		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+		if worldPresentationForAsteroid(asteroid.state) == asteroidWorldDepletedPlaceholder {
+			drawDepletedAsteroidPlaceholder(screen, at, 44, palette)
+			g.render.DrawnObjects++
+			continue
+		}
 		label := g.content.asteroidFamilies[asteroid.state.FamilyId]
 		if label == "" {
 			label = "ASTEROID"
 		}
-		at := camera.WorldToScreen(position)
-		if visibleInViewport(at, 44, g.width, g.height) {
-			g.drawPresentationObject(screen, at, 44, label, g.content.asteroidVisuals[asteroid.state.FamilyId], palette.amber, palette)
-			g.render.DrawnObjects++
-		}
+		g.drawPresentationObject(screen, at, 44, label, g.content.asteroidVisuals[asteroid.state.FamilyId], palette.amber, palette)
+		g.render.DrawnObjects++
 	}
 	effectsStarted := time.Now()
 	for shipID, asteroidID := range g.activeMining {
@@ -1308,6 +1327,10 @@ func (g *game) drawShowcaseHUD(screen *ebiten.Image, palette uiPalette) {
 
 func drawMissingEntity(screen *ebiten.Image, at presentation.Point, size float32, label string, accent, panel, textColor color.RGBA) {
 	drawPlaceholder(screen, presentation.PlaceholderObject{Label: label, At: at, Size: size}, accent, panel, textColor)
+}
+
+func drawDepletedAsteroidPlaceholder(screen *ebiten.Image, at presentation.Point, size float32, palette uiPalette) {
+	drawPlaceholder(screen, presentation.PlaceholderObject{Label: depletedAsteroidPlaceholderLabel, At: at, Size: size}, palette.muted, palette.panel, palette.muted)
 }
 
 func destinationWorldLabel(label string, selected bool) string {

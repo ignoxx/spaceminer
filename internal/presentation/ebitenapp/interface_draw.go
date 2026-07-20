@@ -13,6 +13,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
 func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, position movement.Point, biome session.BiomeDefinition) {
@@ -143,13 +144,20 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 	vector.FillCircle(screen, cx, cy, 7, p.cyan, true)
 	vector.StrokeLine(screen, cx-10, cy, cx+10, cy, 2, p.text, true)
 	const radius = 850.0
-	plot := func(point movement.Point, size float32, clr color.RGBA, shape bool) {
+	project := func(point movement.Point) (float32, float32, bool) {
 		dx, dy := point.X-player.X, point.Y-player.Y
 		distance := math.Hypot(dx, dy)
 		if distance > radius {
-			return
+			return 0, 0, false
 		}
 		x, y := cx+float32(dx/radius)*r.width*.42, cy+float32(dy/radius)*r.height*.42
+		return x, y, true
+	}
+	plot := func(point movement.Point, size float32, clr color.RGBA, shape bool) {
+		x, y, visible := project(point)
+		if !visible {
+			return
+		}
 		if shape {
 			vector.StrokeRect(screen, x-size, y-size, size*2, size*2, 2, clr, true)
 		} else {
@@ -157,7 +165,10 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 		}
 	}
 	for _, a := range g.asteroids {
-		plot(gameclient.PredictedAsteroidPosition(a.state, a.receivedAt, time.Now()), 3, p.amber, true)
+		x, y, visible := project(gameclient.PredictedAsteroidPosition(a.state, a.receivedAt, time.Now()))
+		if visible {
+			drawMinimapAsteroidMarker(screen, x, y, 3, minimapMarkerForAsteroid(a.state), p)
+		}
 	}
 	for id, f := range g.flights {
 		if id != g.session.Initial.World.PlayerShipID {
@@ -177,6 +188,45 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 	for i, line := range legendLines {
 		drawText(screen, line, float64(r.x+16), float64(firstY+float32(i)*20), legendScale, p.muted)
 	}
+}
+
+type asteroidMinimapMarker uint8
+
+type asteroidMinimapStyle struct {
+	filled  bool
+	crossed bool
+}
+
+const (
+	asteroidMinimapAvailable asteroidMinimapMarker = iota
+	asteroidMinimapDepleted
+)
+
+func minimapMarkerForAsteroid(state *spaceminerpb.AsteroidState) asteroidMinimapMarker {
+	if state != nil && state.GetDepleted() {
+		return asteroidMinimapDepleted
+	}
+	return asteroidMinimapAvailable
+}
+
+func minimapStyleForAsteroid(marker asteroidMinimapMarker) asteroidMinimapStyle {
+	if marker == asteroidMinimapDepleted {
+		return asteroidMinimapStyle{filled: true, crossed: true}
+	}
+	return asteroidMinimapStyle{}
+}
+
+func drawMinimapAsteroidMarker(screen *ebiten.Image, x, y, size float32, marker asteroidMinimapMarker, p uiPalette) {
+	style := minimapStyleForAsteroid(marker)
+	if style.filled {
+		vector.FillRect(screen, x-size, y-size, size*2, size*2, p.muted, false)
+	}
+	if style.crossed {
+		vector.StrokeLine(screen, x-size, y-size, x+size, y+size, 1, p.panel, true)
+		vector.StrokeLine(screen, x+size, y-size, x-size, y+size, 1, p.panel, true)
+		return
+	}
+	vector.StrokeRect(screen, x-size, y-size, size*2, size*2, 2, p.amber, true)
 }
 
 func minimapLegendLines(colorblind bool, availableWidth float32, scale float64) []string {

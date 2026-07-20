@@ -8,4 +8,5 @@ period_seconds = 30
 phase_radians = 0
 max_hp = 20
 resistance = 10
-respawn_seconds = 5
+# Provisional playtest value; designer review is tracked in GitHub issue #90.
+respawn_seconds = 300
