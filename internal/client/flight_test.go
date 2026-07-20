@@ -43,7 +43,7 @@ func TestFreshTravelPresentationRestoresOnlyAuthoritativeReconnectState(t *testi
 	}
 }
 
-func TestDestinationInputCapturesHeldLMBPausesAcrossInteractiveTargetsAndCapsRate(t *testing.T) {
+func TestDestinationInputWorldGestureCrossesInteractiveRegionsAtBoundedRate(t *testing.T) {
 	input := NewDestinationInput()
 	now := time.Unix(1, 0)
 	if _, sent := input.Update(true, true, movement.Point{X: 1}, false, now); !sent {
@@ -52,14 +52,38 @@ func TestDestinationInputCapturesHeldLMBPausesAcrossInteractiveTargetsAndCapsRat
 	if _, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(50*time.Millisecond)); sent {
 		t.Fatal("sent above 10 Hz")
 	}
-	if _, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(100*time.Millisecond)); sent {
-		t.Fatal("drag leaked through crossed interactive target")
+	if point, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(100*time.Millisecond)); !sent || point.X != 2 {
+		t.Fatalf("world-owned drag paused over interactive region: point=%+v sent=%v", point, sent)
 	}
 	if point, sent := input.Update(false, true, movement.Point{X: 3}, false, now.Add(200*time.Millisecond)); !sent || point.X != 3 {
-		t.Fatalf("world-owned drag did not resume after leaving interactive target: point=%+v sent=%v", point, sent)
+		t.Fatalf("world-owned drag did not continue after interactive region: point=%+v sent=%v", point, sent)
 	}
 	if _, sent := input.Update(false, false, movement.Point{}, false, now.Add(101*time.Millisecond)); sent {
 		t.Fatal("release sent stop")
+	}
+}
+
+func TestDestinationInputWorldGestureIgnoresRepresentativeCrossedInteractions(t *testing.T) {
+	for _, interaction := range []string{
+		"HUD panel",
+		"chat",
+		"minimap",
+		"diagnostics",
+		"station surface",
+		"profile surface",
+		"world entity",
+	} {
+		t.Run(interaction, func(t *testing.T) {
+			input := NewDestinationInput()
+			now := time.Unix(1, 0)
+			if _, sent := input.Update(true, true, movement.Point{X: 1}, false, now); !sent {
+				t.Fatal("world press did not send")
+			}
+			point, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(100*time.Millisecond))
+			if !sent || point.X != 2 {
+				t.Fatalf("crossed %s interrupted destination sampling: point=%+v sent=%v", interaction, point, sent)
+			}
+		})
 	}
 }
 
@@ -69,11 +93,30 @@ func TestDestinationInputPressStartedOnInteractiveTargetNeverBecomesWorldMovemen
 	if _, sent := input.Update(true, true, movement.Point{X: 1}, true, now); sent {
 		t.Fatal("interactive press leaked to world")
 	}
-	if _, sent := input.Update(false, true, movement.Point{X: 2}, false, now.Add(time.Second)); sent {
-		t.Fatal("interactive-owned gesture became world movement after leaving target")
+	for step, interactive := range []bool{false, true, false} {
+		if _, sent := input.Update(false, true, movement.Point{X: float64(step + 2)}, interactive, now.Add(time.Duration(step+1)*time.Second)); sent {
+			t.Fatalf("interactive-owned gesture became world movement at step %d", step)
+		}
 	}
-	if _, sent := input.Update(false, false, movement.Point{}, false, now.Add(2*time.Second)); sent {
+	if _, sent := input.Update(false, false, movement.Point{}, false, now.Add(4*time.Second)); sent {
 		t.Fatal("release sent movement")
+	}
+	if point, sent := input.Update(true, true, movement.Point{X: 5}, false, now.Add(5*time.Second)); !sent || point.X != 5 {
+		t.Fatalf("release did not clear ownership for next press: point=%+v sent=%v", point, sent)
+	}
+}
+
+func TestDestinationInputInteractivePressReplacesStaleWorldOwnership(t *testing.T) {
+	input := NewDestinationInput()
+	now := time.Unix(1, 0)
+	if _, sent := input.Update(true, true, movement.Point{X: 1}, false, now); !sent {
+		t.Fatal("world press did not send")
+	}
+	if _, sent := input.Update(true, true, movement.Point{X: 2}, true, now.Add(time.Second)); sent {
+		t.Fatal("interactive press sent movement")
+	}
+	if _, sent := input.Update(false, true, movement.Point{X: 3}, false, now.Add(2*time.Second)); sent {
+		t.Fatal("interactive-owned gesture inherited stale world ownership")
 	}
 }
 

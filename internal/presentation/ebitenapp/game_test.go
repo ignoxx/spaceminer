@@ -145,6 +145,33 @@ func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
 	}
 }
 
+func TestHeldMovementPredictionContinuesAcrossInteractiveRegions(t *testing.T) {
+	now := time.Unix(1, 0)
+	g := &game{
+		input:         gameclient.NewDestinationInput(),
+		flights:       map[string]*gameclient.Flight{"me": {State: movement.State{UpdatedAt: now}}},
+		currentShipID: "selected",
+		content:       sessionContent{ships: []session.ShipDefinition{{ID: "selected", Speed: 120}}},
+	}
+	if _, sent := g.updateDestinationInput("me", true, true, movement.Point{X: 1000}, false, now); !sent {
+		t.Fatal("initial world press did not start travel")
+	}
+	crossed := movement.Point{X: 1100}
+	if point, sent := g.updateDestinationInput("me", false, true, crossed, true, now.Add(100*time.Millisecond)); !sent || point != crossed {
+		t.Fatalf("crossing interactive region produced point=%+v sent=%v", point, sent)
+	}
+	if destination := g.flights["me"].State.Destination; destination != crossed {
+		t.Fatalf("local prediction destination = %+v, want crossed cursor %+v", destination, crossed)
+	}
+	if g.travel.OrdinaryDestination == nil || *g.travel.OrdinaryDestination != crossed {
+		t.Fatalf("presented destination = %+v, want crossed cursor %+v", g.travel.OrdinaryDestination, crossed)
+	}
+	returned := movement.Point{X: 1200}
+	if point, sent := g.updateDestinationInput("me", false, true, returned, false, now.Add(200*time.Millisecond)); !sent || point != returned {
+		t.Fatalf("returning to world produced point=%+v sent=%v", point, sent)
+	}
+}
+
 func TestMovementWaitsForAuthoredSelectedShipBeforeAcceptingInput(t *testing.T) {
 	now := time.Unix(1, 0)
 	g := &game{input: gameclient.NewDestinationInput(), flights: map[string]*gameclient.Flight{"me": {State: movement.State{UpdatedAt: now}}}}
