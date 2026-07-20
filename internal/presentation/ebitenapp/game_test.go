@@ -3,6 +3,7 @@ package ebitenapp
 import (
 	"context"
 	"fmt"
+	"image/color"
 	"strings"
 	"testing"
 	"time"
@@ -416,6 +417,39 @@ func TestStationWorkspaceOwnsInputAndUsesProgressiveTabs(t *testing.T) {
 	}
 	if g.ownedShip("starter") == nil || g.ownedShip("hidden") != nil {
 		t.Fatal("hangar ownership projection is not authoritative")
+	}
+}
+
+func TestReturnedExpeditionOpensOpaqueSummaryAtSupportedSizes(t *testing.T) {
+	g := &game{settings: DefaultSettings()}
+	g.applyStationState(&spaceminerpb.StationState{Docked: false})
+	g.saleResult = &spaceminerpb.SaleResult{Accepted: true}
+	g.applyStationState(&spaceminerpb.StationState{Docked: true})
+	summary := &spaceminerpb.ExpeditionSummary{ExpeditionNumber: 8, ShipId: "starter"}
+	g.applyExpeditionSummary(summary)
+
+	if !g.stationOpen || g.stationTab != 1 || g.expeditionSummary != summary {
+		t.Fatalf("returned workspace open=%v tab=%d summary=%p, want open RETURN %p", g.stationOpen, g.stationTab, g.expeditionSummary, summary)
+	}
+	if g.saleResult != nil {
+		t.Fatal("new expedition summary retained the previous expedition sale result")
+	}
+	panel := color.RGBA{R: 9, G: 24, B: 43, A: 232}
+	if got := stationWorkspaceFill(panel); got.R != panel.R || got.G != panel.G || got.B != panel.B || got.A != 255 {
+		t.Fatalf("station workspace fill = %+v, want original colour with opaque alpha", got)
+	}
+
+	for _, size := range [][2]int{{1280, 720}, {1506, 947}, {2560, 1440}} {
+		for _, scale := range []float64{.75, 1, 1.5} {
+			layout := layoutFor(size[0], size[1], scale)
+			station := layout.Station
+			if station.x < 0 || station.y < 0 || station.x+station.width > float32(size[0]) || station.y+station.height > float32(size[1]) {
+				t.Fatalf("%dx%d scale %.2f returned station outside viewport: %+v", size[0], size[1], scale, station)
+			}
+			if !g.uiAt(station.x+station.width/2, station.y+station.height/2, layout) {
+				t.Fatalf("%dx%d scale %.2f returned station did not retain modal input ownership", size[0], size[1], scale)
+			}
+		}
 	}
 }
 
