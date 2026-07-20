@@ -1,6 +1,7 @@
 package ebitenapp
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/presentation"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
@@ -457,11 +459,17 @@ func TestStationAccessClosesReopensAndPreservesPlayerChoice(t *testing.T) {
 	if g.stationOpen {
 		t.Fatal("departure left station interface open")
 	}
-	if label, enabled := g.stationAccess(); enabled || label != "STATION  ·  RETURN TO DOCK" {
+	if label, enabled := g.stationAccess(); !enabled || label != "H  ·  RETURN TO STATION" {
 		t.Fatalf("undocked station access = %q, enabled=%v", label, enabled)
 	}
 	if g.toggleStation() || g.stationOpen {
 		t.Fatal("undocked station action opened interface")
+	}
+	station := movement.Point{X: 175, Y: -90}
+	g.content.world.StationX, g.content.world.StationY = station.X, station.Y
+	g.travel.OrdinaryDestination = &station
+	if label, enabled := g.stationAccess(); !enabled || label != "H  ·  RETURNING TO STATION" {
+		t.Fatalf("returning station access = %q, enabled=%v", label, enabled)
 	}
 }
 
@@ -474,6 +482,48 @@ func TestStationAffordanceIsOwnedByStatusPanel(t *testing.T) {
 	}
 	if !g.uiAt(access.x+1, access.y+1, layout) {
 		t.Fatal("station affordance click leaked to movement or targeting")
+	}
+	if !screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 130, Y: 100}, stationHitRadius) {
+		t.Fatal("rendered station hit area omitted a visible station point")
+	}
+	if screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 141, Y: 100}, stationHitRadius) {
+		t.Fatal("rendered station hit area captured unrelated world input")
+	}
+}
+
+func TestUndockedStationActionSendsAuthoredReturnAndPredictsTravel(t *testing.T) {
+	now := time.Unix(20, 0)
+	station := movement.Point{X: 175, Y: -90}
+	var sent movement.Point
+	g := &game{
+		station:       &spaceminerpb.StationState{Docked: false},
+		currentShipID: "starter",
+		playerShipID:  "ship:player",
+		flights:       make(map[string]*gameclient.Flight),
+		settings:      DefaultSettings(),
+		content: sessionContent{
+			world: session.WorldDefinition{StationX: station.X, StationY: station.Y},
+			ships: []session.ShipDefinition{{ID: "starter", Speed: 120}},
+		},
+		sendMoveTo: func(_ context.Context, destination movement.Point) error {
+			sent = destination
+			return nil
+		},
+	}
+	if err := g.activateStation(now); err != nil {
+		t.Fatal(err)
+	}
+	if sent != station {
+		t.Fatalf("station action sent %+v, want authored %+v", sent, station)
+	}
+	if !g.returningToStation() {
+		t.Fatal("station action did not publish returning presentation")
+	}
+	if flight := g.flights[g.playerShipID]; flight == nil || flight.State.Destination != station || flight.State.Speed != 120 {
+		t.Fatalf("station action prediction = %+v", flight)
+	}
+	if g.stationOpen {
+		t.Fatal("undocked return action opened station interface")
 	}
 }
 
@@ -488,13 +538,13 @@ func TestControlReferenceProjectsCurrentBindingsAndActualActions(t *testing.T) {
 	settings.Bindings["diagnostics"] = "F3"
 	lines := controlReference(settings)
 	want := map[string]string{
-		"Open / close this control reference":    "C",
-		"Open / close station while docked":      "S",
-		"Open / close world map outside station": "M",
-		"Start / stop mining selected asteroid":  "D",
-		"Cancel active autopilot":                "H",
-		"Open / close local settings":            "F10",
-		"Toggle development diagnostics":         "F3",
+		"Open / close this control reference":            "C",
+		"Return to station / open or close while docked": "S",
+		"Open / close world map outside station":         "M",
+		"Start / stop mining selected asteroid":          "D",
+		"Cancel active autopilot":                        "H",
+		"Open / close local settings":                    "F10",
+		"Toggle development diagnostics":                 "F3",
 	}
 	for _, line := range lines {
 		if input, exists := want[line.Action]; exists {
