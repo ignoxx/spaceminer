@@ -402,8 +402,7 @@ input:
 		return nil
 	}
 	if g.justPressed("station") {
-		g.toggleStation()
-		return nil
+		return g.activateStation(now)
 	}
 	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyTab) {
 		g.stationTab = (g.stationTab + 1) % len(stationTabs)
@@ -474,8 +473,7 @@ input:
 		return nil
 	}
 	if pressed && g.settings.Panels["status"] && stationAccessRect(layout.Status).contains(float32(x), float32(y)) {
-		g.toggleStation()
-		return nil
+		return g.activateStation(now)
 	}
 	if pressed && g.profileOpen && layout.Profile.contains(float32(x), float32(y)) {
 		return nil
@@ -489,6 +487,10 @@ input:
 	}
 	camera := g.camera(now)
 	world := camera.ScreenToWorld(presentation.Point{X: float32(x), Y: float32(y)})
+	station := g.stationPoint()
+	if pressed && screenPointAt(presentation.Point{X: float32(x), Y: float32(y)}, camera.WorldToScreen(station), 40) {
+		return g.activateStation(now)
+	}
 	if pressed && layout.Chat.contains(float32(x), float32(y)) && y >= int(layout.Chat.y+40) && y < int(layout.Chat.y+layout.Chat.height-42) {
 		muteRows := 0
 		if g.chatAdministrator {
@@ -614,6 +616,11 @@ func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, w
 	if !send {
 		return movement.Point{}, false
 	}
+	g.predictOrdinaryDestination(playerShipID, point, ship.Speed, now)
+	return point, true
+}
+
+func (g *game) predictOrdinaryDestination(playerShipID string, point movement.Point, speed float64, now time.Time) {
 	g.travel.ActiveAutopilot = nil
 	ordinary := point
 	g.travel.OrdinaryDestination = &ordinary
@@ -622,8 +629,11 @@ func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, w
 		flight = &gameclient.Flight{}
 		g.flights[playerShipID] = flight
 	}
-	flight.Predict(point, ship.Speed, now)
-	return point, true
+	flight.Predict(point, speed, now)
+}
+
+func screenPointAt(cursor, point presentation.Point, radius float32) bool {
+	return math.Hypot(float64(cursor.X-point.X), float64(cursor.Y-point.Y)) <= float64(radius)
 }
 
 func shipAt(world movement.Point, flights map[string]*gameclient.Flight, ownID string, now time.Time, radius float64) bool {
@@ -681,7 +691,11 @@ func (g *game) stationAccess() (string, bool) {
 		return "STATION  ·  STATUS UNAVAILABLE", false
 	}
 	if !g.station.Docked {
-		return "STATION  ·  RETURN TO DOCK", false
+		action := "RETURN TO STATION"
+		if g.returningToStation() {
+			action = "RETURNING TO STATION"
+		}
+		return g.settings.Bindings["station"] + "  ·  " + action, true
 	}
 	action := "OPEN STATION"
 	if g.stationOpen {
@@ -696,6 +710,41 @@ func (g *game) toggleStation() bool {
 	}
 	g.stationOpen = !g.stationOpen
 	return true
+}
+
+func (g *game) activateStation(now time.Time) error {
+	if g.station == nil {
+		return nil
+	}
+	if g.station.Docked {
+		g.toggleStation()
+		return nil
+	}
+	return g.returnToStation(now)
+}
+
+func (g *game) returnToStation(now time.Time) error {
+	if g.session == nil {
+		return nil
+	}
+	ship, authored := g.ship(g.currentShipID)
+	if !authored {
+		return nil
+	}
+	station := g.stationPoint()
+	g.predictOrdinaryDestination(g.session.Initial.World.PlayerShipID, station, ship.Speed, now)
+	return g.session.SendMoveTo(context.Background(), station)
+}
+
+func (g *game) returningToStation() bool {
+	if g.travel.OrdinaryDestination == nil {
+		return false
+	}
+	return *g.travel.OrdinaryDestination == g.stationPoint()
+}
+
+func (g *game) stationPoint() movement.Point {
+	return movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
 }
 
 func (g *game) triggerCue(cue assets.Cue) {

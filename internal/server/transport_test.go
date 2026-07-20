@@ -67,6 +67,87 @@ func TestFreshLoginReceivesDockedStationStateWithoutRequest(t *testing.T) {
 	}
 }
 
+func TestConnectedClientReturnsToAuthoredStationAndDocksOnce(t *testing.T) {
+	const stationX, stationY = 320, -240
+	app, err := NewWithSnapshot(DefaultConfig(), snapshotWithStarterSpeedAndStation(t, 10000, stationX, stationY))
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	server := httptest.NewServer(testSessionHandler(app))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	connected, err := gameclient.Connect(ctx, websocketURL(server.URL), "station-return-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connected.Close()
+	authored := movement.Point{X: stationX, Y: stationY}
+	if connected.Initial.World.World.StationX != authored.X || connected.Initial.World.World.StationY != authored.Y {
+		t.Fatalf("connected authored station = (%v,%v), want %+v", connected.Initial.World.World.StationX, connected.Initial.World.World.StationY, authored)
+	}
+
+	departure := movement.Point{X: stationX + 900, Y: stationY + 700}
+	if err := connected.SendMoveTo(ctx, departure); err != nil {
+		t.Fatal(err)
+	}
+	waitForConnectedStationState(t, ctx, connected.Events, false)
+
+	// Repeated return input must keep targeting the exact authored station and
+	// must not create duplicate docking completion.
+	for range 2 {
+		if err := connected.SendMoveTo(ctx, authored); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sawExactReturn := false
+	docked, summaries := 0, 0
+	settle := time.NewTimer(500 * time.Millisecond)
+	defer settle.Stop()
+	for {
+		select {
+		case event := <-connected.Events:
+			if update := event.Movement; update != nil && update.ShipId == connected.Initial.World.PlayerShipID &&
+				update.Destination.X == int32(stationX*movement.UnitsPerWireUnit) &&
+				update.Destination.Y == int32(stationY*movement.UnitsPerWireUnit) {
+				sawExactReturn = true
+			}
+			if event.StationState != nil && event.StationState.Docked {
+				docked++
+			}
+			if event.ExpeditionSummary != nil {
+				summaries++
+			}
+			if sawExactReturn && docked == 1 && summaries == 1 {
+				settle.Reset(200 * time.Millisecond)
+			}
+		case <-settle.C:
+			if !sawExactReturn || docked != 1 || summaries != 1 {
+				t.Fatalf("return transition exact=%v docked=%d summaries=%d", sawExactReturn, docked, summaries)
+			}
+			return
+		case <-ctx.Done():
+			t.Fatalf("return transition timed out exact=%v docked=%d summaries=%d", sawExactReturn, docked, summaries)
+		}
+	}
+}
+
+func waitForConnectedStationState(t *testing.T, ctx context.Context, events <-chan gameclient.EntityEvent, docked bool) {
+	t.Helper()
+	for {
+		select {
+		case event := <-events:
+			if event.StationState != nil && event.StationState.Docked == docked {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatalf("connected station state did not become docked=%v", docked)
+		}
+	}
+}
+
 func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 	app := startedTestApplication(t)
 	server := httptest.NewServer(testSessionHandler(app))
@@ -719,6 +800,35 @@ func websocketURL(httpURL string) string { return "ws" + strings.TrimPrefix(http
 
 func snapshotWithStarterSpeed(t *testing.T, speed int) *gamecontent.Snapshot {
 	return snapshotWithGeneratedFieldOptions(t, speed, false)
+}
+
+func snapshotWithStarterSpeedAndStation(t *testing.T, speed int, stationX, stationY int) *gamecontent.Snapshot {
+	t.Helper()
+	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
+	shipPath := filepath.Join(source, "public/ships/starter.toml")
+	ship, err := os.ReadFile(shipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ship = []byte(strings.Replace(string(ship), "\nspeed = 120\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
+	if err := os.WriteFile(shipPath, ship, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	worldPath := filepath.Join(source, "public/world/universe.toml")
+	world, err := os.ReadFile(worldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	world = []byte(strings.Replace(string(world), "station_x = 0", fmt.Sprintf("station_x = %d", stationX), 1))
+	world = []byte(strings.Replace(string(world), "station_y = 0", fmt.Sprintf("station_y = %d", stationY), 1))
+	if err := os.WriteFile(worldPath, world, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := gamecontent.Load(source, resolveDevelopmentPath("content/assets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot
 }
 
 func snapshotWithStaticGeneratedFields(t *testing.T, speed int) *gamecontent.Snapshot {
