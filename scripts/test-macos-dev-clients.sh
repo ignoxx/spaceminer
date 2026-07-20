@@ -46,15 +46,83 @@ check_bundle "Spaceminer Dev One" "com.ignoxx.spaceminer.dev.one" "SpaceminerDev
 check_bundle "Spaceminer Dev Two" "com.ignoxx.spaceminer.dev.two" "SpaceminerDev2"
 
 launch_script="$script_directory/run-macos-dev-clients.sh"
-assert_file_contains "$launch_script" '/usr/bin/open -W -n "$first_app" --args'
-assert_file_contains "$launch_script" '/usr/bin/open -W -n "$second_app" --args'
-assert_file_contains "$launch_script" '-identity local-player-1'
-assert_file_contains "$launch_script" '-identity local-player-2'
-assert_file_contains "$launch_script" '-window-title "Spaceminer Dev Client One"'
-assert_file_contains "$launch_script" '-window-title "Spaceminer Dev Client Two"'
-assert_file_contains "$launch_script" '-window-width 640 -window-height 720 -window-x 0 -window-y 0'
-assert_file_contains "$launch_script" '-window-width 640 -window-height 720 -window-x 640 -window-y 0'
-assert_file_contains "$launch_script" '"$@" &'
-assert_file_contains "$launch_script" '/usr/bin/pkill -TERM -x "$process_name"'
+if grep -F -- '/usr/bin/pkill' "$launch_script" >/dev/null || grep -F -- 'tell application id' "$launch_script" >/dev/null; then
+	echo "cleanup must not target global process names or bundle identifiers" >&2
+	exit 1
+fi
+assert_file_contains "$launch_script" 'terminate_client "$first_pid_file" "$first_app/Contents/MacOS/SpaceminerDev1"'
+assert_file_contains "$launch_script" 'terminate_client "$second_pid_file" "$second_app/Contents/MacOS/SpaceminerDev2"'
+kill_line=$(grep -nF -- 'kill -KILL "$pid"' "$launch_script" | cut -d: -f1)
+ps_checks_before_kill=$(sed -n "1,${kill_line}p" "$launch_script" | grep -cF -- '/bin/ps -p "$pid" -o command=')
+[ "$ps_checks_before_kill" -ge 2 ] || {
+	echo "cleanup must verify the exact executable again before KILL" >&2
+	exit 1
+}
+
+capture_directory="$temporary_directory/capture"
+mkdir "$capture_directory"
+fake_open="$temporary_directory/open"
+cat >"$fake_open" <<'EOF'
+#!/bin/sh
+set -eu
+case "$3" in
+	*"Dev One.app") capture="$SPACEMINER_CAPTURE_DIRECTORY/one" ;;
+	*"Dev Two.app") capture="$SPACEMINER_CAPTURE_DIRECTORY/two" ;;
+	*) echo "unexpected application path: $3" >&2; exit 1 ;;
+esac
+for argument do
+	printf '%s\n' "$argument"
+done >"$capture"
+EOF
+chmod +x "$fake_open"
+
+SPACEMINER_OPEN_COMMAND="$fake_open" SPACEMINER_CAPTURE_DIRECTORY="$capture_directory" \
+	"$script_directory/launch-macos-dev-clients.sh" "$apps" \
+	"$temporary_directory/one.pid" "$temporary_directory/two.pid" \
+	-server ws://127.0.0.1:9999 -assets "assets with spaces"
+
+assert_launch_arguments() {
+	capture=$1
+	app_name=$2
+	identity=$3
+	title=$4
+	x=$5
+	pid_file=$6
+	expected="$temporary_directory/expected"
+	cat >"$expected" <<EOF
+-W
+-n
+$apps/$app_name.app
+--args
+-identity
+$identity
+-window-title
+$title
+-window-width
+640
+-window-height
+720
+-window-x
+$x
+-window-y
+0
+-development-pid-file
+$pid_file
+-server
+ws://127.0.0.1:9999
+-assets
+assets with spaces
+EOF
+	cmp -s "$expected" "$capture" || {
+		echo "incorrect launch arguments for $app_name" >&2
+		diff -u "$expected" "$capture" >&2 || true
+		exit 1
+	}
+}
+
+assert_launch_arguments "$capture_directory/one" "Spaceminer Dev One" "local-player-1" \
+	"Spaceminer Dev Client One" 0 "$temporary_directory/one.pid"
+assert_launch_arguments "$capture_directory/two" "Spaceminer Dev Two" "local-player-2" \
+	"Spaceminer Dev Client Two" 640 "$temporary_directory/two.pid"
 
 echo "macOS development client bundle checks passed"

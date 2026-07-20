@@ -5,6 +5,7 @@ import (
 	"flag"
 	"log/slog"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/ignoxx/spaceminer/internal/assets"
@@ -27,6 +28,7 @@ func main() {
 	windowHeight := flag.Int("window-height", foundation.DefaultWindowHeight, "client window height")
 	windowX := flag.Int("window-x", -1, "client window horizontal position; requires -window-y")
 	windowY := flag.Int("window-y", -1, "client window vertical position; requires -window-x")
+	developmentPIDFile := flag.String("development-pid-file", "", "development tooling path that receives the client process ID")
 	flag.Parse()
 
 	if err := (foundation.Endpoint{ServerAddress: *serverAddress}).Validate(); err != nil {
@@ -49,6 +51,12 @@ func main() {
 		slog.Error("invalid client configuration", "err", err)
 		os.Exit(1)
 	}
+	removePIDFile, err := writeDevelopmentPIDFile(*developmentPIDFile)
+	if err != nil {
+		slog.Error("could not publish development client process ID", "err", err)
+		os.Exit(1)
+	}
+	defer removePIDFile()
 	connectCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	connected, closeAuth, err := connectConfiguredClient(connectCtx, *serverAddress)
 	cancel()
@@ -67,6 +75,16 @@ func main() {
 		slog.Error("client stopped with an error", "err", err)
 		os.Exit(1)
 	}
+}
+
+func writeDevelopmentPIDFile(path string) (func(), error) {
+	if path == "" {
+		return func() {}, nil
+	}
+	if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+		return nil, err
+	}
+	return func() { _ = os.Remove(path) }, nil
 }
 
 func reportMissingAssets(root string, content session.PublicContent) {

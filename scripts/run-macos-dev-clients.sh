@@ -12,34 +12,53 @@ work_directory=$(mktemp -d "${TMPDIR:-/tmp}/spaceminer-macos-dev.XXXXXX")
 apps_directory="$work_directory/apps"
 first_app="$apps_directory/Spaceminer Dev One.app"
 second_app="$apps_directory/Spaceminer Dev Two.app"
-first_waiter=
-second_waiter=
+first_pid_file="$work_directory/first.pid"
+second_pid_file="$work_directory/second.pid"
+launcher_pid=
+clients_finished=false
 cleaning_up=false
 
 terminate_client() {
-	bundle_id=$1
-	process_name=$2
-
-	/usr/bin/osascript -e "tell application id \"$bundle_id\" to quit" >/dev/null 2>&1 || true
-	/usr/bin/pkill -TERM -x "$process_name" >/dev/null 2>&1 || true
+	pid_file=$1
+	executable=$2
 	count=0
-	while /usr/bin/pgrep -x "$process_name" >/dev/null 2>&1 && [ "$count" -lt 20 ]; do
+	while [ ! -f "$pid_file" ] && [ "$count" -lt 20 ]; do
 		sleep 0.1
 		count=$((count + 1))
 	done
-	/usr/bin/pkill -KILL -x "$process_name" >/dev/null 2>&1 || true
+	[ -f "$pid_file" ] || return
+	pid=$(sed -n '1p' "$pid_file")
+	case "$pid" in
+		''|*[!0-9]*) return ;;
+	esac
+	command=$(/bin/ps -p "$pid" -o command= 2>/dev/null || true)
+	case "$command" in
+		"$executable"|"$executable "*) ;;
+		*) return ;;
+	esac
+	kill -TERM "$pid" >/dev/null 2>&1 || true
+	count=0
+	while kill -0 "$pid" >/dev/null 2>&1 && [ "$count" -lt 20 ]; do
+		sleep 0.1
+		count=$((count + 1))
+	done
+	command=$(/bin/ps -p "$pid" -o command= 2>/dev/null || true)
+	case "$command" in
+		"$executable"|"$executable "*) kill -KILL "$pid" >/dev/null 2>&1 || true ;;
+	esac
 }
 
 cleanup() {
 	[ "$cleaning_up" = false ] || return
 	cleaning_up=true
 	trap - EXIT INT TERM HUP
-	terminate_client "com.ignoxx.spaceminer.dev.one" "SpaceminerDev1"
-	terminate_client "com.ignoxx.spaceminer.dev.two" "SpaceminerDev2"
-	[ -z "$first_waiter" ] || kill "$first_waiter" >/dev/null 2>&1 || true
-	[ -z "$second_waiter" ] || kill "$second_waiter" >/dev/null 2>&1 || true
-	[ -z "$first_waiter" ] || wait "$first_waiter" 2>/dev/null || true
-	[ -z "$second_waiter" ] || wait "$second_waiter" 2>/dev/null || true
+	[ -z "$launcher_pid" ] || kill "$launcher_pid" >/dev/null 2>&1 || true
+	[ -z "$launcher_pid" ] || wait "$launcher_pid" 2>/dev/null || true
+	launcher_pid=
+	if [ "$clients_finished" = false ]; then
+		terminate_client "$first_pid_file" "$first_app/Contents/MacOS/SpaceminerDev1"
+		terminate_client "$second_pid_file" "$second_app/Contents/MacOS/SpaceminerDev2"
+	fi
 	rm -rf "$work_directory"
 }
 trap cleanup EXIT INT TERM HUP
@@ -49,17 +68,10 @@ go build -o "$work_directory/spaceminer-client" ./cmd/client
 "$script_directory/package-macos-dev-clients.sh" "$apps_directory" "$work_directory/spaceminer-client" "$repository_root/assets"
 
 echo "Launching Spaceminer Dev One and Spaceminer Dev Two; press Ctrl-C to stop both."
-/usr/bin/open -W -n "$first_app" --args \
-	-identity local-player-1 \
-	-window-title "Spaceminer Dev Client One" \
-	-window-width 640 -window-height 720 -window-x 0 -window-y 0 \
-	"$@" &
-first_waiter=$!
-/usr/bin/open -W -n "$second_app" --args \
-	-identity local-player-2 \
-	-window-title "Spaceminer Dev Client Two" \
-	-window-width 640 -window-height 720 -window-x 640 -window-y 0 \
-	"$@" &
-second_waiter=$!
-
-wait "$first_waiter" "$second_waiter"
+"$script_directory/launch-macos-dev-clients.sh" "$apps_directory" "$first_pid_file" "$second_pid_file" "$@" &
+launcher_pid=$!
+launcher_status=0
+wait "$launcher_pid" || launcher_status=$?
+launcher_pid=
+[ "$launcher_status" -ne 0 ] || clients_finished=true
+exit "$launcher_status"
