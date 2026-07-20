@@ -114,6 +114,21 @@ func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
 	}
 }
 
+func TestPublicProfileKeepsReferenceGeometryAtSupportedSizes(t *testing.T) {
+	for _, size := range [][2]int{{1280, 720}, {2560, 1440}} {
+		for _, userScale := range []float64{.75, 1, 1.5} {
+			profile := layoutFor(size[0], size[1], userScale).Profile
+			if got, want := profile.width/profile.height, profileReferenceWidth/profileReferenceHeight; math.Abs(float64(got-want)) > .001 {
+				t.Fatalf("%dx%d scale %.2f profile aspect ratio %.3f, want %.3f", size[0], size[1], userScale, got, want)
+			}
+			close := profileCloseRect(profile)
+			if !profile.contains(close.x, close.y) || !profile.contains(close.x+close.width, close.y+close.height) {
+				t.Fatalf("%dx%d scale %.2f close control outside profile: profile=%+v close=%+v", size[0], size[1], userScale, profile, close)
+			}
+		}
+	}
+}
+
 func TestSmallViewportMinimapLegendFitsRenderedPanelWidth(t *testing.T) {
 	layout := layoutFor(1280, 720, 1)
 	scale := .95 * responsiveTextScale(1, layout.Minimap.width, 360)
