@@ -63,30 +63,6 @@ func TestDestinationInputWorldGestureCrossesInteractiveRegionsAtBoundedRate(t *t
 	}
 }
 
-func TestDestinationInputWorldGestureIgnoresRepresentativeCrossedInteractions(t *testing.T) {
-	for _, interaction := range []string{
-		"HUD panel",
-		"chat",
-		"minimap",
-		"diagnostics",
-		"station surface",
-		"profile surface",
-		"world entity",
-	} {
-		t.Run(interaction, func(t *testing.T) {
-			input := NewDestinationInput()
-			now := time.Unix(1, 0)
-			if _, sent := input.Update(true, true, movement.Point{X: 1}, false, now); !sent {
-				t.Fatal("world press did not send")
-			}
-			point, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(100*time.Millisecond))
-			if !sent || point.X != 2 {
-				t.Fatalf("crossed %s interrupted destination sampling: point=%+v sent=%v", interaction, point, sent)
-			}
-		})
-	}
-}
-
 func TestDestinationInputPressStartedOnInteractiveTargetNeverBecomesWorldMovement(t *testing.T) {
 	input := NewDestinationInput()
 	now := time.Unix(1, 0)

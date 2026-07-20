@@ -467,8 +467,17 @@ input:
 		}
 	}
 	x, y := ebiten.CursorPosition()
+	return g.updatePointer(
+		now,
+		x,
+		y,
+		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft),
+		ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft),
+	)
+}
+
+func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error {
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
-	pressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	if pressed && g.settings.Panels["status"] && controlsAccessRect(layout.Status).contains(float32(x), float32(y)) {
 		g.controlsOpen, _ = routeControlReference(false, controlReferenceInput{openBinding: true})
 		return nil
@@ -555,7 +564,7 @@ input:
 	point, send := g.updateDestinationInput(
 		g.session.Initial.World.PlayerShipID,
 		pressed,
-		ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft),
+		down,
 		world,
 		overInteractive,
 		now,
