@@ -1803,6 +1803,7 @@ func sessionContent(value gamecontent.Public) session.PublicContent {
 		AsteroidFieldGeneration: session.AsteroidFieldGeneration{
 			MinAsteroids: generation.MinAsteroids, MaxAsteroids: generation.MaxAsteroids,
 			PlacementMarginRatio: generation.PlacementMarginRatio, MinimumSeparationRatio: generation.MinimumSeparationRatio,
+			BeltAsteroidRatio: generation.BeltAsteroidRatio, BeltLengthRatio: generation.BeltLengthRatio, BeltThicknessRatio: generation.BeltThicknessRatio,
 			StaticWeight: generation.StaticWeight, OrbitalWeight: generation.OrbitalWeight,
 		},
 	}}

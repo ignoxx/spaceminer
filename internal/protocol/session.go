@@ -576,6 +576,7 @@ func worldDefinitionMessage(value session.WorldDefinition) *spaceminerpb.WorldDe
 		AsteroidFieldGeneration: &spaceminerpb.AsteroidFieldGeneration{
 			MinAsteroids: generation.MinAsteroids, MaxAsteroids: generation.MaxAsteroids,
 			PlacementMarginRatio: generation.PlacementMarginRatio, MinimumSeparationRatio: generation.MinimumSeparationRatio,
+			BeltAsteroidRatio: generation.BeltAsteroidRatio, BeltLengthRatio: generation.BeltLengthRatio, BeltThicknessRatio: generation.BeltThicknessRatio,
 			StaticWeight: generation.StaticWeight, OrbitalWeight: generation.OrbitalWeight,
 		},
 	}

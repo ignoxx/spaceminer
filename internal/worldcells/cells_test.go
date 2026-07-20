@@ -2,6 +2,7 @@ package worldcells
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 	"testing"
@@ -91,6 +92,61 @@ func TestAuthoredGenerationProducesStableVariedSeparatedFields(t *testing.T) {
 	}
 	if reflect.DeepEqual(relativeAnchors(first), relativeAnchors(differentSeed)) {
 		t.Fatal("different seeds reproduced an identical relative layout")
+	}
+}
+
+func TestAuthoredGenerationCreatesRecognizableBeltsAndScatteredAsteroids(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 1000}
+	generation := Generation{
+		MinAsteroids: 32, MaxAsteroids: 32, PlacementMarginRatio: .08, MinimumSeparationRatio: .035,
+		BeltAsteroidRatio: .75, BeltLengthRatio: .72, BeltThicknessRatio: .10,
+		StaticWeight: 1,
+	}
+	positions := generatedPositions(config, Coordinate{X: 3, Y: -2}, 32, generation)
+	if len(positions) != 32 {
+		t.Fatalf("generated positions = %d, want 32", len(positions))
+	}
+	beltCount := 24
+	var mean movement.Point
+	for _, point := range positions[:beltCount] {
+		mean.X += point.X
+		mean.Y += point.Y
+	}
+	mean.X /= float64(beltCount)
+	mean.Y /= float64(beltCount)
+	var xx, xy, yy float64
+	for _, point := range positions[:beltCount] {
+		dx, dy := point.X-mean.X, point.Y-mean.Y
+		xx += dx * dx
+		xy += dx * dy
+		yy += dy * dy
+	}
+	discriminant := math.Sqrt((xx-yy)*(xx-yy) + 4*xy*xy)
+	major, minor := (xx+yy+discriminant)/2, (xx+yy-discriminant)/2
+	if minor <= 0 || major < minor*12 {
+		t.Fatalf("belt covariance major/minor = %.1f/%.1f; generated grouping is not visibly elongated", major, minor)
+	}
+
+	angle := unitHash(config.Seed, Coordinate{X: 3, Y: -2}, "belt:angle") * 2 * math.Pi
+	normal := movement.Point{X: -math.Sin(angle), Y: math.Cos(angle)}
+	outsideBelt := false
+	for _, point := range positions[beltCount:] {
+		across := math.Abs((point.X-mean.X)*normal.X + (point.Y-mean.Y)*normal.Y)
+		if across > generation.BeltThicknessRatio*config.CellSize {
+			outsideBelt = true
+			break
+		}
+	}
+	if !outsideBelt {
+		t.Fatal("authored scattered share left no asteroid visibly outside the belt")
+	}
+	for i, point := range positions {
+		if point.X < 80 || point.X > 920 || point.Y < 80 || point.Y > 920 {
+			t.Fatalf("position %d = %+v exceeds authored placement margin", i, point)
+		}
+		if !separated(point, positions[:i], 35) {
+			t.Fatalf("position %d = %+v violates authored minimum separation", i, point)
+		}
 	}
 }
 

@@ -42,6 +42,8 @@ type WorldDefinition struct {
 type AsteroidFieldGeneration struct {
 	MinAsteroids, MaxAsteroids                   uint32
 	PlacementMarginRatio, MinimumSeparationRatio float64
+	BeltAsteroidRatio, BeltLengthRatio           float64
+	BeltThicknessRatio                           float64
 	StaticWeight, OrbitalWeight                  float64
 }
 type AsteroidFamilyDefinition struct{ ID, Name, Visual string }
