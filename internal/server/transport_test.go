@@ -213,11 +213,16 @@ initialStateRead:
 	}
 
 	depletedState, miningEnded := false, false
+	var respawnAtMillis int64
 	for !(depletedState && miningEnded) {
 		select {
 		case event := <-connected.Events:
 			if event.Asteroid != nil && event.Asteroid.AsteroidId == targetID && event.Asteroid.Depleted {
+				if event.Asteroid.RemainingHp != 0 || event.Asteroid.RespawnAtMillis == 0 {
+					t.Fatalf("invalid depleted asteroid state: %+v", event.Asteroid)
+				}
 				depletedState = true
+				respawnAtMillis = event.Asteroid.RespawnAtMillis
 			}
 			if event.PlayerMining != nil && event.PlayerMining.TargetAsteroidId == targetID && !event.PlayerMining.MiningIntent && !event.PlayerMining.MiningActive {
 				miningEnded = true
@@ -236,19 +241,79 @@ initialStateRead:
 	}
 	waitForMiningRejection(t, ctx, connected.Events, "asteroid is depleted")
 
+	if err := connected.GetStationState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case event := <-connected.Events:
+			assertAsteroidStillCooling(t, event, targetID, respawnAtMillis, "pre-docking station check")
+			if event.StationState != nil && !event.StationState.Docked {
+				goto confirmedAwayDuringCooldown
+			}
+		case <-ctx.Done():
+			t.Fatal("client was not authoritatively away from the station during asteroid cooldown")
+		}
+	}
+
+confirmedAwayDuringCooldown:
 	if err := connected.SendMoveTo(ctx, movement.Point{}); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(250 * time.Millisecond)
+	for {
+		if err := connected.GetStationState(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			select {
+			case event := <-connected.Events:
+				assertAsteroidStillCooling(t, event, targetID, respawnAtMillis, "docking")
+				if event.StationState == nil {
+					continue
+				}
+				if event.StationState.Docked {
+					goto dockedDuringCooldown
+				}
+				goto pollDockingAgain
+			case <-ctx.Done():
+				t.Fatal("client did not dock during asteroid cooldown")
+			}
+		}
+	pollDockingAgain:
+		time.Sleep(20 * time.Millisecond)
+	}
+
+dockedDuringCooldown:
+	if err := connected.GetStationState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case event := <-connected.Events:
+			assertAsteroidStillCooling(t, event, targetID, respawnAtMillis, "station reopen")
+			if event.StationState != nil {
+				if !event.StationState.Docked {
+					t.Fatalf("reopened station state was not docked: %+v", event.StationState)
+				}
+				goto stationReopenedDuringCooldown
+			}
+		case <-ctx.Done():
+			t.Fatal("station state did not reopen during asteroid cooldown")
+		}
+	}
+
+stationReopenedDuringCooldown:
+	if err := connected.SelectTarget(ctx, targetID); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningRejection(t, ctx, connected.Events, "asteroid is depleted")
 	if err := connected.SellCargo(ctx); err != nil {
 		t.Fatal(err)
 	}
 	for {
 		select {
 		case event := <-connected.Events:
-			if event.Asteroid != nil && event.Asteroid.AsteroidId == targetID && !event.Asteroid.Depleted {
-				t.Fatal("asteroid respawned before cargo was sold during its cooldown")
-			}
+			assertAsteroidStillCooling(t, event, targetID, respawnAtMillis, "cargo sale")
 			if event.SaleResult != nil {
 				if !event.SaleResult.Accepted {
 					t.Fatalf("sale during asteroid cooldown was rejected: %+v", event.SaleResult)
@@ -265,6 +330,9 @@ soldDuringCooldown:
 		select {
 		case event := <-connected.Events:
 			if event.Asteroid != nil && event.Asteroid.AsteroidId == targetID && !event.Asteroid.Depleted {
+				if event.Asteroid.ServerTimeMillis < respawnAtMillis {
+					t.Fatalf("asteroid respawned before authoritative deadline: state=%+v deadline=%d", event.Asteroid, respawnAtMillis)
+				}
 				if event.Asteroid.RemainingHp != event.Asteroid.MaxHp {
 					t.Fatalf("respawned asteroid = %+v", event.Asteroid)
 				}
@@ -440,6 +508,17 @@ func waitForMiningStopped(t *testing.T, ctx context.Context, events <-chan gamec
 		case <-ctx.Done():
 			t.Fatalf("mining did not stop for %q", asteroidID)
 		}
+	}
+}
+
+func assertAsteroidStillCooling(t *testing.T, event gameclient.EntityEvent, asteroidID string, respawnAtMillis int64, phase string) {
+	t.Helper()
+	asteroid := event.Asteroid
+	if asteroid == nil || asteroid.AsteroidId != asteroidID {
+		return
+	}
+	if !asteroid.Depleted || asteroid.RemainingHp != 0 || asteroid.RespawnAtMillis != respawnAtMillis {
+		t.Fatalf("asteroid cooldown changed during %s: state=%+v deadline=%d", phase, asteroid, respawnAtMillis)
 	}
 }
 
