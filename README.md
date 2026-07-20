@@ -25,6 +25,7 @@ make build
 make run-server
 make run-client
 make run-two-clients
+make run-two-clients-macos
 make run-showcase
 make run-bot
 make load-test
@@ -52,6 +53,21 @@ make run-showcase SHOWCASE_ARGS="-assets assets"
 make run-bot BOT_ARGS="-server ws://127.0.0.1:8080 -metrics http://127.0.0.1:8081/debug/load-metrics -clients 100 -duration 15s"
 make run-server SERVER_ARGS="-listen 127.0.0.1:8080 -metrics-listen 127.0.0.1:8081 -compatibility-version 1 -shutdown-timeout 5s"
 ```
+
+On macOS, `make run-two-clients-macos` builds the current development client,
+wraps it in two temporary minimal application bundles, and launches both through
+LaunchServices as separately addressable applications. The bundles use stable
+development bundle identifiers, names, identities, window titles, and
+side-by-side positions. Stop the target with Ctrl-C to quit both applications
+and remove the temporary bundles. Extra client flags are forwarded in the same
+way as the existing targets, for example:
+
+```sh
+make run-two-clients-macos CLIENT_ARGS="-server ws://127.0.0.1:8080 -assets assets"
+```
+
+This target is development-only and exits with a clear error on non-macOS
+hosts. It does not alter the ordinary `run-client` or `run-two-clients` paths.
 
 `make load-test` starts a fresh local server, runs 100 independent DevAuth bots
 in one concentrated destination-movement scenario, and writes one JSON result to

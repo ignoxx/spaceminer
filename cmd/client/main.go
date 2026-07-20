@@ -22,6 +22,7 @@ func main() {
 	}
 	serverAddress := flag.String("server", foundation.DefaultServerAddress, "selected game server WebSocket address")
 	assetRoot := flag.String("assets", defaultAssetRoot, "loose client asset directory")
+	windowTitle := flag.String("window-title", foundation.ClientWindow().Title, "client window title")
 	windowWidth := flag.Int("window-width", foundation.DefaultWindowWidth, "client window width")
 	windowHeight := flag.Int("window-height", foundation.DefaultWindowHeight, "client window height")
 	windowX := flag.Int("window-x", -1, "client window horizontal position; requires -window-y")
@@ -33,7 +34,7 @@ func main() {
 		os.Exit(1)
 	}
 	window := foundation.Window{
-		Title:      "debug",
+		Title:      *windowTitle,
 		Width:      *windowWidth,
 		Height:     *windowHeight,
 		X:          *windowX,
