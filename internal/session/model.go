@@ -37,13 +37,19 @@ type AsteroidFamilyWeight struct {
 type WorldDefinition struct {
 	ID, StationID, StationName, StationVisual string
 	StationX, StationY, SafeZoneRadius        float64
+	AsteroidFieldGeneration                   AsteroidFieldGeneration
+}
+type AsteroidFieldGeneration struct {
+	MinAsteroids, MaxAsteroids                   uint32
+	PlacementMarginRatio, MinimumSeparationRatio float64
+	StaticWeight, OrbitalWeight                  float64
 }
 type AsteroidFamilyDefinition struct{ ID, Name, Visual string }
 type AsteroidDefinition struct {
-	ID, FamilyID, Motion                                            string
-	X, Y, SemiMajorAxis, SemiMinorAxis, PeriodSeconds, PhaseRadians float64
-	Resistance, RespawnSeconds                                      float64
-	MaxHP                                                           uint32
+	ID, FamilyID, Motion                                    string
+	GenerationWeight, SemiMajorAxis, SemiMinorAxis          float64
+	PeriodSeconds, PhaseRadians, Resistance, RespawnSeconds float64
+	MaxHP                                                   uint32
 }
 type ResourceDefinition struct {
 	ID, Name, Icon string

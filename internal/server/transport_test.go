@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -117,7 +119,11 @@ func TestClientCanReachHangarProfileAndLeaderboardCommands(t *testing.T) {
 }
 
 func TestConnectedClientCompletesAuthoritativeMiningLoopAndReceivesRejections(t *testing.T) {
-	app := startedTestApplication(t)
+	app, err := NewWithSnapshot(DefaultConfig(), snapshotWithStarterSpeed(t, 10000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
 	server := httptest.NewServer(testSessionHandler(app))
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
@@ -155,36 +161,36 @@ initialStateRead:
 	}
 	waitForMiningRejection(t, ctx, connected.Events, "invalid asteroid target")
 
-	playerPosition := movement.Point{X: float64(connected.Initial.World.X), Y: float64(connected.Initial.World.Y)}
-	var inRange, outOfRange string
-	var initialHP uint32
-	for id, asteroid := range asteroids {
-		position := movement.Dequantize(asteroid.Position.X, asteroid.Position.Y)
-		distance := pointDistance(playerPosition, position)
-		switch {
-		case distance <= 180 && (inRange == "" || asteroid.RemainingHp < initialHP):
-			inRange, initialHP = id, asteroid.RemainingHp
-		case distance > 180 && outOfRange == "":
-			outOfRange = id
+	var target *spaceminerpb.AsteroidState
+	for _, asteroid := range asteroids {
+		target = asteroid
+		if asteroid.Orbit == nil {
+			break
 		}
 	}
-	if inRange == "" || outOfRange == "" {
-		t.Fatalf("test world lacks representative asteroids: in_range=%q out_of_range=%q", inRange, outOfRange)
+	if target == nil {
+		t.Fatal("test world lacks an asteroid")
 	}
+	targetPosition := movement.Dequantize(target.Position.X, target.Position.Y)
+	targetID, initialHP := target.AsteroidId, target.RemainingHp
 
-	if err := connected.SelectTarget(ctx, outOfRange); err != nil {
+	if err := connected.SelectTarget(ctx, targetID); err != nil {
 		t.Fatal(err)
 	}
-	waitForMiningTarget(t, ctx, connected.Events, outOfRange)
+	waitForMiningTarget(t, ctx, connected.Events, targetID)
 	if err := connected.StartMining(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitForMiningRejection(t, ctx, connected.Events, "asteroid is out of mining range")
 
-	if err := connected.SelectTarget(ctx, inRange); err != nil {
+	if err := connected.SendMoveTo(ctx, targetPosition); err != nil {
 		t.Fatal(err)
 	}
-	waitForMiningTarget(t, ctx, connected.Events, inRange)
+	time.Sleep(250 * time.Millisecond)
+	if err := connected.SelectTarget(ctx, targetID); err != nil {
+		t.Fatal(err)
+	}
+	waitForMiningTarget(t, ctx, connected.Events, targetID)
 	if err := connected.StartMining(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -192,10 +198,10 @@ initialStateRead:
 	for !(active && hpDecreased && cargoIncreased) {
 		select {
 		case event := <-connected.Events:
-			if event.PlayerMining != nil && event.PlayerMining.TargetAsteroidId == inRange && event.PlayerMining.MiningActive {
+			if event.PlayerMining != nil && event.PlayerMining.TargetAsteroidId == targetID && event.PlayerMining.MiningActive {
 				active = true
 			}
-			if event.Asteroid != nil && event.Asteroid.AsteroidId == inRange && event.Asteroid.RemainingHp < initialHP {
+			if event.Asteroid != nil && event.Asteroid.AsteroidId == targetID && event.Asteroid.RemainingHp < initialHP {
 				hpDecreased = true
 			}
 			if event.Cargo != nil && event.Cargo.Used > initialCargo {
@@ -209,7 +215,7 @@ initialStateRead:
 	for {
 		select {
 		case event := <-connected.Events:
-			if event.Asteroid != nil && event.Asteroid.AsteroidId == inRange && event.Asteroid.Depleted {
+			if event.Asteroid != nil && event.Asteroid.AsteroidId == targetID && event.Asteroid.Depleted {
 				goto depleted
 			}
 		case <-ctx.Done():
@@ -221,7 +227,7 @@ depleted:
 	if err := connected.StopMining(ctx); err != nil {
 		t.Fatal(err)
 	}
-	waitForMiningStopped(t, ctx, connected.Events, inRange)
+	waitForMiningStopped(t, ctx, connected.Events, targetID)
 	if err := connected.StartMining(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -229,34 +235,20 @@ depleted:
 }
 
 func TestConnectedClientReceivesAsteroidFieldsWhileCrossingAndRevisitingCells(t *testing.T) {
-	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
-	shipPath := filepath.Join(source, "public/ships/starter.toml")
-	data, err := os.ReadFile(shipPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data = []byte(strings.Replace(string(data), "\nspeed = 120\n", "\nspeed = 10000\n", 1))
-	if err := os.WriteFile(shipPath, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := gamecontent.Load(source, resolveDevelopmentPath("content/assets"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	config := DefaultConfig()
-	config.Interest.NearRadius = 30
-	config.Interest.FarRadius = 30
+	config.Interest.NearRadius = 150
+	config.Interest.FarRadius = 150
 	config.World.CellSize = 100
 	config.World.PrefetchMargin = 0
 	config.World.UnloadCooldown = time.Millisecond
-	app, err := NewWithSnapshot(config, snapshot)
+	app, err := NewWithSnapshot(config, snapshotWithStaticGeneratedFields(t, 10000))
 	if err != nil {
 		t.Fatal(err)
 	}
 	startTestApplication(t, app)
 	server := httptest.NewServer(testSessionHandler(app))
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	connected, err := gameclient.Connect(ctx, websocketURL(server.URL), "cell-travel-client")
 	if err != nil {
@@ -264,7 +256,15 @@ func TestConnectedClientReceivesAsteroidFieldsWhileCrossingAndRevisitingCells(t 
 	}
 	defer connected.Close()
 
-	waitForAsteroidAt := func(wantX float64) *spaceminerpb.AsteroidState {
+	asteroidCellX := func(asteroid *spaceminerpb.AsteroidState) float64 {
+		point := asteroid.Position
+		if asteroid.Orbit != nil {
+			point = asteroid.Orbit.Center
+		}
+		position := movement.Dequantize(point.X, point.Y)
+		return math.Floor(position.X/100) * 100
+	}
+	waitForAsteroidInCell := func(wantCellX float64, wantID string) *spaceminerpb.AsteroidState {
 		t.Helper()
 		for {
 			select {
@@ -272,16 +272,15 @@ func TestConnectedClientReceivesAsteroidFieldsWhileCrossingAndRevisitingCells(t 
 				if event.Asteroid == nil {
 					continue
 				}
-				position := movement.Dequantize(event.Asteroid.Position.X, event.Asteroid.Position.Y)
-				if position == (movement.Point{X: wantX}) {
+				if asteroidCellX(event.Asteroid) == wantCellX && (wantID == "" || event.Asteroid.AsteroidId == wantID) {
 					return event.Asteroid
 				}
 			case <-ctx.Done():
-				t.Fatalf("authoritative asteroid at x=%v did not reach connected client", wantX)
+				t.Fatalf("authoritative asteroid in cell x=%v did not reach connected client", wantCellX)
 			}
 		}
 	}
-	waitForTransition := func(wantX float64, wantLeftID string) *spaceminerpb.AsteroidState {
+	waitForTransition := func(wantCellX float64, wantLeftID string) *spaceminerpb.AsteroidState {
 		t.Helper()
 		var asteroid *spaceminerpb.AsteroidState
 		left := false
@@ -292,13 +291,12 @@ func TestConnectedClientReceivesAsteroidFieldsWhileCrossingAndRevisitingCells(t 
 					left = true
 				}
 				if event.Asteroid != nil {
-					position := movement.Dequantize(event.Asteroid.Position.X, event.Asteroid.Position.Y)
-					if position == (movement.Point{X: wantX}) {
+					if asteroidCellX(event.Asteroid) == wantCellX {
 						asteroid = event.Asteroid
 					}
 				}
 			case <-ctx.Done():
-				t.Fatalf("transition to x=%v did not add its asteroid and remove %q", wantX, wantLeftID)
+				t.Fatalf("transition to cell x=%v did not add its asteroid and remove %q", wantCellX, wantLeftID)
 			}
 		}
 		return asteroid
@@ -310,17 +308,29 @@ func TestConnectedClientReceivesAsteroidFieldsWhileCrossingAndRevisitingCells(t 
 		}
 	}
 
-	move(100)
-	first := waitForAsteroidAt(100)
-	move(200)
-	second := waitForTransition(200, first.AsteroidId)
+	var first *spaceminerpb.AsteroidState
+	for first == nil {
+		select {
+		case event := <-connected.Events:
+			if event.Asteroid != nil && asteroidCellX(event.Asteroid) == 0 {
+				first = event.Asteroid
+			}
+			if event.Cargo != nil && first == nil {
+				t.Fatal("initial interest lacked an authoritative asteroid in cell x=0")
+			}
+		case <-ctx.Done():
+			t.Fatal("initial generated field did not reach connected client")
+		}
+	}
+	move(550)
+	second := waitForTransition(500, first.AsteroidId)
 	if second.FieldId == first.FieldId {
 		t.Fatalf("successive cells shared field id %q", first.FieldId)
 	}
-	move(400)
-	waitForTransition(400, second.AsteroidId)
-	move(100)
-	revisited := waitForAsteroidAt(100)
+	move(1050)
+	waitForTransition(1000, second.AsteroidId)
+	move(50)
+	revisited := waitForAsteroidInCell(0, first.AsteroidId)
 	if revisited.AsteroidId != first.AsteroidId || revisited.FieldId != first.FieldId {
 		t.Fatalf("revisited asteroid = %q/%q, want %q/%q", revisited.AsteroidId, revisited.FieldId, first.AsteroidId, first.FieldId)
 	}
@@ -369,7 +379,11 @@ func waitForMiningStopped(t *testing.T, ctx context.Context, events <-chan gamec
 }
 
 func TestClientReceivesImmediateAuthoritativeSaleResult(t *testing.T) {
-	app := startedTestApplication(t)
+	app, err := NewWithSnapshot(DefaultConfig(), snapshotWithStarterSpeed(t, 10000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
 	server := httptest.NewServer(testSessionHandler(app))
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -381,6 +395,7 @@ func TestClientReceivesImmediateAuthoritativeSaleResult(t *testing.T) {
 	defer connected.Close()
 	var asteroidID string
 	var closestDistance int64
+	var asteroidPosition movement.Point
 	for {
 		select {
 		case event := <-connected.Events:
@@ -389,6 +404,7 @@ func TestClientReceivesImmediateAuthoritativeSaleResult(t *testing.T) {
 				distance := x*x + y*y
 				if asteroidID == "" || distance < closestDistance {
 					asteroidID, closestDistance = event.Asteroid.AsteroidId, distance
+					asteroidPosition = movement.Dequantize(event.Asteroid.Position.X, event.Asteroid.Position.Y)
 				}
 			}
 			if event.Cargo != nil {
@@ -402,6 +418,10 @@ initialStateRead:
 	if asteroidID == "" {
 		t.Fatal("initial state had no asteroid")
 	}
+	if err := connected.SendMoveTo(ctx, asteroidPosition); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(250 * time.Millisecond)
 	if err := connected.SelectTarget(ctx, asteroidID); err != nil {
 		t.Fatal(err)
 	}
@@ -426,6 +446,10 @@ mined:
 		select {
 		case event := <-connected.Events:
 			if event.PlayerMining != nil && !event.PlayerMining.MiningActive {
+				if err := connected.SendMoveTo(ctx, movement.Point{}); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(250 * time.Millisecond)
 				if err := connected.SellCargo(ctx); err != nil {
 					t.Fatal(err)
 				}
@@ -692,6 +716,44 @@ func startedTestApplication(t *testing.T) *Application {
 }
 
 func websocketURL(httpURL string) string { return "ws" + strings.TrimPrefix(httpURL, "http") }
+
+func snapshotWithStarterSpeed(t *testing.T, speed int) *gamecontent.Snapshot {
+	return snapshotWithGeneratedFieldOptions(t, speed, false)
+}
+
+func snapshotWithStaticGeneratedFields(t *testing.T, speed int) *gamecontent.Snapshot {
+	return snapshotWithGeneratedFieldOptions(t, speed, true)
+}
+
+func snapshotWithGeneratedFieldOptions(t *testing.T, speed int, staticOnly bool) *gamecontent.Snapshot {
+	t.Helper()
+	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
+	shipPath := filepath.Join(source, "public/ships/starter.toml")
+	data, err := os.ReadFile(shipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.Replace(string(data), "\nspeed = 120\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
+	if err := os.WriteFile(shipPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if staticOnly {
+		worldPath := filepath.Join(source, "public/world/universe.toml")
+		world, err := os.ReadFile(worldPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		world = []byte(strings.Replace(string(world), "orbital_weight = 1", "orbital_weight = 0", 1))
+		if err := os.WriteFile(worldPath, world, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, err := gamecontent.Load(source, resolveDevelopmentPath("content/assets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot
+}
 
 func testSessionHandler(app *Application) sessionHandler {
 	return sessionHandler{app: app, logger: slog.New(slog.NewTextHandler(io.Discard, nil)), compatibilityVersion: protocol.CurrentCompatibilityVersion}

@@ -51,13 +51,23 @@ type AsteroidFamilyWeight struct {
 }
 
 type World struct {
-	ID             string  `toml:"id"`
-	StationID      string  `toml:"station_id"`
-	StationName    string  `toml:"station_name"`
-	StationVisual  string  `toml:"station_visual"`
-	StationX       float64 `toml:"station_x"`
-	StationY       float64 `toml:"station_y"`
-	SafeZoneRadius float64 `toml:"safe_zone_radius"`
+	ID                      string                  `toml:"id"`
+	StationID               string                  `toml:"station_id"`
+	StationName             string                  `toml:"station_name"`
+	StationVisual           string                  `toml:"station_visual"`
+	StationX                float64                 `toml:"station_x"`
+	StationY                float64                 `toml:"station_y"`
+	SafeZoneRadius          float64                 `toml:"safe_zone_radius"`
+	AsteroidFieldGeneration AsteroidFieldGeneration `toml:"asteroid_field_generation"`
+}
+
+type AsteroidFieldGeneration struct {
+	MinAsteroids           uint32  `toml:"min_asteroids"`
+	MaxAsteroids           uint32  `toml:"max_asteroids"`
+	PlacementMarginRatio   float64 `toml:"placement_margin_ratio"`
+	MinimumSeparationRatio float64 `toml:"minimum_separation_ratio"`
+	StaticWeight           float64 `toml:"static_weight"`
+	OrbitalWeight          float64 `toml:"orbital_weight"`
 }
 
 type AsteroidFamily struct {
@@ -67,18 +77,17 @@ type AsteroidFamily struct {
 }
 
 type Asteroid struct {
-	ID             string  `toml:"id"`
-	FamilyID       string  `toml:"family_id"`
-	Motion         string  `toml:"motion"`
-	X              float64 `toml:"x"`
-	Y              float64 `toml:"y"`
-	SemiMajorAxis  float64 `toml:"semi_major_axis"`
-	SemiMinorAxis  float64 `toml:"semi_minor_axis"`
-	PeriodSeconds  float64 `toml:"period_seconds"`
-	PhaseRadians   float64 `toml:"phase_radians"`
-	MaxHP          uint32  `toml:"max_hp"`
-	Resistance     float64 `toml:"resistance"`
-	RespawnSeconds float64 `toml:"respawn_seconds"`
+	ID               string  `toml:"id"`
+	FamilyID         string  `toml:"family_id"`
+	Motion           string  `toml:"motion"`
+	GenerationWeight float64 `toml:"generation_weight"`
+	SemiMajorAxis    float64 `toml:"semi_major_axis"`
+	SemiMinorAxis    float64 `toml:"semi_minor_axis"`
+	PeriodSeconds    float64 `toml:"period_seconds"`
+	PhaseRadians     float64 `toml:"phase_radians"`
+	MaxHP            uint32  `toml:"max_hp"`
+	Resistance       float64 `toml:"resistance"`
+	RespawnSeconds   float64 `toml:"respawn_seconds"`
 }
 
 type Resource struct {

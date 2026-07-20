@@ -5,3 +5,12 @@ station_visual = "images/stations/central.png"
 station_x = 0
 station_y = 0
 safe_zone_radius = 6000
+
+# PLACEHOLDER: deterministic field-generation values await designer review in #90.
+[asteroid_field_generation]
+min_asteroids = 5
+max_asteroids = 9
+placement_margin_ratio = 0.08
+minimum_separation_ratio = 0.12
+static_weight = 3
+orbital_weight = 1

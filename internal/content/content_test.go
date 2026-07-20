@@ -86,6 +86,44 @@ func TestLoadRejectsIncompleteOrbitalAsteroid(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsImpossibleAsteroidFieldGeneration(t *testing.T) {
+	root, assets := writeFixture(t, "starter")
+	path := filepath.Join(root, "public/world/universe.toml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.Replace(string(data), "max_asteroids = 4", "max_asteroids = 100", 1))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load(root, assets)
+	if err == nil || !strings.Contains(err.Error(), "cannot fit within the placement margin") {
+		t.Fatalf("Load() error = %v", err)
+	}
+}
+
+func TestLoadRejectsGeneratedFamilyWithoutHiddenLootTable(t *testing.T) {
+	root, assets := writeFixture(t, "starter")
+	familyPath := filepath.Join(root, "public/asteroid_families/empty.toml")
+	if err := os.WriteFile(familyPath, []byte("id = \"empty\"\nname = \"Empty\"\nvisual = \"asteroids/empty.png\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	biomePath := filepath.Join(root, "public/biomes/safe.toml")
+	data, err := os.ReadFile(biomePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.Replace(string(data), "family_id = \"foundation\"", "family_id = \"empty\"", 1))
+	if err := os.WriteFile(biomePath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load(root, assets)
+	if err == nil || !strings.Contains(err.Error(), `generated asteroid family "empty" has no hidden loot table`) {
+		t.Fatalf("Load() error = %v", err)
+	}
+}
+
 func TestActivatorReplacesOnlyAtBoundaryAndRejectsIncompatibleContent(t *testing.T) {
 	initial := fixtureSnapshot("one", 3)
 	activator, err := NewActivator(initial, 3)
@@ -155,9 +193,9 @@ func writeFixture(t *testing.T, shipID string) (string, string) {
 		"public/content.toml":                      "compatibility_version = 3\n",
 		"public/ships/starter.toml":                "id = \"" + shipID + "\"\nname = \"Starter\"\ndescription = \"Balanced\"\nrole = \"generalist\"\nvisual = \"ships/starter.png\"\nspeed = 1\ncargo_capacity = 1\nbattery_capacity = 1\nmax_hull = 1\nenergy_regeneration = 1\nmining_speed = 1\nmining_energy_per_second = 1\nmining_range = 1\ndrill_strength = 1\nradiation_resistance = 0\ninsurance_mode = \"unlimited\"\nrecovery_hull_percent = 0.1\nrecovery_energy_percent = 0.1\n",
 		"public/biomes/safe.toml":                  "id = \"safe\"\nname = \"Safe\"\nbackground = \"biomes/safe.png\"\nexploration_significance = \"First expeditions\"\nradiation = 0\nmin_distance = 0\nmax_distance = 1000\ndirection_degrees = 0\narc_degrees = 360\n[[asteroid_family]]\nfamily_id = \"foundation\"\nweight = 1\n",
-		"public/world/universe.toml":               "id = \"shared-universe\"\nstation_id = \"central\"\nstation_name = \"Central\"\nstation_visual = \"stations/central.png\"\nsafe_zone_radius = 100\n",
+		"public/world/universe.toml":               "id = \"shared-universe\"\nstation_id = \"central\"\nstation_name = \"Central\"\nstation_visual = \"stations/central.png\"\nsafe_zone_radius = 100\n[asteroid_field_generation]\nmin_asteroids = 2\nmax_asteroids = 4\nplacement_margin_ratio = 0.1\nminimum_separation_ratio = 0.2\nstatic_weight = 1\norbital_weight = 0\n",
 		"public/asteroid_families/foundation.toml": "id = \"foundation\"\nname = \"Foundation\"\nvisual = \"asteroids/foundation.png\"\n",
-		"public/asteroids/foundation.toml":         "id = \"foundation-static\"\nfamily_id = \"foundation\"\nx = 1\ny = 0\nmax_hp = 10\nresistance = 1\nrespawn_seconds = 5\n",
+		"public/asteroids/foundation.toml":         "id = \"foundation-static\"\nfamily_id = \"foundation\"\ngeneration_weight = 1\nmax_hp = 10\nresistance = 1\nrespawn_seconds = 5\n",
 		"public/resources/ferrite.toml":            "id = \"ferrite\"\nname = \"Ferrite\"\nicon = \"resources/ferrite.png\"\ncredit_value = 1\n",
 		"public/achievements/first.toml":           "id = \"first\"\nname = \"First\"\ndescription = \"First\"\nicon = \"achievements/first.png\"\ncondition = \"discoveries\"\nthreshold = 1\n",
 		"server/loot_tables/foundation.toml":       "id = \"foundation\"\nasteroid_family_id = \"foundation\"\n[[entry]]\nresource_id = \"ferrite\"\nweight = 7\n",

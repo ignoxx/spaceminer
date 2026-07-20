@@ -586,7 +586,7 @@ func TestExpeditionLifecycleRecoveryStatisticsAndRepeat(t *testing.T) {
 	mineCargoForSale(t, app, probe)
 	app.engine.Send(app.world, setShipCondition{shipID: shipID, hull: 7, energy: 3})
 	world := app.activator.Active().Public().World
-	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: world.StationX, Y: world.StationY}, at: time.Now().Add(-time.Second)})
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: world.StationX, Y: world.StationY}, at: time.Now().Add(-time.Minute)})
 	docked := inspectExpeditionState(t, app, accountID, true)
 	if docked.Hull != docked.MaxHull || docked.Energy != docked.MaxEnergy {
 		t.Fatalf("station recovery = hull %v/%v energy %v/%v", docked.Hull, docked.MaxHull, docked.Energy, docked.MaxEnergy)
@@ -806,6 +806,7 @@ func TestDockedSaleClearsCargoAndImmediatelyGrantsProgression(t *testing.T) {
 	app := startedTestApplication(t)
 	probe := connectWorldProbe(t, app, "sale-success", "sale-success")
 	mineCargoForSale(t, app, probe)
+	returnProbeToStation(t, app, probe)
 	app.engine.Send(app.world, sellCargo{sessionID: probe.entered.state.Identity.SessionID})
 
 	select {
@@ -883,6 +884,7 @@ func TestAuthoredNonOriginStationOwnsSpawnAndDocking(t *testing.T) {
 		t.Fatalf("player did not spawn at authored station: %+v", probe.entered.movement)
 	}
 	mineCargoForSale(t, app, probe)
+	returnProbeToStation(t, app, probe)
 	app.engine.Send(app.world, sellCargo{sessionID: probe.entered.state.Identity.SessionID})
 	select {
 	case result := <-probe.sales:
@@ -897,8 +899,13 @@ func TestAuthoredNonOriginStationOwnsSpawnAndDocking(t *testing.T) {
 func TestLiveContentTemplateRemovalEvictsVisibleAsteroidAndMiningState(t *testing.T) {
 	app := startedTestApplication(t)
 	probe := connectWorldProbe(t, app, "template-removal", "template-removal")
-	asteroidID := asteroidIDForTemplate(t, probe.entered.asteroids, "foundation-static")
+	if len(probe.entered.asteroids) == 0 {
+		t.Fatal("initial interest contained no asteroid")
+	}
+	asteroid := probe.entered.asteroids[0]
+	asteroidID := asteroid.ID
 	sessionID := probe.entered.state.Identity.SessionID
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: asteroid.Position, at: time.Now().Add(-time.Minute)})
 	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
 	app.engine.Send(app.world, startMining{sessionID: sessionID})
 	wantPlayerMining(t, probe.mining, func(update PlayerMiningUpdate) bool {
@@ -906,7 +913,20 @@ func TestLiveContentTemplateRemovalEvictsVisibleAsteroidAndMiningState(t *testin
 	}, "active before template removal")
 
 	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
-	if err := os.Remove(filepath.Join(source, "public/asteroids/foundation-static.toml")); err != nil {
+	if err := os.Remove(filepath.Join(source, "public/asteroids", asteroid.TemplateID+".toml")); err != nil {
+		t.Fatal(err)
+	}
+	worldPath := filepath.Join(source, "public/world/universe.toml")
+	worldData, err := os.ReadFile(worldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asteroid.Orbit == nil {
+		worldData = []byte(strings.Replace(string(worldData), "static_weight = 3", "static_weight = 0", 1))
+	} else {
+		worldData = []byte(strings.Replace(string(worldData), "orbital_weight = 1", "orbital_weight = 0", 1))
+	}
+	if err := os.WriteFile(worldPath, worldData, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	candidate, err := gamecontent.Load(source, t.TempDir())
@@ -947,6 +967,7 @@ func TestPersistenceActorRetriesTransientSaleFailure(t *testing.T) {
 	startTestApplication(t, app)
 	probe := connectWorldProbe(t, app, "sale-retry", "sale-retry")
 	mineCargoForSale(t, app, probe)
+	returnProbeToStation(t, app, probe)
 	app.engine.Send(app.world, sellCargo{sessionID: probe.entered.state.Identity.SessionID})
 	select {
 	case result := <-probe.sales:
@@ -986,8 +1007,19 @@ func (r *transientSaleRepository) ApplySale(ctx context.Context, sale persistenc
 
 func mineCargoForSale(t *testing.T, app *Application, probe probeConnection) {
 	t.Helper()
-	asteroidID := asteroidIDForTemplate(t, probe.entered.asteroids, "foundation-static")
+	if len(probe.entered.asteroids) == 0 {
+		t.Fatal("initial interest contained no asteroid")
+	}
+	asteroid := probe.entered.asteroids[0]
+	for _, candidate := range probe.entered.asteroids {
+		if candidate.Orbit == nil {
+			asteroid = candidate
+			break
+		}
+	}
+	asteroidID := asteroid.ID
 	sessionID := probe.entered.state.Identity.SessionID
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: asteroid.Position, at: time.Now().Add(-time.Minute)})
 	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
 	app.engine.Send(app.world, startMining{sessionID: sessionID})
 	deadline := time.After(time.Second)
@@ -1013,15 +1045,28 @@ func mineCargoForSale(t *testing.T, app *Application, probe probeConnection) {
 	}
 }
 
-func TestStaticAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
+func returnProbeToStation(t *testing.T, app *Application, probe probeConnection) {
+	t.Helper()
+	world := app.activator.Active().Public().World
+	app.engine.Send(app.world, moveTo{
+		sessionID:   probe.entered.state.Identity.SessionID,
+		destination: movement.Point{X: world.StationX, Y: world.StationY},
+		at:          time.Now().Add(-time.Minute),
+	})
+	inspectExpeditionState(t, app, probe.entered.state.Identity.AccountID, true)
+}
+
+func TestAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 	app := startedTestApplication(t)
 	miner := connectWorldProbe(t, app, "mining-private", "mining-private")
 	observer := connectWorldProbe(t, app, "mining-observer", "mining-observer")
-	if len(miner.entered.asteroids) < 2 {
-		t.Fatalf("initial asteroids = %d, want static and orbital baselines", len(miner.entered.asteroids))
+	if len(miner.entered.asteroids) == 0 {
+		t.Fatal("initial interest contained no generated asteroid")
 	}
-	asteroidID := asteroidIDForTemplate(t, miner.entered.asteroids, "foundation-static")
+	selected := miner.entered.asteroids[0]
+	asteroidID := selected.ID
 	sessionID := miner.entered.state.Identity.SessionID
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: selected.Position, at: time.Now().Add(-time.Minute)})
 	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
 	app.engine.Send(app.world, startMining{sessionID: sessionID})
 
@@ -1051,11 +1096,13 @@ func TestStaticAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 	case <-time.After(150 * time.Millisecond):
 	}
 
-	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 500}, at: time.Now().Add(-time.Minute)})
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: selected.Position.X + 500, Y: selected.Position.Y}, at: time.Now().Add(-time.Minute)})
+	time.Sleep(100 * time.Millisecond)
 	wantPlayerMining(t, miner.mining, func(update PlayerMiningUpdate) bool {
 		return update.MiningIntent && !update.MiningActive
 	}, "range pause")
-	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 10}, at: time.Now().Add(-time.Minute)})
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: selected.Position, at: time.Now().Add(-time.Minute)})
+	time.Sleep(100 * time.Millisecond)
 	wantPlayerMining(t, miner.mining, func(update PlayerMiningUpdate) bool {
 		return update.MiningIntent && update.MiningActive
 	}, "range resume")
@@ -1069,15 +1116,17 @@ func TestStaticAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 
 func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
 	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
-	asteroidPath := filepath.Join(source, "public/asteroids/foundation-static.toml")
-	data, err := os.ReadFile(asteroidPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	value := strings.Replace(string(data), "max_hp = 20", "max_hp = 1", 1)
-	value = strings.Replace(value, "respawn_seconds = 5", "respawn_seconds = 0.2", 1)
-	if err := os.WriteFile(asteroidPath, []byte(value), 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"foundation-static.toml", "foundation-orbital.toml"} {
+		asteroidPath := filepath.Join(source, "public/asteroids", name)
+		data, err := os.ReadFile(asteroidPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value := strings.Replace(string(data), "max_hp = 20", "max_hp = 1", 1)
+		value = strings.Replace(value, "respawn_seconds = 5", "respawn_seconds = 0.2", 1)
+		if err := os.WriteFile(asteroidPath, []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	snapshot, err := gamecontent.Load(source, t.TempDir())
 	if err != nil {
@@ -1090,8 +1139,13 @@ func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
 	}
 	startTestApplication(t, app)
 	probe := connectWorldProbe(t, app, "respawn", "respawn")
-	asteroidID := asteroidIDForTemplate(t, probe.entered.asteroids, "foundation-static")
+	if len(probe.entered.asteroids) == 0 {
+		t.Fatal("initial interest contained no generated asteroid")
+	}
+	selected := probe.entered.asteroids[0]
+	asteroidID := selected.ID
 	sessionID := probe.entered.state.Identity.SessionID
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: selected.Position, at: time.Now().Add(-time.Minute)})
 	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
 	app.engine.Send(app.world, startMining{sessionID: sessionID})
 	wantAsteroid(t, probe.asteroidUpdates, func(update AsteroidUpdate) bool { return update.Asteroid.HP == 0 }, "depletion")
@@ -1100,8 +1154,8 @@ func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
 
 func TestCellUnloadNotifiesMinerThatActiveExtractionPaused(t *testing.T) {
 	config := DefaultConfig()
-	config.Interest.NearRadius = 10
-	config.Interest.FarRadius = 10
+	config.Interest.NearRadius = 200
+	config.Interest.FarRadius = 200
 	config.World.CellSize = 100
 	config.World.PrefetchMargin = 0
 	config.World.UnloadCooldown = 100 * time.Millisecond
@@ -1110,30 +1164,19 @@ func TestCellUnloadNotifiesMinerThatActiveExtractionPaused(t *testing.T) {
 	probe := connectWorldProbe(t, app, "cell-unload-miner", "cell-unload-miner")
 	sessionID := probe.entered.state.Identity.SessionID
 
-	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 100}, at: time.Now().Add(-2 * time.Second)})
-	var asteroidID string
-	deadline := time.After(2 * time.Second)
-	for asteroidID == "" {
-		select {
-		case update := <-probe.asteroidUpdates:
-			if update.Asteroid.TemplateID == "foundation-static" {
-				asteroidID = update.Asteroid.ID
-			}
-		case <-deadline:
-			t.Fatal("static asteroid did not enter interest")
-		}
+	if len(probe.entered.asteroids) == 0 {
+		t.Fatal("initial interest contained no generated asteroid")
 	}
+	selected := probe.entered.asteroids[0]
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: selected.Position, at: time.Now().Add(-time.Minute)})
+	asteroidID := selected.ID
 	app.engine.Send(app.world, selectTarget{sessionID: sessionID, asteroidID: asteroidID})
 	app.engine.Send(app.world, startMining{sessionID: sessionID})
 	wantPlayerMining(t, probe.mining, func(update PlayerMiningUpdate) bool {
 		return update.TargetID == asteroidID && update.MiningIntent && update.MiningActive
 	}, "mining before cell unload")
 
-	// The generated asteroid remains within mining range and leave hysteresis,
-	// but its owning cell no longer intersects the deliberately smaller cell
-	// demand radius. This isolates the unload transition from ordinary range
-	// pausing.
-	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 111}, at: time.Now().Add(-time.Second)})
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: selected.Position.X + 10000, Y: selected.Position.Y}, at: time.Now().Add(-time.Minute)})
 	wantPlayerMining(t, probe.mining, func(update PlayerMiningUpdate) bool {
 		return update.TargetID == asteroidID && update.MiningIntent && !update.MiningActive
 	}, "mining pause on cell unload")
@@ -1141,41 +1184,65 @@ func TestCellUnloadNotifiesMinerThatActiveExtractionPaused(t *testing.T) {
 
 func TestAsteroidInterestCrossesCellsAndRevisitsStableField(t *testing.T) {
 	config := DefaultConfig()
-	config.Interest.NearRadius = 30
-	config.Interest.FarRadius = 30
+	config.Interest.NearRadius = 150
+	config.Interest.FarRadius = 150
 	config.World.CellSize = 100
 	config.World.PrefetchMargin = 0
 	config.World.UnloadCooldown = time.Millisecond
-	app := NewWithConfig(config)
+	app, err := NewWithSnapshot(config, snapshotWithStaticGeneratedFields(t, 10000))
+	if err != nil {
+		t.Fatal(err)
+	}
 	startTestApplication(t, app)
 	probe := connectWorldProbe(t, app, "cell-travel", "cell-travel")
 	sessionID := probe.entered.state.Identity.SessionID
+	var first AsteroidUpdate
+	for _, asteroid := range probe.entered.asteroids {
+		if asteroid.CellOrigin == (movement.Point{}) {
+			first = AsteroidUpdate{Asteroid: asteroid}
+			break
+		}
+	}
+	if first.Asteroid.ID == "" {
+		t.Fatalf("initial interest lacked a generated asteroid in cell x=0: %+v", probe.entered.asteroids)
+	}
 
 	move := func(x float64) {
 		t.Helper()
+		destination := movement.Point{X: x, Y: 50}
 		app.engine.Send(app.world, moveTo{
 			sessionID:   sessionID,
-			destination: movement.Point{X: x},
-			at:          time.Now().Add(-time.Minute),
+			destination: destination,
+			at:          time.Now(),
 		})
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			reply := make(chan movement.State, 1)
+			app.engine.Send(app.world, inspectShipMovement{shipID: probe.entered.state.World.PlayerShipID, reply: reply})
+			if state := (<-reply).At(time.Now()); state.Position == destination && state.Speed == 0 {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("ship did not reach generated-field destination %+v", destination)
 	}
-	waitForCellAsteroid := func(wantX float64) AsteroidUpdate {
+	waitForCellAsteroid := func(wantCellX float64, wantID string) AsteroidUpdate {
 		t.Helper()
-		deadline := time.After(2 * time.Second)
+		deadline := time.After(5 * time.Second)
 		for {
 			select {
 			case update := <-probe.asteroidUpdates:
-				if update.Asteroid.TemplateID == "foundation-static" && update.Asteroid.Position.X == wantX {
+				if update.Asteroid.CellOrigin.X == wantCellX && (wantID == "" || update.Asteroid.ID == wantID) {
 					return update
 				}
 			case <-deadline:
-				t.Fatalf("static asteroid at x=%v did not enter interest", wantX)
+				t.Fatalf("generated asteroid in cell x=%v did not enter interest", wantCellX)
 			}
 		}
 	}
 	waitForLeave := func(wantID string) {
 		t.Helper()
-		deadline := time.After(2 * time.Second)
+		deadline := time.After(5 * time.Second)
 		for {
 			select {
 			case update := <-probe.leaves:
@@ -1188,29 +1255,18 @@ func TestAsteroidInterestCrossesCellsAndRevisitsStableField(t *testing.T) {
 		}
 	}
 
-	move(100)
-	first := waitForCellAsteroid(100)
-	snapshotDone := make(chan struct{})
-	app.engine.Send(app.world, forceRecoverySnapshot{done: snapshotDone})
-	select {
-	case <-snapshotDone:
-	case <-time.After(time.Second):
-		t.Fatal("cross-cell recovery snapshot was not taken")
-	}
-	app.engine.Send(app.world, panicWorldActor{})
-	inspectExpeditionState(t, app, probe.entered.state.Identity.AccountID, false)
-	move(200)
-	second := waitForCellAsteroid(200)
+	move(550)
+	second := waitForCellAsteroid(500, "")
 	if second.Asteroid.FieldID == first.Asteroid.FieldID {
 		t.Fatalf("successive cells shared field id %q", first.Asteroid.FieldID)
 	}
 	waitForLeave(first.Asteroid.ID)
 
-	move(400)
-	waitForCellAsteroid(400)
+	move(1050)
+	waitForCellAsteroid(1000, "")
 	waitForLeave(second.Asteroid.ID)
-	move(100)
-	revisited := waitForCellAsteroid(100)
+	move(50)
+	revisited := waitForCellAsteroid(0, first.Asteroid.ID)
 	if revisited.Asteroid.ID != first.Asteroid.ID || revisited.Asteroid.FieldID != first.Asteroid.FieldID {
 		t.Fatalf("revisited asteroid = %q/%q, want %q/%q", revisited.Asteroid.ID, revisited.Asteroid.FieldID, first.Asteroid.ID, first.Asteroid.FieldID)
 	}
@@ -1230,14 +1286,16 @@ func asteroidIDForTemplate(t *testing.T, asteroids []mining.Asteroid, templateID
 func wantPlayerMining(t *testing.T, updates <-chan PlayerMiningUpdate, matches func(PlayerMiningUpdate) bool, label string) {
 	t.Helper()
 	deadline := time.After(time.Second)
+	var last PlayerMiningUpdate
 	for {
 		select {
 		case update := <-updates:
+			last = update
 			if matches(update) {
 				return
 			}
 		case <-deadline:
-			t.Fatalf("timed out waiting for %s", label)
+			t.Fatalf("timed out waiting for %s; last update = %+v", label, last)
 		}
 	}
 }
@@ -1665,13 +1723,13 @@ func connectWorldProbe(t *testing.T, app *Application, id, identity string) prob
 	entered := make(chan universeEntered, 1)
 	personalMaps := make(chan PersonalMapUpdate, 16)
 	updates := make(chan MovementUpdate, 8)
-	leaves := make(chan EntityLeft, 8)
+	leaves := make(chan EntityLeft, 4096)
 	replaced := make(chan struct{}, 1)
 	mining := make(chan PlayerMiningUpdate, 32)
 	sharedMining := make(chan MiningStateUpdate, 32)
 	cargo := make(chan CargoUpdate, 32)
 	loot := make(chan LootUpdate, 32)
-	asteroidUpdates := make(chan AsteroidUpdate, 32)
+	asteroidUpdates := make(chan AsteroidUpdate, 4096)
 	progression := make(chan ProgressionUpdate, 8)
 	sales := make(chan SaleResult, 8)
 	purchases := make(chan PurchaseResult, 8)

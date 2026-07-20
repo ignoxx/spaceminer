@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
+	"sort"
 	"time"
 
 	"github.com/ignoxx/spaceminer/internal/mining"
@@ -26,6 +27,7 @@ type Template struct {
 	ID, FamilyID string
 	Position     movement.Point
 	Orbit        *mining.Orbit
+	Weight       float64
 	MaxHP        uint32
 	Resistance   float64
 	RespawnDelay time.Duration
@@ -48,6 +50,13 @@ type World struct {
 	ID, StationID, StationName, StationVisual string
 	Station                                   movement.Point
 	SafeZoneRadius                            float64
+	Generation                                Generation
+}
+
+type Generation struct {
+	MinAsteroids, MaxAsteroids                   uint32
+	PlacementMarginRatio, MinimumSeparationRatio float64
+	StaticWeight, OrbitalWeight                  float64
 }
 
 type Override struct {
@@ -207,6 +216,15 @@ func (m *Manager) materialize(coordinate Coordinate, now time.Time) *cellState {
 		return state
 	}
 	fieldID := stableID("field", m.config.Seed, coordinate, biome.ID)
+	if m.world.Generation.MinAsteroids > 0 {
+		m.materializeGenerated(state, coordinate, origin, biome, fieldID, now)
+		return state
+	}
+	m.materializeLegacy(state, coordinate, origin, biome, fieldID, now)
+	return state
+}
+
+func (m *Manager) materializeLegacy(state *cellState, coordinate Coordinate, origin movement.Point, biome Biome, fieldID string, now time.Time) {
 	for _, template := range m.templates {
 		id := stableEntityID(m.config.Seed, coordinate, template.ID)
 		familyID := selectFamily(m.config.Seed, coordinate, template.ID, biome.FamilyWeights)
@@ -232,7 +250,133 @@ func (m *Manager) materialize(coordinate Coordinate, now time.Time) *cellState {
 		}
 		state.asteroids[id] = asteroid
 	}
-	return state
+}
+
+func (m *Manager) materializeGenerated(state *cellState, coordinate Coordinate, origin movement.Point, biome Biome, fieldID string, now time.Time) {
+	generation := m.world.Generation
+	count := generation.MinAsteroids
+	if span := generation.MaxAsteroids - generation.MinAsteroids + 1; span > 1 {
+		count += uint32(hashValue(m.config.Seed, coordinate, "field:count") % uint64(span))
+	}
+	positions := generatedPositions(m.config, coordinate, int(count), generation)
+	for slot, relative := range positions {
+		slotID := fmt.Sprintf("slot-%06d", slot)
+		template := selectTemplate(m.config.Seed, coordinate, slotID, m.templates, generation)
+		if template == nil {
+			continue
+		}
+		id := stableEntityID(m.config.Seed, coordinate, slotID+":"+template.ID)
+		familyID := selectFamily(m.config.Seed, coordinate, slotID, biome.FamilyWeights)
+		if familyID == "" {
+			familyID = template.FamilyID
+		}
+		position := movement.Point{X: origin.X + relative.X, Y: origin.Y + relative.Y}
+		asteroid := &mining.Asteroid{
+			ID: id, TemplateID: template.ID, FamilyID: familyID, BiomeID: biome.ID, FieldID: fieldID,
+			Position: position, CellOrigin: origin, MaxHP: template.MaxHP, HP: template.MaxHP,
+			Resistance: template.Resistance, RespawnDelay: template.RespawnDelay,
+		}
+		if template.Orbit != nil {
+			orbit := *template.Orbit
+			orbit.Center = position
+			asteroid.Orbit = &orbit
+			asteroid.UpdatePosition(now)
+		}
+		if override, exists := m.overrides[id]; exists {
+			asteroid.HP = min(override.HP, asteroid.MaxHP)
+			asteroid.RespawnAt = override.RespawnAt
+			asteroid.Respawn(now)
+		}
+		state.asteroids[id] = asteroid
+	}
+}
+
+func selectTemplate(seed uint64, coordinate Coordinate, salt string, templates []Template, generation Generation) *Template {
+	motionChoice := unitHash(seed, coordinate, salt+":motion") * (generation.StaticWeight + generation.OrbitalWeight)
+	wantOrbital := motionChoice >= generation.StaticWeight
+	var total float64
+	for i := range templates {
+		if (templates[i].Orbit != nil) == wantOrbital {
+			total += templates[i].Weight
+		}
+	}
+	if total <= 0 {
+		return nil
+	}
+	choice := unitHash(seed, coordinate, salt+":template") * total
+	for i := range templates {
+		if (templates[i].Orbit != nil) != wantOrbital {
+			continue
+		}
+		if choice < templates[i].Weight {
+			return &templates[i]
+		}
+		choice -= templates[i].Weight
+	}
+	return nil
+}
+
+func generatedPositions(config Config, coordinate Coordinate, count int, generation Generation) []movement.Point {
+	margin := generation.PlacementMarginRatio * config.CellSize
+	separation := generation.MinimumSeparationRatio * config.CellSize
+	usable := config.CellSize - 2*margin
+	positions := make([]movement.Point, 0, count)
+	for slot := 0; slot < count; slot++ {
+		accepted := false
+		for attempt := 0; attempt < 64; attempt++ {
+			salt := fmt.Sprintf("slot-%06d:position:%02d", slot, attempt)
+			candidate := movement.Point{
+				X: margin + unitHash(config.Seed, coordinate, salt+":x")*usable,
+				Y: margin + unitHash(config.Seed, coordinate, salt+":y")*usable,
+			}
+			if separated(candidate, positions, separation) {
+				positions = append(positions, candidate)
+				accepted = true
+				break
+			}
+		}
+		if !accepted {
+			return generatedGridPositions(config, coordinate, count, generation)
+		}
+	}
+	return positions
+}
+
+func generatedGridPositions(config Config, coordinate Coordinate, count int, generation Generation) []movement.Point {
+	margin := generation.PlacementMarginRatio * config.CellSize
+	separation := generation.MinimumSeparationRatio * config.CellSize
+	usable := config.CellSize - 2*margin
+	axisCount := int(math.Floor(usable/separation)) + 1
+	candidates := make([]movement.Point, 0, axisCount*axisCount)
+	for y := 0; y < axisCount; y++ {
+		for x := 0; x < axisCount; x++ {
+			candidates = append(candidates, movement.Point{X: margin + float64(x)*separation, Y: margin + float64(y)*separation})
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		left := hashValue(config.Seed, coordinate, fmt.Sprintf("grid:%f:%f", candidates[i].X, candidates[i].Y))
+		right := hashValue(config.Seed, coordinate, fmt.Sprintf("grid:%f:%f", candidates[j].X, candidates[j].Y))
+		if left == right {
+			if candidates[i].Y == candidates[j].Y {
+				return candidates[i].X < candidates[j].X
+			}
+			return candidates[i].Y < candidates[j].Y
+		}
+		return left < right
+	})
+	if count > len(candidates) {
+		count = len(candidates)
+	}
+	return candidates[:count]
+}
+
+func separated(candidate movement.Point, positions []movement.Point, minimum float64) bool {
+	for _, position := range positions {
+		if math.Hypot(candidate.X-position.X, candidate.Y-position.Y) < minimum {
+			return false
+		}
+	}
+	return true
 }
 
 func selectFamily(seed uint64, coordinate Coordinate, salt string, weights []FamilyWeight) string {
@@ -243,8 +387,7 @@ func selectFamily(seed uint64, coordinate Coordinate, salt string, weights []Fam
 	if total <= 0 {
 		return ""
 	}
-	hash := hashValue(seed, coordinate, salt+":family")
-	choice := (float64(hash>>11) / float64(uint64(1)<<53)) * total
+	choice := unitHash(seed, coordinate, salt+":family") * total
 	for _, weight := range weights {
 		if choice < weight.Weight {
 			return weight.FamilyID
@@ -252,6 +395,10 @@ func selectFamily(seed uint64, coordinate Coordinate, salt string, weights []Fam
 		choice -= weight.Weight
 	}
 	return weights[len(weights)-1].FamilyID
+}
+
+func unitHash(seed uint64, coordinate Coordinate, salt string) float64 {
+	return float64(hashValue(seed, coordinate, salt)>>11) / float64(uint64(1)<<53)
 }
 
 func cellsIntersectingCircle(center movement.Point, radius, size float64) map[Coordinate]struct{} {

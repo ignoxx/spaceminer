@@ -192,6 +192,42 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 	if public.World.StationName == "" || public.World.SafeZoneRadius <= 0 {
 		problems = append(problems, "world: station_name and positive safe_zone_radius are required")
 	}
+	generation := public.World.AsteroidFieldGeneration
+	generationNumbers := []float64{
+		generation.PlacementMarginRatio,
+		generation.MinimumSeparationRatio,
+		generation.StaticWeight,
+		generation.OrbitalWeight,
+	}
+	finiteGeneration := true
+	for _, number := range generationNumbers {
+		if math.IsNaN(number) || math.IsInf(number, 0) {
+			finiteGeneration = false
+			break
+		}
+	}
+	if !finiteGeneration {
+		problems = append(problems, "world asteroid_field_generation: ratios and weights must be finite")
+	} else {
+		if generation.MinAsteroids == 0 || generation.MaxAsteroids < generation.MinAsteroids {
+			problems = append(problems, "world asteroid_field_generation: min_asteroids must be positive and no greater than max_asteroids")
+		}
+		if generation.PlacementMarginRatio < 0 || generation.PlacementMarginRatio >= .5 {
+			problems = append(problems, "world asteroid_field_generation: placement_margin_ratio must be in [0,0.5)")
+		}
+		if generation.MinimumSeparationRatio <= 0 {
+			problems = append(problems, "world asteroid_field_generation: minimum_separation_ratio must be positive")
+		}
+		if generation.StaticWeight < 0 || generation.OrbitalWeight < 0 || generation.StaticWeight+generation.OrbitalWeight <= 0 {
+			problems = append(problems, "world asteroid_field_generation: motion weights must be non-negative with a positive total")
+		}
+		usable := 1 - 2*generation.PlacementMarginRatio
+		axisCapacity := uint64(math.Floor(usable/generation.MinimumSeparationRatio)) + 1
+		requiredAxis := uint64(math.Ceil(math.Sqrt(float64(generation.MaxAsteroids))))
+		if axisCapacity < requiredAxis {
+			problems = append(problems, "world asteroid_field_generation: max_asteroids cannot fit within the placement margin at the minimum separation")
+		}
+	}
 	problems = append(problems, validateVisual("station", public.World.StationID, public.World.StationVisual)...)
 	for _, value := range public.AsteroidFamilies {
 		checkID("asteroid family", value.ID, families)
@@ -210,6 +246,7 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 			}
 		}
 	}
+	motionTemplates := make(map[string]int)
 	for _, value := range public.Asteroids {
 		checkID("asteroid", value.ID, asteroids)
 		if _, exists := families[value.FamilyID]; !exists {
@@ -218,10 +255,10 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		if value.MaxHP == 0 || value.Resistance <= 0 || value.RespawnSeconds <= 0 {
 			problems = append(problems, fmt.Sprintf("asteroid %q: max_hp, resistance, and respawn_seconds must be positive", value.ID))
 		}
-		values := []float64{value.X, value.Y, value.SemiMajorAxis, value.SemiMinorAxis, value.PeriodSeconds, value.PhaseRadians}
+		values := []float64{value.GenerationWeight, value.SemiMajorAxis, value.SemiMinorAxis, value.PeriodSeconds, value.PhaseRadians}
 		for _, number := range values {
 			if math.IsNaN(number) || math.IsInf(number, 0) {
-				problems = append(problems, fmt.Sprintf("asteroid %q: coordinates and orbit parameters must be finite", value.ID))
+				problems = append(problems, fmt.Sprintf("asteroid %q: generation weight and orbit parameters must be finite", value.ID))
 				break
 			}
 		}
@@ -237,6 +274,21 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		default:
 			problems = append(problems, fmt.Sprintf("asteroid %q: motion must be static or orbital", value.ID))
 		}
+		if value.GenerationWeight <= 0 {
+			problems = append(problems, fmt.Sprintf("asteroid %q: generation_weight must be positive", value.ID))
+		} else {
+			motion := value.Motion
+			if motion == "" {
+				motion = "static"
+			}
+			motionTemplates[motion]++
+		}
+	}
+	if generation.StaticWeight > 0 && motionTemplates["static"] == 0 {
+		problems = append(problems, "world asteroid_field_generation: positive static_weight requires a static asteroid template")
+	}
+	if generation.OrbitalWeight > 0 && motionTemplates["orbital"] == 0 {
+		problems = append(problems, "world asteroid_field_generation: positive orbital_weight requires an orbital asteroid template")
 	}
 	for _, value := range public.Resources {
 		checkID("resource", value.ID, resources)
@@ -301,6 +353,13 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 	for _, asteroid := range public.Asteroids {
 		if _, exists := lootFamilies[asteroid.FamilyID]; !exists {
 			problems = append(problems, fmt.Sprintf("asteroid %q: family %q has no hidden loot table", asteroid.ID, asteroid.FamilyID))
+		}
+	}
+	for _, biome := range public.Biomes {
+		for _, weight := range biome.FamilyWeights {
+			if _, exists := lootFamilies[weight.FamilyID]; !exists {
+				problems = append(problems, fmt.Sprintf("biome %q: generated asteroid family %q has no hidden loot table", biome.ID, weight.FamilyID))
+			}
 		}
 	}
 	return problems

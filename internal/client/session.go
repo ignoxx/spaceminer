@@ -519,7 +519,7 @@ func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicC
 		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.Id, Name: v.Name, Visual: v.Visual})
 	}
 	for _, v := range value.Asteroids {
-		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.Id, FamilyID: v.FamilyId, Motion: v.Motion, X: v.X, Y: v.Y, SemiMajorAxis: v.SemiMajorAxis, SemiMinorAxis: v.SemiMinorAxis, PeriodSeconds: v.PeriodSeconds, PhaseRadians: v.PhaseRadians, MaxHP: v.MaxHp, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
+		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.Id, FamilyID: v.FamilyId, Motion: v.Motion, GenerationWeight: v.GenerationWeight, SemiMajorAxis: v.SemiMajorAxis, SemiMinorAxis: v.SemiMinorAxis, PeriodSeconds: v.PeriodSeconds, PhaseRadians: v.PhaseRadians, MaxHP: v.MaxHp, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
 	}
 	for _, v := range value.Resources {
 		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.Id, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})
@@ -535,7 +535,15 @@ func mapWorldDefinition(value *spaceminerpb.WorldDefinition) session.WorldDefini
 		return session.WorldDefinition{}
 	}
 	station := movement.Dequantize(value.Station.X, value.Station.Y)
-	return session.WorldDefinition{ID: value.Id, StationID: value.StationId, StationName: value.StationName, StationVisual: value.StationVisual, StationX: station.X, StationY: station.Y, SafeZoneRadius: value.SafeZoneRadius}
+	result := session.WorldDefinition{ID: value.Id, StationID: value.StationId, StationName: value.StationName, StationVisual: value.StationVisual, StationX: station.X, StationY: station.Y, SafeZoneRadius: value.SafeZoneRadius}
+	if generation := value.AsteroidFieldGeneration; generation != nil {
+		result.AsteroidFieldGeneration = session.AsteroidFieldGeneration{
+			MinAsteroids: generation.MinAsteroids, MaxAsteroids: generation.MaxAsteroids,
+			PlacementMarginRatio: generation.PlacementMarginRatio, MinimumSeparationRatio: generation.MinimumSeparationRatio,
+			StaticWeight: generation.StaticWeight, OrbitalWeight: generation.OrbitalWeight,
+		}
+	}
+	return result
 }
 
 func mapWorldSnapshot(value *spaceminerpb.WorldSnapshot) session.WorldSnapshot {
