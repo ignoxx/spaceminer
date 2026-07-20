@@ -18,8 +18,11 @@ least 150 ms, preserving the position already rendered at delivery. A rapid
 destination reversal can create a larger expected discrepancy because the
 remote client continued along the superseded trajectory during transit; that
 intent replacement is also interpolated, with correction speed capped at 420
-game units per second. Idle states still snap directly, and severe divergence
-on an unchanged trajectory still corrects decisively as required by ADR 0012.
+game units per second. When travel ends, the authoritative state becomes idle
+immediately while any remaining visual offset settles under the same correction
+speed bound; this prevents an arrival update from exposing a release-time snap.
+Severe divergence on an unchanged moving trajectory still corrects decisively as
+required by ADR 0012.
 
 The profile is an automated behavior boundary, not a substitute for the deferred
 two-client rendered laptop playtest tracked separately in issue #78.

@@ -164,13 +164,9 @@ func (f *Flight) reconcileRemote(previous, rendered, server movement.State, now 
 	f.State = server
 	f.clearRenderOffset()
 	switch {
-	case server.Speed == 0 || (errorDistance >= SevereCorrectionDistance && !destinationReplaced):
-		kind := CorrectionSevereSnap
-		if server.Speed == 0 {
-			kind = CorrectionIdleSnap
-		}
-		f.recordCorrection(errorDistance, errorDistance, kind)
-	case errorDistance >= ModerateCorrectionDistance || destinationReplaced:
+	case server.Speed > 0 && errorDistance >= SevereCorrectionDistance && !destinationReplaced:
+		f.recordCorrection(errorDistance, errorDistance, CorrectionSevereSnap)
+	case errorDistance >= ModerateCorrectionDistance || destinationReplaced || server.Speed == 0 && errorDistance > 0:
 		f.renderOffset = movement.Point{X: errorX, Y: errorY}
 		f.renderOffsetAt = now
 		f.renderOffsetFor = max(RemoteCorrectionDuration, time.Duration(errorDistance/MaximumRemoteCorrectionSpeed*float64(time.Second)))
