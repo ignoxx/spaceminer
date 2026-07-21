@@ -714,9 +714,6 @@ func (g *game) applyStationState(state *spaceminerpb.StationState) {
 }
 
 func (g *game) applyExpeditionSummary(summary *spaceminerpb.ExpeditionSummary) {
-	if summary == nil {
-		return
-	}
 	g.expeditionSummary = summary
 	g.saleResult = nil
 	g.stationTab = 1

@@ -428,8 +428,8 @@ func TestReturnedExpeditionOpensOpaqueSummaryAtSupportedSizes(t *testing.T) {
 	summary := &spaceminerpb.ExpeditionSummary{ExpeditionNumber: 8, ShipId: "starter"}
 	g.applyExpeditionSummary(summary)
 
-	if !g.stationOpen || g.stationTab != 1 || g.expeditionSummary != summary {
-		t.Fatalf("returned workspace open=%v tab=%d summary=%p, want open RETURN %p", g.stationOpen, g.stationTab, g.expeditionSummary, summary)
+	if !g.stationOpen || g.stationTab != 1 || g.expeditionSummary == nil || g.expeditionSummary.ExpeditionNumber != 8 || g.expeditionSummary.ShipId != "starter" {
+		t.Fatalf("returned workspace open=%v tab=%d summary=%+v, want open RETURN expedition 8", g.stationOpen, g.stationTab, g.expeditionSummary)
 	}
 	if g.saleResult != nil {
 		t.Fatal("new expedition summary retained the previous expedition sale result")
@@ -439,15 +439,23 @@ func TestReturnedExpeditionOpensOpaqueSummaryAtSupportedSizes(t *testing.T) {
 		t.Fatalf("station workspace fill = %+v, want original colour with opaque alpha", got)
 	}
 
-	for _, size := range [][2]int{{1280, 720}, {1506, 947}, {2560, 1440}} {
+	viewports := []struct {
+		name          string
+		width, height int
+	}{
+		{name: "minimum supported", width: 1280, height: 720},
+		{name: "reported Retina logical viewport", width: 1506, height: 947},
+		{name: "reference supported", width: 2560, height: 1440},
+	}
+	for _, viewport := range viewports {
 		for _, scale := range []float64{.75, 1, 1.5} {
-			layout := layoutFor(size[0], size[1], scale)
+			layout := layoutFor(viewport.width, viewport.height, scale)
 			station := layout.Station
-			if station.x < 0 || station.y < 0 || station.x+station.width > float32(size[0]) || station.y+station.height > float32(size[1]) {
-				t.Fatalf("%dx%d scale %.2f returned station outside viewport: %+v", size[0], size[1], scale, station)
+			if station.x < 0 || station.y < 0 || station.x+station.width > float32(viewport.width) || station.y+station.height > float32(viewport.height) {
+				t.Fatalf("%s %dx%d scale %.2f returned station outside viewport: %+v", viewport.name, viewport.width, viewport.height, scale, station)
 			}
 			if !g.uiAt(station.x+station.width/2, station.y+station.height/2, layout) {
-				t.Fatalf("%dx%d scale %.2f returned station did not retain modal input ownership", size[0], size[1], scale)
+				t.Fatalf("%s %dx%d scale %.2f returned station did not retain modal input ownership", viewport.name, viewport.width, viewport.height, scale)
 			}
 		}
 	}
