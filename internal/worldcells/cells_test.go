@@ -467,6 +467,52 @@ func TestRematerializeActiveAppliesNewBiomeFactsAndPreservesDepletion(t *testing
 	}
 }
 
+func TestRematerializeActiveAppliesNewBeltGeometry(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 1000, InterestRadius: 1}
+	templates := []Template{{ID: "static", FamilyID: "foundation", Weight: 1, MaxHP: 10}}
+	manager := New(config, templates)
+	manager.SetWorldRules(World{Generation: Generation{
+		MinAsteroids: 12, MaxAsteroids: 12, PlacementMarginRatio: .08, MinimumSeparationRatio: .035,
+		StaticWeight: 1,
+	}}, nil)
+	now := time.Unix(10, 0)
+	manager.Reconcile([]movement.Point{{X: 500, Y: 500}}, now)
+	before := relativeAnchors(manager)
+
+	manager.SetWorldRules(World{Generation: Generation{
+		MinAsteroids: 12, MaxAsteroids: 12, PlacementMarginRatio: .08, MinimumSeparationRatio: .035,
+		BeltAsteroidRatio: .75, BeltLengthRatio: .72, BeltThicknessRatio: .10, StaticWeight: 1,
+	}}, nil)
+	change := manager.RematerializeActive(now.Add(time.Second))
+	if len(change.Loaded) != 12 {
+		t.Fatalf("rematerialized asteroids = %d, want 12", len(change.Loaded))
+	}
+	if reflect.DeepEqual(before, relativeAnchors(manager)) {
+		t.Fatal("belt rule activation retained the previous field geometry")
+	}
+}
+
+func TestBeltGeometryIsStableAcrossUnloadAndReload(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 1000, InterestRadius: 1, UnloadCooldown: time.Second}
+	manager := New(config, []Template{{ID: "static", FamilyID: "foundation", Weight: 1, MaxHP: 10}})
+	manager.SetWorldRules(World{Generation: Generation{
+		MinAsteroids: 12, MaxAsteroids: 12, PlacementMarginRatio: .08, MinimumSeparationRatio: .035,
+		BeltAsteroidRatio: .75, BeltLengthRatio: .72, BeltThicknessRatio: .10, StaticWeight: 1,
+	}}, nil)
+	now := time.Unix(10, 0)
+	manager.Reconcile([]movement.Point{{X: 500, Y: 500}}, now)
+	want := relativeAnchors(manager)
+	manager.Reconcile(nil, now.Add(time.Second))
+	manager.Reconcile(nil, now.Add(2*time.Second))
+	if len(manager.Asteroids()) != 0 {
+		t.Fatal("belt cell remained loaded after its cooldown")
+	}
+	manager.Reconcile([]movement.Point{{X: 500, Y: 500}}, now.Add(3*time.Second))
+	if got := relativeAnchors(manager); !reflect.DeepEqual(got, want) {
+		t.Fatalf("reloaded belt geometry changed:\n got %v\nwant %v", got, want)
+	}
+}
+
 func TestRematerializeActiveReportsRemovedTemplates(t *testing.T) {
 	manager := New(Config{Seed: 2, CellSize: 100, InterestRadius: 1}, []Template{{ID: "keep", MaxHP: 1}, {ID: "remove", MaxHP: 1}})
 	manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, time.Unix(1, 0))
