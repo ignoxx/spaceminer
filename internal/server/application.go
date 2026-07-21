@@ -644,8 +644,19 @@ type StationStateUpdate struct {
 type ExpeditionSummaryUpdate struct{ Summary protocol.ExpeditionSummary }
 
 const (
-	worldTickInterval = 100 * time.Millisecond
-	maxRadiationStep  = time.Second
+	worldTickInterval      = 100 * time.Millisecond
+	maxRadiationStep       = time.Second
+
+	// dockyardRepairSeconds is the number of seconds for a ship to fully
+	// repair from empty hull to max while docked at the station. The per-ship
+	// repair rate is derived as MaxHull / dockyardRepairSeconds, so all ships
+	// complete repair in the same window regardless of their hull capacity.
+	//
+	// This is a provisional balance constant tracked by issue #90 (first real
+	// MVP content tranche). When authored ship stats arrive, the repair rate
+	// should become an independent ship statistic rather than being derived
+	// from MaxHull, so designers can use repair time as a ship-personality axis.
+	dockyardRepairSeconds = 5.0
 )
 
 func sendWorld(ctx *actor.Context, world *actor.PID, metrics *serverMetrics, payload any) {
@@ -1424,6 +1435,10 @@ func (w *worldActor) stepRepair(ctx *actor.Context, elapsed time.Duration) {
 			continue
 		}
 		state := w.ships[shipID]
+		// Exact position equality is intentional: it matches the arrival
+		// condition in the world tick and in finishExpedition. A radius check
+		// would silently change docking semantics and could repair ships that
+		// are merely near the station without having docked.
 		if state.Position != w.cells.World().Station {
 			continue
 		}
