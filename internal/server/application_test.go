@@ -1129,7 +1129,7 @@ func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
 			t.Fatal(err)
 		}
 		value := strings.Replace(string(data), "max_hp = 20", "max_hp = 3", 1)
-		value = strings.Replace(value, "respawn_seconds = 5", "respawn_seconds = 0.2", 1)
+		value = strings.Replace(value, "respawn_seconds = 300", "respawn_seconds = 0.2", 1)
 		if err := os.WriteFile(asteroidPath, []byte(value), 0o600); err != nil {
 			t.Fatal(err)
 		}

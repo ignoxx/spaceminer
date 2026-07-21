@@ -53,6 +53,43 @@ func TestDepletedAsteroidIsUnavailableToConnectedHitTesting(t *testing.T) {
 	}
 }
 
+func TestAuthoritativeAsteroidLifecycleSelectsWorldAndMinimapPresentation(t *testing.T) {
+	state := &spaceminerpb.AsteroidState{AsteroidId: "asteroid", RemainingHp: 20, MaxHp: 20}
+	if got := worldPresentationForAsteroid(state); got != asteroidWorldSprite {
+		t.Fatalf("available world presentation = %v", got)
+	}
+	if got := minimapMarkerForAsteroid(state); got != asteroidMinimapAvailable {
+		t.Fatalf("available minimap marker = %v", got)
+	}
+
+	state.RemainingHp = 0
+	state.Depleted = true
+	if got := worldPresentationForAsteroid(state); got != asteroidWorldDepletedPlaceholder {
+		t.Fatalf("depleted world presentation = %v", got)
+	}
+	if got := minimapMarkerForAsteroid(state); got != asteroidMinimapDepleted {
+		t.Fatalf("depleted minimap marker = %v", got)
+	}
+
+	state.RemainingHp = state.MaxHp
+	state.Depleted = false
+	if got := worldPresentationForAsteroid(state); got != asteroidWorldSprite {
+		t.Fatalf("respawned world presentation = %v", got)
+	}
+	if got := minimapMarkerForAsteroid(state); got != asteroidMinimapAvailable {
+		t.Fatalf("respawned minimap marker = %v", got)
+	}
+}
+
+func TestDepletedWorldPlaceholderAndMinimapMarkerHaveDistinctStyles(t *testing.T) {
+	if depletedAsteroidPlaceholderLabel == "" {
+		t.Fatal("depleted world placeholder has no visible label")
+	}
+	if asteroidMinimapAvailable == asteroidMinimapDepleted {
+		t.Fatal("depleted minimap marker does not select a distinct rendering branch")
+	}
+}
+
 func TestConnectedInterestEventsAddAndRemoveAsteroidViews(t *testing.T) {
 	g := &game{
 		flights:   map[string]*gameclient.Flight{"asteroid:new-field": {}},
