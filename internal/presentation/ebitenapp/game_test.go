@@ -1108,27 +1108,95 @@ func TestWorldMapAddMarkerButtonStartsTextInput(t *testing.T) {
 	}
 }
 
+// fakeMapSaver records SaveMarker and SaveDestination calls so tests can
+// verify the submit path without a live WebSocket connection.
+type fakeMapSaver struct {
+	markers      []exploration.SavedCoordinate
+	destinations []exploration.SavedCoordinate
+}
+
+func (f *fakeMapSaver) SaveMarker(_ context.Context, value exploration.SavedCoordinate) error {
+	f.markers = append(f.markers, value)
+	return nil
+}
+
+func (f *fakeMapSaver) SaveDestination(_ context.Context, value exploration.SavedCoordinate) error {
+	f.destinations = append(f.destinations, value)
+	return nil
+}
+
 func TestWorldMapMarkerInputSubmitsAndCancels(t *testing.T) {
+	// Submit with a fake saver exercises the full save path.
+	fake := &fakeMapSaver{}
 	g := &game{
-		session:      nil,
+		saver:        fake,
 		playerShipID: "me",
 		width:        1280, height: 720,
 		settings:        DefaultSettings(),
 		worldMapOpen:    true,
 		mapMarkerTyping: true,
-		mapMarkerInput:  "camp",
+		mapMarkerInput:  "  camp  ",
 		flights:         map[string]*gameclient.Flight{"me": {State: movement.State{Position: movement.Point{X: 100, Y: 200}, UpdatedAt: time.Now()}}},
 		personalMap:     exploration.NewMap(),
 		content:         sessionContent{world: session.WorldDefinition{StationX: 0, StationY: 0}},
 	}
-	// Without a real WebSocket session the save short-circuits; verify the
-	// input is cleared and typing ends.
 	if err := g.submitMapMarkerInput(); err != nil {
 		t.Fatalf("submit: %v", err)
 	}
 	if g.mapMarkerTyping || g.mapMarkerInput != "" {
 		t.Fatalf("submit state typing=%v input=%q", g.mapMarkerTyping, g.mapMarkerInput)
 	}
+	// Both SaveMarker and SaveDestination must be called exactly once with the
+	// trimmed label, a non-empty ID, and the current ship position.
+	if len(fake.markers) != 1 {
+		t.Fatalf("SaveMarker calls = %d, want 1", len(fake.markers))
+	}
+	if len(fake.destinations) != 1 {
+		t.Fatalf("SaveDestination calls = %d, want 1", len(fake.destinations))
+	}
+	m := fake.markers[0]
+	d := fake.destinations[0]
+	if m.Label != "camp" {
+		t.Fatalf("marker label = %q, want %q", m.Label, "camp")
+	}
+	if d.Label != "camp" {
+		t.Fatalf("destination label = %q, want %q", d.Label, "camp")
+	}
+	if m.ID == "" || d.ID == "" {
+		t.Fatalf("empty ID: marker=%q destination=%q", m.ID, d.ID)
+	}
+	if m.ID != d.ID {
+		t.Fatalf("mismatched IDs: marker=%q destination=%q", m.ID, d.ID)
+	}
+	if m.Point.X != 100 || m.Point.Y != 200 {
+		t.Fatalf("marker position = (%v, %v), want (100, 200)", m.Point.X, m.Point.Y)
+	}
+	if d.Point.X != 100 || d.Point.Y != 200 {
+		t.Fatalf("destination position = (%v, %v), want (100, 200)", d.Point.X, d.Point.Y)
+	}
+
+	// Empty label short-circuits without calling the saver.
+	g.mapMarkerTyping = true
+	g.mapMarkerInput = "   "
+	g.saver = fake
+	fake.markers = nil
+	fake.destinations = nil
+	if err := g.submitMapMarkerInput(); err != nil {
+		t.Fatalf("empty-label submit: %v", err)
+	}
+	if len(fake.markers) != 0 {
+		t.Fatalf("empty label produced %d SaveMarker calls", len(fake.markers))
+	}
+
+	// Nilled saver short-circuits.
+	g.mapMarkerTyping = true
+	g.mapMarkerInput = "camp"
+	g.saver = nil
+	if err := g.submitMapMarkerInput(); err != nil {
+		t.Fatalf("nil-saver submit: %v", err)
+	}
+
+	// Cancel clears state without saving.
 	g.mapMarkerTyping = true
 	g.mapMarkerInput = "camp"
 	g.cancelMapMarkerInput()
@@ -1148,29 +1216,46 @@ func TestMinimapRightClickOpensMapAndStartsMarkerInput(t *testing.T) {
 	}
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	miniX, miniY := int(layout.Minimap.x+10), int(layout.Minimap.y+10)
-	if err := g.updatePointer(time.Now(), miniX, miniY, false, false); err != nil {
-		t.Fatalf("minimap right-click pointer: %v", err)
-	}
-	// Note: updatePointer checks ebiten input state; we cannot synthesize
-	// ebiten mouse buttons in a unit test, so we verify the branch only by
-	// calling the dedicated handler directly.
-	g.worldMapOpen = false
-	g.mapMarkerTyping = false
-	g.mapMarkerInput = ""
+	// Verify the production handleMinimapRightClick method opens the map and
+	// starts marker typing when the click lands on the minimap.
 	if err := g.handleMinimapRightClick(miniX, miniY); err != nil {
 		t.Fatalf("minimap right-click: %v", err)
 	}
 	if !g.worldMapOpen || !g.mapMarkerTyping {
 		t.Fatalf("minimap right-click did not open map and start typing: map=%v typing=%v", g.worldMapOpen, g.mapMarkerTyping)
 	}
-}
 
-func (g *game) handleMinimapRightClick(x, y int) error {
-	layout := layoutFor(g.width, g.height, g.settings.UIScale)
-	if layout.Minimap.contains(float32(x), float32(y)) {
-		g.worldMapOpen = true
-		g.mapMarkerTyping = true
-		g.mapMarkerInput = ""
+	// Settings-open guard: right-click behind the settings panel must not open
+	// the map or start marker input.
+	g2 := &game{
+		session:      &gameclient.GameSession{Initial: session.InitialState{World: session.WorldSnapshot{PlayerShipID: "me"}}},
+		playerShipID: "me",
+		width:        1280, height: 720,
+		settings:     DefaultSettings(),
+		settingsOpen: true,
+		personalMap:  exploration.NewMap(),
+		content:      sessionContent{world: session.WorldDefinition{StationX: 0, StationY: 0}},
 	}
-	return nil
+	if err := g2.handleMinimapRightClick(miniX, miniY); err != nil {
+		t.Fatalf("settings-open minimap right-click: %v", err)
+	}
+	if g2.worldMapOpen || g2.mapMarkerTyping {
+		t.Fatalf("settings-open right-click leaked through: map=%v typing=%v", g2.worldMapOpen, g2.mapMarkerTyping)
+	}
+
+	// Click outside the minimap must not open the map.
+	g3 := &game{
+		session:      &gameclient.GameSession{Initial: session.InitialState{World: session.WorldSnapshot{PlayerShipID: "me"}}},
+		playerShipID: "me",
+		width:        1280, height: 720,
+		settings:    DefaultSettings(),
+		personalMap: exploration.NewMap(),
+		content:     sessionContent{world: session.WorldDefinition{StationX: 0, StationY: 0}},
+	}
+	if err := g3.handleMinimapRightClick(0, 0); err != nil {
+		t.Fatalf("outside-minimap right-click: %v", err)
+	}
+	if g3.worldMapOpen || g3.mapMarkerTyping {
+		t.Fatalf("outside-minimap right-click opened map: map=%v typing=%v", g3.worldMapOpen, g3.mapMarkerTyping)
+	}
 }
