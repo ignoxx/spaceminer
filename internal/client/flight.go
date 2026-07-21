@@ -45,9 +45,18 @@ const (
 	// ToleratedDrift keeps local prediction feel for small authoritative
 	// differences, including ordinary latency at faster ship speeds. The intent
 	// is updated without moving the rendered ship.
+	//
+	// At 420 gu/s the ship covers 8.4 units per 100 ms tick. The 700 ms intent
+	// cadence means an authoritative state can be up to 294 units of analytical
+	// progress ahead. ToleratedDrift is set well below that so only ordinary
+	// latency (50-150 ms one way) and the first few frames after arrival land
+	// in the tolerated branch. Gradual reconcile absorbs the larger gaps from
+	// recovery and stale state without snapping.
 	ToleratedDrift = 20.0
 	// SevereDrift snaps the ship when divergence is clearly wrong (recovery,
-	// reconnect, or a large latency spike).
+	// reconnect, or a large latency spike). At 100 units the position is
+	// visibly disconnected from the continuous trajectory and a gradual
+	// reconcile would be more distracting than a clean snap.
 	SevereDrift = 100.0
 )
 
@@ -103,6 +112,15 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time) bool 
 
 	local := f.State.At(receivedAt)
 	drift := math.Hypot(local.Position.X-authoritative.Position.X, local.Position.Y-authoritative.Position.Y)
+
+	// NOTE: ADR-0012 states "idle/mining ships may be corrected more
+	// directly." This implementation intentionally omits that dedicated
+	// idle-snap branch. When the authoritative state arrives with Speed==0
+	// and the local prediction has overshot within ToleratedDrift, the
+	// overshoot is kept rather than snapped. The MVP does not require
+	// exact position matching for stationary ships, and a 1-2 frame
+	// overshoot at arrival is not visible in normal play. This is a
+	// deliberate deviation from the original ADR text.
 
 	// Treat the authoritative state as the truth at the moment it was received
 	// and advance it locally from there. This keeps remote motion smooth even

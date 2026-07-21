@@ -835,7 +835,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 	case stopAutopilot:
 		request := message.(stopAutopilot)
 		if connected, exists := w.sessions[request.sessionID]; exists {
-			w.interruptAutopilot(connected.shipID, time.Now())
+			w.interruptAutopilot(ctx, request.sessionID, connected.shipID, time.Now())
 		}
 	case selectTarget:
 		request := message.(selectTarget)
@@ -843,7 +843,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		if !exists {
 			return
 		}
-		w.interruptAutopilot(connected.shipID, time.Now())
+		w.interruptAutopilot(ctx, request.sessionID, connected.shipID, time.Now())
 		w.selectTarget(ctx, request.sessionID, request.asteroidID)
 	case startMining:
 		request := message.(startMining)
@@ -1167,7 +1167,7 @@ func (w *worldActor) publishStationState(ctx *actor.Context, connected worldSess
 	ctx.Send(connected.actor, StationStateUpdate{Docked: w.accountDocked(connected.accountID), Account: account.Clone(), Achievements: w.content.Active().Public().Achievements})
 }
 
-func (w *worldActor) interruptAutopilot(shipID string, at time.Time) {
+func (w *worldActor) interruptAutopilot(ctx *actor.Context, sessionID string, shipID string, at time.Time) {
 	if _, active := w.autopilot[shipID]; !active {
 		return
 	}
@@ -1176,6 +1176,7 @@ func (w *worldActor) interruptAutopilot(shipID string, at time.Time) {
 	w.ships[shipID] = state
 	delete(w.autopilot, shipID)
 	w.versions[shipID]++
+	w.publishMovementImmediate(ctx, sessionID, shipID, state)
 }
 
 func (w *worldActor) movementUpdate(shipID string, state movement.State) MovementUpdate {
