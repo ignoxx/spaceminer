@@ -352,6 +352,87 @@ func TestRemoteRenderingRemainsFrameDrivenDuringRapidDestinationReplacement(t *t
 	}
 }
 
+func TestRemoteArrivalAfterHeldRetargetingSettlesWithoutReleaseSnap(t *testing.T) {
+	// Releasing LMB publishes no stop intent. The last destination remains
+	// authoritative and eventually produces an idle arrival update. Exercise a
+	// reversal just before release so that update arrives while a substantial
+	// presentation correction is still settling.
+	for _, speed := range []float64{120, 420} {
+		t.Run(fmt.Sprintf("speed_%.0f_game_units_per_second", speed), func(t *testing.T) {
+			serverStart := time.Unix(300, 0)
+			clientStart := time.Unix(30_000, 0)
+			flight := NewAuthoritativeFlight(movement.State{
+				Destination: movement.Point{X: 1000}, Speed: speed, UpdatedAt: serverStart,
+			}, clientStart)
+
+			retargetedAt := serverStart.Add(100 * time.Millisecond)
+			retargetedPosition := speed * .1
+			finalDestination := movement.Point{X: retargetedPosition - speed*.15}
+			retargetDeliveredAt := clientStart.Add(225 * time.Millisecond)
+			if !flight.ApplyRemoteAuthoritative(movement.State{
+				Position: movement.Point{X: retargetedPosition}, Destination: finalDestination,
+				Speed: speed, UpdatedAt: retargetedAt,
+			}, retargetDeliveredAt) {
+				t.Fatal("held-LMB retarget was rejected")
+			}
+
+			arrivedAt := retargetedAt.Add(150 * time.Millisecond)
+			arrivalDeliveredAt := clientStart.Add(350 * time.Millisecond)
+			beforeArrival := flight.RemoteAt(arrivalDeliveredAt)
+			if distanceBetween(beforeArrival.Position, finalDestination) < ModerateCorrectionDistance {
+				t.Fatalf("test did not retain a visible pre-arrival correction: position=%+v destination=%+v", beforeArrival.Position, finalDestination)
+			}
+			if !flight.ApplyRemoteAuthoritative(movement.State{
+				Position: finalDestination, Destination: finalDestination, UpdatedAt: arrivedAt,
+			}, arrivalDeliveredAt) {
+				t.Fatal("authoritative arrival was rejected")
+			}
+			afterArrival := flight.RemoteAt(arrivalDeliveredAt)
+			if distanceBetween(beforeArrival.Position, afterArrival.Position) > 1e-9 {
+				t.Fatalf("arrival snapped on release: before=%+v after=%+v", beforeArrival.Position, afterArrival.Position)
+			}
+			if flight.State.Speed != 0 || flight.State.Position != finalDestination {
+				t.Fatalf("authoritative arrival was not applied immediately: %+v", flight.State)
+			}
+
+			const renderFPS = 120
+			frameStep := time.Second / renderFPS
+			previous := afterArrival
+			for frame := 1; frame <= renderFPS; frame++ {
+				now := arrivalDeliveredAt.Add(time.Duration(frame) * frameStep)
+				rendered := flight.RemoteAt(now)
+				frameDistance := distanceBetween(previous.Position, rendered.Position)
+				maxFrameDistance := MaximumRemoteCorrectionSpeed*frameStep.Seconds() + 1e-9
+				if frameDistance > maxFrameDistance {
+					t.Fatalf("arrival correction frame %d distance = %.3f, want <= %.3f", frame, frameDistance, maxFrameDistance)
+				}
+				previous = rendered
+			}
+			if distanceBetween(previous.Position, finalDestination) > 1e-9 {
+				t.Fatalf("remote visual did not settle at arrival: got=%+v want=%+v", previous.Position, finalDestination)
+			}
+		})
+	}
+}
+
+func TestSevereRemoteIdleDivergenceStillCorrectsDecisively(t *testing.T) {
+	startedAt := time.Unix(400, 0)
+	destination := movement.Point{X: 10_000}
+	flight := NewAuthoritativeFlight(movement.State{
+		Destination: destination, Speed: 1, UpdatedAt: startedAt,
+	}, startedAt)
+
+	deliveredAt := startedAt.Add(time.Second)
+	if !flight.ApplyRemoteAuthoritative(movement.State{
+		Position: destination, Destination: destination, UpdatedAt: deliveredAt,
+	}, deliveredAt) {
+		t.Fatal("severe authoritative idle correction was rejected")
+	}
+	if got := flight.RemoteAt(deliveredAt).Position; got != destination {
+		t.Fatalf("severe idle divergence remained visually stale at %+v, want decisive correction to %+v", got, destination)
+	}
+}
+
 func TestStaleDeliveryDuringRemoteInterpolationCannotRewindOrReplaceDestination(t *testing.T) {
 	serverAt := time.Unix(200, 0)
 	clientAt := time.Unix(20_000, 0)

@@ -156,21 +156,24 @@ func (f *Flight) applyAuthoritative(authoritative movement.State, receivedAt tim
 	return true
 }
 
-func (f *Flight) reconcileRemote(previous, rendered, server movement.State, now time.Time) {
+func (f *Flight) reconcileRemote(previousAtReceipt, rendered, server movement.State, now time.Time) {
 	errorX := rendered.Position.X - server.Position.X
 	errorY := rendered.Position.Y - server.Position.Y
 	errorDistance := math.Hypot(errorX, errorY)
-	destinationReplaced := previous.Speed > 0 && server.Speed > 0 && previous.Destination != server.Destination
+	destinationReplaced := previousAtReceipt.Speed > 0 && server.Speed > 0 && previousAtReceipt.Destination != server.Destination
+	// f.State is intentionally still the raw prior authoritative state here;
+	// previousAtReceipt is that trajectory advanced to the receive time.
+	knownArrival := f.State.Speed > 0 && server.Speed == 0 &&
+		previousAtReceipt.Position == server.Position && f.State.Destination == server.Destination &&
+		server.Position == server.Destination
 	f.State = server
 	f.clearRenderOffset()
 	switch {
-	case server.Speed == 0 || (errorDistance >= SevereCorrectionDistance && !destinationReplaced):
-		kind := CorrectionSevereSnap
-		if server.Speed == 0 {
-			kind = CorrectionIdleSnap
-		}
-		f.recordCorrection(errorDistance, errorDistance, kind)
-	case errorDistance >= ModerateCorrectionDistance || destinationReplaced:
+	case server.Speed == 0 && !knownArrival:
+		f.recordCorrection(errorDistance, errorDistance, CorrectionIdleSnap)
+	case errorDistance >= SevereCorrectionDistance && !destinationReplaced && !knownArrival:
+		f.recordCorrection(errorDistance, errorDistance, CorrectionSevereSnap)
+	case errorDistance >= ModerateCorrectionDistance || destinationReplaced || (knownArrival && errorDistance > 0):
 		f.renderOffset = movement.Point{X: errorX, Y: errorY}
 		f.renderOffsetAt = now
 		f.renderOffsetFor = max(RemoteCorrectionDuration, time.Duration(errorDistance/MaximumRemoteCorrectionSpeed*float64(time.Second)))
