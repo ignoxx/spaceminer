@@ -403,6 +403,7 @@ type worldActor struct {
 	metrics             *serverMetrics
 	lastTickAt          time.Time
 	lastRadiationAt     time.Time
+	lastRepairAt        time.Time
 	content             *gamecontent.Activator
 	persistence         *actor.PID
 	progression         map[string]persistence.Account
@@ -723,6 +724,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		w.asteroidMap = ecs.NewMap1[asteroidComponent](w.world)
 		w.lastTickAt = time.Now()
 		w.lastRadiationAt = w.lastTickAt
+		w.lastRepairAt = w.lastTickAt
 		w.recovering = true
 		ctx.Send(w.recovery, loadWorldRecoverySnapshot{replyTo: ctx.PID(), worldMetrics: w.metrics})
 	case loadedWorldRecoverySnapshot:
@@ -957,6 +959,9 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		radiationElapsed := boundedRadiationElapsed(w.lastRadiationAt, now)
 		w.lastRadiationAt = now
 		w.stepRadiation(ctx, now, radiationElapsed)
+		repairElapsed := boundedRadiationElapsed(w.lastRepairAt, now)
+		w.lastRepairAt = now
+		w.stepRepair(ctx, repairElapsed)
 		w.syncWorldCells(ctx, now)
 		w.updateAsteroidPositions(now)
 		w.stepMining(ctx, now)
@@ -1015,6 +1020,7 @@ func (w *worldActor) recoverySnapshot(now time.Time) worldRecoverySnapshot {
 	return cloneRecoverySnapshot(worldRecoverySnapshot{
 		TakenAt: now, NextSession: w.nextSession, Ships: w.ships, ShipDefinitions: w.shipDefinitions,
 		LastRadiationAt: w.lastRadiationAt,
+		LastRepairAt:    w.lastRepairAt,
 		Sessions:        w.sessions, Accounts: w.accounts, AuthoritySequences: w.authoritySequences,
 		Disconnected: w.disconnected, Versions: w.versions, Progression: w.progression,
 		Miners: w.miners, Expeditions: w.expeditions, CargoOrigins: w.cargoOrigins,
@@ -1027,6 +1033,10 @@ func (w *worldActor) restoreRecoverySnapshot(snapshot worldRecoverySnapshot) {
 	w.lastRadiationAt = snapshot.LastRadiationAt
 	if w.lastRadiationAt.IsZero() {
 		w.lastRadiationAt = time.Now()
+	}
+	w.lastRepairAt = snapshot.LastRepairAt
+	if w.lastRepairAt.IsZero() {
+		w.lastRepairAt = time.Now()
 	}
 	w.sessions, w.accounts, w.authoritySequences = snapshot.Sessions, snapshot.Accounts, snapshot.AuthoritySequences
 	w.disconnected, w.versions, w.progression = snapshot.Disconnected, snapshot.Versions, snapshot.Progression
@@ -1404,6 +1414,32 @@ func (w *worldActor) ensureUsableSelectedShip(account *persistence.Account) {
 	}
 }
 
+func (w *worldActor) stepRepair(ctx *actor.Context, elapsed time.Duration) {
+	if elapsed <= 0 {
+		return
+	}
+	seconds := elapsed.Seconds()
+	for shipID, player := range w.miners {
+		if w.expeditions[shipID] != nil || player.Hull >= player.MaxHull || player.HullRepairPerSecond <= 0 {
+			continue
+		}
+		state := w.ships[shipID]
+		if state.Position != w.cells.World().Station {
+			continue
+		}
+		previous := player.Hull
+		player.Hull = min(player.MaxHull, player.Hull+player.HullRepairPerSecond*seconds)
+		if player.Hull == previous {
+			continue
+		}
+		if sessionID, live := w.accounts[strings.TrimPrefix(shipID, "ship:")]; live {
+			if connected, exists := w.sessions[sessionID]; exists {
+				ctx.Send(connected.actor, playerMiningUpdate(player))
+			}
+		}
+	}
+}
+
 func (w *worldActor) stepRadiation(ctx *actor.Context, now time.Time, elapsed time.Duration) {
 	for shipID, journey := range w.expeditions {
 		if journey == nil {
@@ -1556,7 +1592,7 @@ func (w *worldActor) finishExpedition(ctx *actor.Context, shipID string, now tim
 	player.StopMining()
 	player.SelectTarget("")
 	player.Energy = player.BatteryCapacity
-	player.Hull = player.MaxHull
+	// Hull repair is over time while docked, not instant.
 	if sessionID, live := w.accounts[accountID]; live {
 		if connected, exists := w.sessions[sessionID]; exists {
 			ctx.Send(connected.actor, playerMiningUpdate(player))

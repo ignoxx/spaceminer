@@ -64,7 +64,8 @@ type Player struct {
 	Cargo                                       map[string]uint32
 	CargoUsed, CargoCapacity                    uint32
 	Energy, BatteryCapacity, EnergyRegeneration float64
-	Hull, MaxHull, RadiationExposure            float64
+	Hull, MaxHull, HullRepairPerSecond          float64
+	RadiationExposure                           float64
 	MiningSpeed, MiningEnergyPerSecond          float64
 	MiningRange, DrillStrength                  float64
 	progress                                    float64
