@@ -91,6 +91,8 @@ type game struct {
 	worldMapOpen         bool
 	settingsOpen         bool
 	controlsOpen         bool
+	mapMarkerTyping      bool
+	mapMarkerInput       string
 	notifications        []notification
 	seenNotifications    map[string]struct{}
 	width, height        int
@@ -391,6 +393,9 @@ input:
 		return nil
 	}
 	if g.worldMapOpen {
+		if g.mapMarkerTyping {
+			return g.updateMapMarkerInput()
+		}
 		nextOpen, _ := routeWorldMap(true, g.justPressed("world_map"), inpututil.IsKeyJustPressed(ebiten.KeyEscape), true)
 		g.worldMapOpen = nextOpen
 		if !nextOpen {
@@ -398,17 +403,7 @@ input:
 		}
 		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 			x, y := ebiten.CursorPosition()
-			layout := layoutFor(g.width, g.height, g.settings.UIScale)
-			mapLayout := worldMapPanelLayout(layout.Map)
-			if mapLayout.Close.contains(float32(x), float32(y)) {
-				g.worldMapOpen = false
-				return nil
-			}
-			if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
-				if g.travel.SelectSaved(g.personalMap, savedID) {
-					return g.session.StartAutopilot(context.Background(), savedID)
-				}
-			}
+			return g.handleWorldMapClick(x, y)
 		}
 		return nil
 	}
@@ -503,6 +498,13 @@ input:
 		}
 	}
 	x, y := ebiten.CursorPosition()
+	layout := layoutFor(g.width, g.height, g.settings.UIScale)
+	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) && layout.Minimap.contains(float32(x), float32(y)) {
+		g.worldMapOpen = true
+		g.mapMarkerTyping = true
+		g.mapMarkerInput = ""
+		return nil
+	}
 	return g.updatePointer(
 		now,
 		x,
@@ -652,6 +654,66 @@ func (g *game) applyMovementUpdate(update *spaceminerpb.MovementUpdate, now time
 		return flight.ApplyRemoteAuthoritative(state, now)
 	}
 	return flight.ApplyAuthoritative(state, now)
+}
+
+func (g *game) handleWorldMapClick(x, y int) error {
+	layout := layoutFor(g.width, g.height, g.settings.UIScale)
+	mapLayout := worldMapPanelLayout(layout.Map)
+	if mapLayout.Close.contains(float32(x), float32(y)) {
+		g.worldMapOpen = false
+		return nil
+	}
+	if mapLayout.Add.contains(float32(x), float32(y)) {
+		g.mapMarkerTyping = true
+		g.mapMarkerInput = ""
+		return nil
+	}
+	if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
+		if g.travel.SelectSaved(g.personalMap, savedID) {
+			return g.session.StartAutopilot(context.Background(), savedID)
+		}
+	}
+	return nil
+}
+
+func (g *game) updateMapMarkerInput() error {
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		g.cancelMapMarkerInput()
+		return nil
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
+		return g.submitMapMarkerInput()
+	}
+	g.mapMarkerInput += string(ebiten.AppendInputChars(nil))
+	if inpututil.IsKeyJustPressed(ebiten.KeyBackspace) && len(g.mapMarkerInput) > 0 {
+		_, n := utf8.DecodeLastRuneInString(g.mapMarkerInput)
+		g.mapMarkerInput = g.mapMarkerInput[:len(g.mapMarkerInput)-n]
+	}
+	return nil
+}
+
+func (g *game) cancelMapMarkerInput() {
+	g.mapMarkerTyping = false
+	g.mapMarkerInput = ""
+}
+
+func (g *game) submitMapMarkerInput() error {
+	label := strings.TrimSpace(g.mapMarkerInput)
+	g.cancelMapMarkerInput()
+	if label == "" || g.session == nil {
+		return nil
+	}
+	flight := g.flights[g.playerShipID]
+	if flight == nil {
+		return nil
+	}
+	position := flight.State.Position
+	id := fmt.Sprintf("marker-%d", time.Now().UnixMilli())
+	coord := exploration.SavedCoordinate{ID: id, Label: label, Point: position}
+	if err := g.session.SaveMarker(context.Background(), coord); err != nil {
+		return err
+	}
+	return g.session.SaveDestination(context.Background(), coord)
 }
 
 func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, world movement.Point, overInteractive bool, now time.Time) (movement.Point, bool) {
