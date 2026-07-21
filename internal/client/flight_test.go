@@ -116,6 +116,30 @@ func TestFlightKeepsLocalPredictionForSmallDrift(t *testing.T) {
 	}
 }
 
+func TestLocalAuthoritativeIdleUsesServerPosition(t *testing.T) {
+	now := time.Unix(1, 0)
+	flight := NewAuthoritativeFlight(movement.State{Position: movement.Point{X: 10}, Destination: movement.Point{X: 100}, Speed: 120, UpdatedAt: now}, now)
+	deliveredAt := now.Add(100 * time.Millisecond)
+	if !flight.ApplyAuthoritative(movement.State{Position: movement.Point{X: 18}, Destination: movement.Point{X: 18}, UpdatedAt: deliveredAt}, deliveredAt) {
+		t.Fatal("authoritative idle update was rejected")
+	}
+	if flight.State.Position.X != 18 || flight.State.Speed != 0 {
+		t.Fatalf("local idle state = %+v, want authoritative position 18 and zero speed", flight.State)
+	}
+}
+
+func TestRemoteAuthoritativeIdleToleratesSmallVisualDrift(t *testing.T) {
+	now := time.Unix(1, 0)
+	flight := NewAuthoritativeFlight(movement.State{Position: movement.Point{X: 10}, Destination: movement.Point{X: 100}, Speed: 120, UpdatedAt: now}, now)
+	deliveredAt := now.Add(100 * time.Millisecond)
+	if !flight.ApplyRemoteAuthoritative(movement.State{Position: movement.Point{X: 18}, Destination: movement.Point{X: 18}, UpdatedAt: deliveredAt}, deliveredAt) {
+		t.Fatal("remote idle update was rejected")
+	}
+	if flight.State.Position.X == 18 || flight.State.Speed != 0 {
+		t.Fatalf("remote idle state = %+v, want a stationary presentation without a small snap", flight.State)
+	}
+}
+
 func TestFlightSnapsOnSevereDrift(t *testing.T) {
 	now := time.Unix(1, 0)
 	flight := NewAuthoritativeFlight(movement.State{Position: movement.Point{}, Speed: 1, UpdatedAt: now}, now)

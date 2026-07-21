@@ -90,17 +90,17 @@ func (f *Flight) RemoteAt(now time.Time) movement.State {
 // ship. Local prediction is preserved when drift is small and reconciled
 // gently for moderate drift; only severe drift causes a snap.
 func (f *Flight) ApplyAuthoritative(authoritative movement.State, receivedAt time.Time) bool {
-	return f.apply(authoritative, receivedAt)
+	return f.apply(authoritative, receivedAt, false)
 }
 
 // ApplyRemoteAuthoritative accepts a newer authoritative movement state for a
 // remote ship. Remote ships simply follow the latest intent with minimal
 // correction because exact position matching is not required for the MVP.
 func (f *Flight) ApplyRemoteAuthoritative(authoritative movement.State, receivedAt time.Time) bool {
-	return f.apply(authoritative, receivedAt)
+	return f.apply(authoritative, receivedAt, true)
 }
 
-func (f *Flight) apply(authoritative movement.State, receivedAt time.Time) bool {
+func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remote bool) bool {
 	// WebSocket delivery is ordered, while authoritative timestamps have
 	// millisecond wire precision. Equal timestamps can therefore represent
 	// distinct states in their authoritative delivery order; only an older
@@ -113,15 +113,6 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time) bool 
 	local := f.State.At(receivedAt)
 	drift := math.Hypot(local.Position.X-authoritative.Position.X, local.Position.Y-authoritative.Position.Y)
 
-	// NOTE: ADR-0012 states "idle/mining ships may be corrected more
-	// directly." This implementation intentionally omits that dedicated
-	// idle-snap branch. When the authoritative state arrives with Speed==0
-	// and the local prediction has overshot within ToleratedDrift, the
-	// overshoot is kept rather than snapped. The MVP does not require
-	// exact position matching for stationary ships, and a 1-2 frame
-	// overshoot at arrival is not visible in normal play. This is a
-	// deliberate deviation from the original ADR text.
-
 	// Treat the authoritative state as the truth at the moment it was received
 	// and advance it locally from there. This keeps remote motion smooth even
 	// when client and server clocks differ, which is acceptable because the
@@ -129,6 +120,11 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time) bool 
 	authoritative.UpdatedAt = receivedAt
 
 	switch {
+	case !remote && authoritative.Speed == 0:
+		// The controlled ship must agree with authoritative stationary gameplay
+		// state so camera, targeting, and mining range use the server position.
+		f.State = authoritative
+		f.recordCorrection(drift, drift, CorrectionIdleSnap)
 	case drift < ToleratedDrift:
 		// Keep the predicted position for a smooth local feel; just update
 		// the destination and speed so the intent stays in sync.

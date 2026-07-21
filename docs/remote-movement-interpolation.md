@@ -8,14 +8,14 @@ events remain rejected by their authoritative timestamp.
 
 The automated modest-network profile uses 100 ms nominal one-way latency with
 deliveries bounded to 80-125 ms (up to 25 ms jitter), 120 FPS rendering, intent
-replacement at the maximum ~0.7 Hz held-LMB cadence, and representative client
+replacement at the maximum ~1.4 Hz held-LMB cadence, and representative client
 public-content ship-definition fixtures at speed values of 120 and 420 game
 units per second. These exercise the same authored `speed` field delivered in
 the public content snapshot and authoritative movement state.
 
 Unlike the original layered prediction/correction stack (render offset,
 forward-position heuristic, per-frame gradual interpolation), the current model
-uses a three-bucket drift approach shared by local and remote paths:
+uses a three-bucket drift approach for remote presentation:
 
 - **Tolerated (< 20 game units):** The predicted position is kept; only the
   destination and speed are updated. Ordinary latency at 120 and 420 gu/s
@@ -27,12 +27,10 @@ uses a three-bucket drift approach shared by local and remote paths:
   local prediction immediately. This handles recovery, reconnect, and large
   latency spikes.
 
-The model intentionally omits the dedicated idle/mining snap described in
-ADR-0012. The MVP does not require exact position matching for stationary
-ships; a local overshoot at arrival of up to ~20 game units is tolerated
-visually. This is a deliberate deviation from the original ADR text, which
-stated "idle/mining ships may be corrected more directly." See the code
-comment near `Flight.apply` for the rationale.
+The controlled local ship snaps to an authoritative idle position so camera,
+targeting, and mining calculations cannot retain presentation drift. Remote
+ships may retain a small stationary visual offset to avoid a visible arrival
+snap; moderate and severe idle divergence still reconciles or snaps.
 
 New movement-state broadcasts are sent immediately on `startTravel` to every
 interested remote session, excluding the moving player who already predicted
