@@ -307,9 +307,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.ExpeditionSummary != nil {
-				g.expeditionSummary = event.ExpeditionSummary
-				g.saleResult = nil
-				g.stationTab = 1
+				g.applyExpeditionSummary(event.ExpeditionSummary)
 				continue
 			}
 			if event.SaleResult != nil {
@@ -714,6 +712,12 @@ func (g *game) applyStationState(state *spaceminerpb.StationState) {
 		g.stationOpen = state.Docked
 		slog.Info("station workspace state", "docked", state.Docked, "open", g.stationOpen)
 	}
+}
+
+func (g *game) applyExpeditionSummary(summary *spaceminerpb.ExpeditionSummary) {
+	g.expeditionSummary = summary
+	g.saleResult = nil
+	g.stationTab = 1
 }
 
 func (g *game) stationAccess() (string, bool) {

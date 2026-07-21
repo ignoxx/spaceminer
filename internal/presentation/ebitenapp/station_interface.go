@@ -25,7 +25,7 @@ func (g *game) drawStation(screen *ebiten.Image, r rectangle, p uiPalette) {
 }
 
 func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
-	fillPanel(screen, r, p.panel, p.cyanSoft)
+	fillPanel(screen, r, stationWorkspaceFill(p.panel), p.cyanSoft)
 	s := g.settings.TextScale
 	docked := g.station != nil && g.station.Docked
 	state := "EXPEDITION ACTIVE"
@@ -65,6 +65,14 @@ func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
 	case 5:
 		g.drawProfile(screen, body, p)
 	}
+}
+
+func stationWorkspaceFill(panel color.RGBA) color.RGBA {
+	// The station opens over the docked world and expedition HUD. Treat it as
+	// a workspace rather than a translucent HUD card so world labels, missing
+	// asset placeholders, and the status panel cannot show through its text.
+	panel.A = 255
+	return panel
 }
 
 func (g *game) drawStationCargo(screen *ebiten.Image, r rectangle, p uiPalette) {
