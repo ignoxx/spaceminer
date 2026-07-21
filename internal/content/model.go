@@ -17,6 +17,7 @@ type Ship struct {
 	CargoCapacity         uint32  `toml:"cargo_capacity"`
 	BatteryCapacity       float64 `toml:"battery_capacity"`
 	MaxHull               float64 `toml:"max_hull"`
+	HullRepairSeconds     float64 `toml:"hull_repair_seconds"`
 	EnergyRegeneration    float64 `toml:"energy_regeneration"`
 	MiningSpeed           float64 `toml:"mining_speed"`
 	MiningEnergyPerSecond float64 `toml:"mining_energy_per_second"`

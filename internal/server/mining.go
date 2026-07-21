@@ -162,7 +162,7 @@ func (w *worldActor) applyMinerBalance(shipID string, player *mining.Player) {
 	player.CargoCapacity = definition.CargoCapacity
 	player.BatteryCapacity = definition.BatteryCapacity
 	player.MaxHull = definition.MaxHull
-	player.HullRepairPerSecond = definition.MaxHull / dockyardRepairSeconds
+	player.HullRepairPerSecond = definition.MaxHull / definition.HullRepairSeconds
 	player.EnergyRegeneration = definition.EnergyRegeneration
 	player.MiningSpeed = definition.MiningSpeed
 	player.MiningEnergyPerSecond = definition.MiningEnergyPerSecond

@@ -166,7 +166,7 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		if value.Name == "" || value.Description == "" || value.Role == "" {
 			problems = append(problems, fmt.Sprintf("ship %q: name, description, and role are required", value.ID))
 		}
-		if value.Speed <= 0 || value.CargoCapacity == 0 || value.BatteryCapacity <= 0 || value.MaxHull <= 0 || value.EnergyRegeneration <= 0 || value.MiningSpeed <= 0 || value.MiningEnergyPerSecond <= 0 || value.MiningRange <= 0 || value.DrillStrength <= 0 || value.RadiationResistance < 0 {
+		if value.Speed <= 0 || value.CargoCapacity == 0 || value.BatteryCapacity <= 0 || value.MaxHull <= 0 || value.HullRepairSeconds <= 0 || value.EnergyRegeneration <= 0 || value.MiningSpeed <= 0 || value.MiningEnergyPerSecond <= 0 || value.MiningRange <= 0 || value.DrillStrength <= 0 || value.RadiationResistance < 0 {
 			problems = append(problems, fmt.Sprintf("ship %q: gameplay statistics must be positive (radiation_resistance may be zero)", value.ID))
 		}
 		if value.InsuranceMode != "unlimited" && value.InsuranceMode != "one_time_included" && value.InsuranceMode != "never" {

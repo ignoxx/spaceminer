@@ -644,19 +644,8 @@ type StationStateUpdate struct {
 type ExpeditionSummaryUpdate struct{ Summary protocol.ExpeditionSummary }
 
 const (
-	worldTickInterval      = 100 * time.Millisecond
-	maxRadiationStep       = time.Second
-
-	// dockyardRepairSeconds is the number of seconds for a ship to fully
-	// repair from empty hull to max while docked at the station. The per-ship
-	// repair rate is derived as MaxHull / dockyardRepairSeconds, so all ships
-	// complete repair in the same window regardless of their hull capacity.
-	//
-	// This is a provisional balance constant tracked by issue #90 (first real
-	// MVP content tranche). When authored ship stats arrive, the repair rate
-	// should become an independent ship statistic rather than being derived
-	// from MaxHull, so designers can use repair time as a ship-personality axis.
-	dockyardRepairSeconds = 5.0
+	worldTickInterval = 100 * time.Millisecond
+	maxSimulationStep = time.Second
 )
 
 func sendWorld(ctx *actor.Context, world *actor.PID, metrics *serverMetrics, payload any) {
@@ -967,10 +956,10 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 				miner.Position = state.Position
 			}
 		}
-		radiationElapsed := boundedRadiationElapsed(w.lastRadiationAt, now)
+		radiationElapsed := boundedSimulationElapsed(w.lastRadiationAt, now)
 		w.lastRadiationAt = now
 		w.stepRadiation(ctx, now, radiationElapsed)
-		repairElapsed := boundedRadiationElapsed(w.lastRepairAt, now)
+		repairElapsed := boundedSimulationElapsed(w.lastRepairAt, now)
 		w.lastRepairAt = now
 		w.stepRepair(ctx, repairElapsed)
 		w.syncWorldCells(ctx, now)
@@ -1487,11 +1476,11 @@ func (w *worldActor) stepRadiation(ctx *actor.Context, now time.Time, elapsed ti
 	}
 }
 
-func boundedRadiationElapsed(previous, now time.Time) time.Duration {
+func boundedSimulationElapsed(previous, now time.Time) time.Duration {
 	if previous.IsZero() || !now.After(previous) {
 		return 0
 	}
-	return min(now.Sub(previous), maxRadiationStep)
+	return min(now.Sub(previous), maxSimulationStep)
 }
 
 func radiationHull(hull, radiation, resistance, damagePerSecond float64, safeZone bool, seconds float64) float64 {

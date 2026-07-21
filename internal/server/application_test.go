@@ -125,24 +125,24 @@ func TestProgressionNotificationsAreAuthoritativeDistinctAndIdempotent(t *testin
 
 func TestRadiationElapsedIsDelayedTickAndFrameRateIndependent(t *testing.T) {
 	start := time.Unix(100, 0)
-	if got := boundedRadiationElapsed(start, start.Add(350*time.Millisecond)); got != 350*time.Millisecond {
+	if got := boundedSimulationElapsed(start, start.Add(350*time.Millisecond)); got != 350*time.Millisecond {
 		t.Fatalf("delayed tick elapsed = %v", got)
 	}
-	if got := boundedRadiationElapsed(start.Add(350*time.Millisecond), start.Add(350*time.Millisecond)); got != 0 {
+	if got := boundedSimulationElapsed(start.Add(350*time.Millisecond), start.Add(350*time.Millisecond)); got != 0 {
 		t.Fatalf("backlog tick elapsed = %v, want zero", got)
 	}
-	if got := boundedRadiationElapsed(start, start.Add(time.Hour)); got != maxRadiationStep {
-		t.Fatalf("long pause elapsed = %v, want cap %v", got, maxRadiationStep)
+	if got := boundedSimulationElapsed(start, start.Add(time.Hour)); got != maxSimulationStep {
+		t.Fatalf("long pause elapsed = %v, want cap %v", got, maxSimulationStep)
 	}
 
 	stepped := 100.0
 	previous := start
 	for frame := 1; frame <= 10; frame++ {
 		now := start.Add(time.Duration(frame) * 100 * time.Millisecond)
-		stepped = radiationHull(stepped, 2, 1, 5, false, boundedRadiationElapsed(previous, now).Seconds())
+		stepped = radiationHull(stepped, 2, 1, 5, false, boundedSimulationElapsed(previous, now).Seconds())
 		previous = now
 	}
-	single := radiationHull(100, 2, 1, 5, false, boundedRadiationElapsed(start, start.Add(time.Second)).Seconds())
+	single := radiationHull(100, 2, 1, 5, false, boundedSimulationElapsed(start, start.Add(time.Second)).Seconds())
 	if stepped != single || single != 95 {
 		t.Fatalf("frame-rate-dependent damage: stepped=%v single=%v", stepped, single)
 	}
