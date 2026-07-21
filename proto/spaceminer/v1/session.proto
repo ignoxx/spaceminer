@@ -408,4 +408,7 @@ message AsteroidFieldGeneration {
   double minimum_separation_ratio = 4;
   double static_weight = 5;
   double orbital_weight = 6;
+  double belt_asteroid_ratio = 7;
+  double belt_length_ratio = 8;
+  double belt_thickness_ratio = 9;
 }

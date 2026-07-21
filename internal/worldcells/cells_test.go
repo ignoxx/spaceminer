@@ -2,6 +2,7 @@ package worldcells
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 	"testing"
@@ -91,6 +92,61 @@ func TestAuthoredGenerationProducesStableVariedSeparatedFields(t *testing.T) {
 	}
 	if reflect.DeepEqual(relativeAnchors(first), relativeAnchors(differentSeed)) {
 		t.Fatal("different seeds reproduced an identical relative layout")
+	}
+}
+
+func TestAuthoredGenerationCreatesRecognizableBeltsAndScatteredAsteroids(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 1000}
+	generation := Generation{
+		MinAsteroids: 32, MaxAsteroids: 32, PlacementMarginRatio: .08, MinimumSeparationRatio: .035,
+		BeltAsteroidRatio: .75, BeltLengthRatio: .72, BeltThicknessRatio: .10,
+		StaticWeight: 1,
+	}
+	positions := generatedPositions(config, Coordinate{X: 3, Y: -2}, 32, generation)
+	if len(positions) != 32 {
+		t.Fatalf("generated positions = %d, want 32", len(positions))
+	}
+	beltCount := 24
+	var mean movement.Point
+	for _, point := range positions[:beltCount] {
+		mean.X += point.X
+		mean.Y += point.Y
+	}
+	mean.X /= float64(beltCount)
+	mean.Y /= float64(beltCount)
+	var xx, xy, yy float64
+	for _, point := range positions[:beltCount] {
+		dx, dy := point.X-mean.X, point.Y-mean.Y
+		xx += dx * dx
+		xy += dx * dy
+		yy += dy * dy
+	}
+	discriminant := math.Sqrt((xx-yy)*(xx-yy) + 4*xy*xy)
+	major, minor := (xx+yy+discriminant)/2, (xx+yy-discriminant)/2
+	if minor <= 0 || major < minor*12 {
+		t.Fatalf("belt covariance major/minor = %.1f/%.1f; generated grouping is not visibly elongated", major, minor)
+	}
+
+	angle := unitHash(config.Seed, Coordinate{X: 3, Y: -2}, "belt:angle") * 2 * math.Pi
+	normal := movement.Point{X: -math.Sin(angle), Y: math.Cos(angle)}
+	outsideBelt := false
+	for _, point := range positions[beltCount:] {
+		across := math.Abs((point.X-mean.X)*normal.X + (point.Y-mean.Y)*normal.Y)
+		if across > generation.BeltThicknessRatio*config.CellSize {
+			outsideBelt = true
+			break
+		}
+	}
+	if !outsideBelt {
+		t.Fatal("authored scattered share left no asteroid visibly outside the belt")
+	}
+	for i, point := range positions {
+		if point.X < 80 || point.X > 920 || point.Y < 80 || point.Y > 920 {
+			t.Fatalf("position %d = %+v exceeds authored placement margin", i, point)
+		}
+		if !separated(point, positions[:i], 35) {
+			t.Fatalf("position %d = %+v violates authored minimum separation", i, point)
+		}
 	}
 }
 
@@ -408,6 +464,52 @@ func TestRematerializeActiveAppliesNewBiomeFactsAndPreservesDepletion(t *testing
 	}
 	if got.BiomeID != "new-biome" || got.FamilyID != "new" || got.FieldID == oldField {
 		t.Fatalf("refreshed facts = %+v, old field %q", got, oldField)
+	}
+}
+
+func TestRematerializeActiveAppliesNewBeltGeometry(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 1000, InterestRadius: 1}
+	templates := []Template{{ID: "static", FamilyID: "foundation", Weight: 1, MaxHP: 10}}
+	manager := New(config, templates)
+	manager.SetWorldRules(World{Generation: Generation{
+		MinAsteroids: 12, MaxAsteroids: 12, PlacementMarginRatio: .08, MinimumSeparationRatio: .035,
+		StaticWeight: 1,
+	}}, nil)
+	now := time.Unix(10, 0)
+	manager.Reconcile([]movement.Point{{X: 500, Y: 500}}, now)
+	before := relativeAnchors(manager)
+
+	manager.SetWorldRules(World{Generation: Generation{
+		MinAsteroids: 12, MaxAsteroids: 12, PlacementMarginRatio: .08, MinimumSeparationRatio: .035,
+		BeltAsteroidRatio: .75, BeltLengthRatio: .72, BeltThicknessRatio: .10, StaticWeight: 1,
+	}}, nil)
+	change := manager.RematerializeActive(now.Add(time.Second))
+	if len(change.Loaded) != 12 {
+		t.Fatalf("rematerialized asteroids = %d, want 12", len(change.Loaded))
+	}
+	if reflect.DeepEqual(before, relativeAnchors(manager)) {
+		t.Fatal("belt rule activation retained the previous field geometry")
+	}
+}
+
+func TestBeltGeometryIsStableAcrossUnloadAndReload(t *testing.T) {
+	config := Config{Seed: 42, CellSize: 1000, InterestRadius: 1, UnloadCooldown: time.Second}
+	manager := New(config, []Template{{ID: "static", FamilyID: "foundation", Weight: 1, MaxHP: 10}})
+	manager.SetWorldRules(World{Generation: Generation{
+		MinAsteroids: 12, MaxAsteroids: 12, PlacementMarginRatio: .08, MinimumSeparationRatio: .035,
+		BeltAsteroidRatio: .75, BeltLengthRatio: .72, BeltThicknessRatio: .10, StaticWeight: 1,
+	}}, nil)
+	now := time.Unix(10, 0)
+	manager.Reconcile([]movement.Point{{X: 500, Y: 500}}, now)
+	want := relativeAnchors(manager)
+	manager.Reconcile(nil, now.Add(time.Second))
+	manager.Reconcile(nil, now.Add(2*time.Second))
+	if len(manager.Asteroids()) != 0 {
+		t.Fatal("belt cell remained loaded after its cooldown")
+	}
+	manager.Reconcile([]movement.Point{{X: 500, Y: 500}}, now.Add(3*time.Second))
+	if got := relativeAnchors(manager); !reflect.DeepEqual(got, want) {
+		t.Fatalf("reloaded belt geometry changed:\n got %v\nwant %v", got, want)
 	}
 }
 

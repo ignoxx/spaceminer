@@ -56,6 +56,8 @@ type World struct {
 type Generation struct {
 	MinAsteroids, MaxAsteroids                   uint32
 	PlacementMarginRatio, MinimumSeparationRatio float64
+	BeltAsteroidRatio, BeltLengthRatio           float64
+	BeltThicknessRatio                           float64
 	StaticWeight, OrbitalWeight                  float64
 }
 
@@ -332,14 +334,76 @@ func selectTemplate(seed uint64, coordinate Coordinate, salt string, templates [
 }
 
 func generatedPositions(config Config, coordinate Coordinate, count int, generation Generation) []movement.Point {
+	if generation.BeltAsteroidRatio <= 0 || count < 2 {
+		return generatedUniformPositions(config, coordinate, count, generation, nil)
+	}
+	beltCount := int(math.Round(float64(count) * generation.BeltAsteroidRatio))
+	beltCount = max(2, min(beltCount, count))
+	positions, ok := generatedBeltPositions(config, coordinate, beltCount, generation)
+	if !ok {
+		return generatedGridPositions(config, coordinate, count, generation)
+	}
+	positions = generatedUniformPositions(config, coordinate, count-beltCount, generation, positions)
+	if len(positions) != count {
+		return generatedGridPositions(config, coordinate, count, generation)
+	}
+	return positions
+}
+
+func generatedBeltPositions(config Config, coordinate Coordinate, count int, generation Generation) ([]movement.Point, bool) {
 	margin := generation.PlacementMarginRatio * config.CellSize
 	separation := generation.MinimumSeparationRatio * config.CellSize
 	usable := config.CellSize - 2*margin
+	length := generation.BeltLengthRatio * config.CellSize
+	thickness := generation.BeltThicknessRatio * config.CellSize
+	angle := unitHash(config.Seed, coordinate, "belt:angle") * 2 * math.Pi
+	tangentX, tangentY := math.Cos(angle), math.Sin(angle)
+	normalX, normalY := -tangentY, tangentX
+	halfWidth := math.Abs(tangentX)*length/2 + math.Abs(normalX)*thickness/2
+	halfHeight := math.Abs(tangentY)*length/2 + math.Abs(normalY)*thickness/2
+	center := movement.Point{X: config.CellSize / 2, Y: config.CellSize / 2}
+	if slack := usable/2 - halfWidth; slack > 0 {
+		center.X += (unitHash(config.Seed, coordinate, "belt:center:x")*2 - 1) * slack
+	}
+	if slack := usable/2 - halfHeight; slack > 0 {
+		center.Y += (unitHash(config.Seed, coordinate, "belt:center:y")*2 - 1) * slack
+	}
+
 	positions := make([]movement.Point, 0, count)
 	for slot := 0; slot < count; slot++ {
 		accepted := false
-		for attempt := 0; attempt < 64; attempt++ {
-			salt := fmt.Sprintf("slot-%06d:position:%02d", slot, attempt)
+		for attempt := 0; attempt < 256; attempt++ {
+			salt := fmt.Sprintf("belt:%06d:position:%03d", slot, attempt)
+			along := (unitHash(config.Seed, coordinate, salt+":along") - .5) * length
+			// Averaging two samples keeps most asteroids near the belt's spine
+			// while retaining a few wider, natural-looking outliers.
+			across := (unitHash(config.Seed, coordinate, salt+":across:a") + unitHash(config.Seed, coordinate, salt+":across:b") - 1) * thickness / 2
+			candidate := movement.Point{
+				X: center.X + tangentX*along + normalX*across,
+				Y: center.Y + tangentY*along + normalY*across,
+			}
+			if candidate.X >= margin && candidate.X <= margin+usable && candidate.Y >= margin && candidate.Y <= margin+usable && separated(candidate, positions, separation) {
+				positions = append(positions, candidate)
+				accepted = true
+				break
+			}
+		}
+		if !accepted {
+			return nil, false
+		}
+	}
+	return positions, true
+}
+
+func generatedUniformPositions(config Config, coordinate Coordinate, count int, generation Generation, positions []movement.Point) []movement.Point {
+	margin := generation.PlacementMarginRatio * config.CellSize
+	separation := generation.MinimumSeparationRatio * config.CellSize
+	usable := config.CellSize - 2*margin
+	positions = append([]movement.Point(nil), positions...)
+	for slot := 0; slot < count; slot++ {
+		accepted := false
+		for attempt := 0; attempt < 256; attempt++ {
+			salt := fmt.Sprintf("scatter:%06d:position:%03d", slot, attempt)
 			candidate := movement.Point{
 				X: margin + unitHash(config.Seed, coordinate, salt+":x")*usable,
 				Y: margin + unitHash(config.Seed, coordinate, salt+":y")*usable,
@@ -351,7 +415,7 @@ func generatedPositions(config Config, coordinate Coordinate, count int, generat
 			}
 		}
 		if !accepted {
-			return generatedGridPositions(config, coordinate, count, generation)
+			return positions
 		}
 	}
 	return positions

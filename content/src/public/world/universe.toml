@@ -8,9 +8,15 @@ safe_zone_radius = 6000
 
 # PLACEHOLDER: deterministic field-generation values await designer review in #90.
 [asteroid_field_generation]
-min_asteroids = 5
-max_asteroids = 9
+min_asteroids = 24
+max_asteroids = 36
+# Ratios below are relative to one world-cell edge. Most asteroids form an
+# elongated belt; the remaining share is scattered across the usable cell.
 placement_margin_ratio = 0.08
-minimum_separation_ratio = 0.12
+minimum_separation_ratio = 0.035
+belt_asteroid_ratio = 0.75
+belt_length_ratio = 0.72
+belt_thickness_ratio = 0.10
+# Motion weights choose between static and orbital asteroid templates.
 static_weight = 3
 orbital_weight = 1

@@ -196,6 +196,9 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 	generationNumbers := []float64{
 		generation.PlacementMarginRatio,
 		generation.MinimumSeparationRatio,
+		generation.BeltAsteroidRatio,
+		generation.BeltLengthRatio,
+		generation.BeltThicknessRatio,
 		generation.StaticWeight,
 		generation.OrbitalWeight,
 	}
@@ -218,10 +221,29 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		if generation.MinimumSeparationRatio <= 0 {
 			problems = append(problems, "world asteroid_field_generation: minimum_separation_ratio must be positive")
 		}
+		if generation.BeltAsteroidRatio < 0 || generation.BeltAsteroidRatio > 1 {
+			problems = append(problems, "world asteroid_field_generation: belt_asteroid_ratio must be in [0,1]")
+		}
+		usable := 1 - 2*generation.PlacementMarginRatio
+		if generation.BeltAsteroidRatio > 0 && (generation.BeltLengthRatio <= 0 || generation.BeltLengthRatio > usable) {
+			problems = append(problems, "world asteroid_field_generation: positive belt_asteroid_ratio requires belt_length_ratio in (0, usable area]")
+		}
+		if generation.BeltAsteroidRatio > 0 && (generation.BeltThicknessRatio <= 0 || generation.BeltThicknessRatio >= generation.BeltLengthRatio) {
+			problems = append(problems, "world asteroid_field_generation: positive belt_asteroid_ratio requires belt_thickness_ratio in (0, belt_length_ratio)")
+		}
+		if generation.BeltAsteroidRatio > 0 && math.Hypot(generation.BeltLengthRatio, generation.BeltThicknessRatio) > usable {
+			problems = append(problems, "world asteroid_field_generation: belt length and thickness must fit within the placement margin at every orientation")
+		}
+		if generation.BeltAsteroidRatio > 0 && generation.MinimumSeparationRatio > 0 {
+			beltCapacity := (uint64(math.Floor(generation.BeltLengthRatio/generation.MinimumSeparationRatio)) + 1) * (uint64(math.Floor(generation.BeltThicknessRatio/generation.MinimumSeparationRatio)) + 1)
+			requiredBelt := uint64(math.Ceil(float64(generation.MaxAsteroids) * generation.BeltAsteroidRatio))
+			if beltCapacity < requiredBelt {
+				problems = append(problems, "world asteroid_field_generation: authored asteroid share cannot fit within the belt at the minimum separation")
+			}
+		}
 		if generation.StaticWeight < 0 || generation.OrbitalWeight < 0 || generation.StaticWeight+generation.OrbitalWeight <= 0 {
 			problems = append(problems, "world asteroid_field_generation: motion weights must be non-negative with a positive total")
 		}
-		usable := 1 - 2*generation.PlacementMarginRatio
 		axisCapacity := uint64(math.Floor(usable/generation.MinimumSeparationRatio)) + 1
 		requiredAxis := uint64(math.Ceil(math.Sqrt(float64(generation.MaxAsteroids))))
 		if axisCapacity < requiredAxis {

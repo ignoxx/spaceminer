@@ -66,6 +66,9 @@ type AsteroidFieldGeneration struct {
 	MaxAsteroids           uint32  `toml:"max_asteroids"`
 	PlacementMarginRatio   float64 `toml:"placement_margin_ratio"`
 	MinimumSeparationRatio float64 `toml:"minimum_separation_ratio"`
+	BeltAsteroidRatio      float64 `toml:"belt_asteroid_ratio"`
+	BeltLengthRatio        float64 `toml:"belt_length_ratio"`
+	BeltThicknessRatio     float64 `toml:"belt_thickness_ratio"`
 	StaticWeight           float64 `toml:"static_weight"`
 	OrbitalWeight          float64 `toml:"orbital_weight"`
 }

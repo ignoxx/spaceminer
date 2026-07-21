@@ -103,6 +103,23 @@ func TestLoadRejectsImpossibleAsteroidFieldGeneration(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsInvalidAsteroidBeltConstraints(t *testing.T) {
+	root, assets := writeFixture(t, "starter")
+	path := filepath.Join(root, "public/world/universe.toml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data, []byte("belt_asteroid_ratio = 0.75\nbelt_length_ratio = 0.7\nbelt_thickness_ratio = 0.8\n")...)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load(root, assets)
+	if err == nil || !strings.Contains(err.Error(), "belt_thickness_ratio") {
+		t.Fatalf("Load() error = %v", err)
+	}
+}
+
 func TestLoadRejectsGeneratedFamilyWithoutHiddenLootTable(t *testing.T) {
 	root, assets := writeFixture(t, "starter")
 	familyPath := filepath.Join(root, "public/asteroid_families/empty.toml")

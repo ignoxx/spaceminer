@@ -161,7 +161,7 @@ func TestProtocolRoundTrip(t *testing.T) {
 			Resources:        []session.ResourceDefinition{{ID: "ferrite", Name: "Ferrite", Icon: "resources/ferrite.png", CreditValue: 5}},
 			Achievements:     []session.AchievementDefinition{{ID: "first", Name: "First", Description: "First haul", Icon: "achievements/first.png", Condition: "credits_earned", Threshold: 1, Title: "Prospector"}},
 			World: session.WorldDefinition{ID: "shared-universe", StationID: "central", StationName: "Central", StationVisual: "stations/central.png", SafeZoneRadius: 100,
-				AsteroidFieldGeneration: session.AsteroidFieldGeneration{MinAsteroids: 3, MaxAsteroids: 5, PlacementMarginRatio: .1, MinimumSeparationRatio: .2, StaticWeight: 3, OrbitalWeight: 1}},
+				AsteroidFieldGeneration: session.AsteroidFieldGeneration{MinAsteroids: 3, MaxAsteroids: 5, PlacementMarginRatio: .1, MinimumSeparationRatio: .2, BeltAsteroidRatio: .75, BeltLengthRatio: .7, BeltThicknessRatio: .1, StaticWeight: 3, OrbitalWeight: 1}},
 		},
 		World: session.WorldSnapshot{UniverseID: "shared-universe", PlayerShipID: "ship:dev:miner", X: 12, Y: -8, CurrentBiomeID: "safe", InSafeZone: true, World: session.WorldDefinition{ID: "shared-universe", StationID: "central", StationName: "Central", StationVisual: "stations/central.png", SafeZoneRadius: 100}},
 	}
@@ -197,7 +197,7 @@ func TestProtocolRoundTrip(t *testing.T) {
 			if public.World.StationId != "central" || public.Biomes[0].AsteroidFamilies[0].FamilyId != "foundation" {
 				t.Fatalf("public world facts = %+v", public)
 			}
-			if public.World.AsteroidFieldGeneration.GetMaxAsteroids() != 5 || public.Asteroids[0].GenerationWeight != 2 {
+			if public.World.AsteroidFieldGeneration.GetMaxAsteroids() != 5 || public.World.AsteroidFieldGeneration.GetBeltAsteroidRatio() != .75 || public.Asteroids[0].GenerationWeight != 2 {
 				t.Fatalf("public generation constraints = %+v / %+v", public.World.AsteroidFieldGeneration, public.Asteroids)
 			}
 		case 2:
