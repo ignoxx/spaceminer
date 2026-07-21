@@ -238,19 +238,19 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 		}
 	}
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
-	if x, y, ok := mapPoint(station, center, radius, mapArea); ok {
+	if x, y, ok := projectMapPoint(station, center, radius, mapArea); ok {
 		vector.StrokeRect(screen, x-7, y-7, 14, 14, 2, p.cyan, true)
 	}
-	if x, y, ok := mapPoint(player, center, radius, mapArea); ok {
+	if x, y, ok := projectMapPoint(player, center, radius, mapArea); ok {
 		vector.FillCircle(screen, x, y, 7, p.text, true)
 	}
 	for _, v := range g.personalMap.Destinations {
-		if x, y, ok := mapPoint(v.Point, center, radius, mapArea); ok {
+		if x, y, ok := projectMapPoint(v.Point, center, radius, mapArea); ok {
 			vector.FillCircle(screen, x, y, 6, p.amber, true)
 		}
 	}
 	for _, v := range g.personalMap.Markers {
-		if x, y, ok := mapPoint(v.Point, center, radius, mapArea); ok {
+		if x, y, ok := projectMapPoint(v.Point, center, radius, mapArea); ok {
 			vector.StrokeCircle(screen, x, y, 6, 2, p.text, true)
 		}
 	}
@@ -278,8 +278,8 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 func revealedTileRect(tile exploration.Tile, tileSize float64, center movement.Point, radius float64, area rectangle) (rectangle, bool) {
 	minPoint := movement.Point{X: float64(tile.X) * tileSize, Y: float64(tile.Y) * tileSize}
 	maxPoint := movement.Point{X: minPoint.X + tileSize, Y: minPoint.Y + tileSize}
-	x1, y1 := projectMapPoint(minPoint, center, radius, area)
-	x2, y2 := projectMapPoint(maxPoint, center, radius, area)
+	x1, y1, _ := projectMapPoint(minPoint, center, radius, area)
+	x2, y2, _ := projectMapPoint(maxPoint, center, radius, area)
 	tileRect := rectangle{
 		x:      min(x1, x2),
 		y:      min(y1, y2),
@@ -293,21 +293,16 @@ func revealedTileRect(tile exploration.Tile, tileSize float64, center movement.P
 	if right <= left || bottom <= top {
 		return rectangle{}, false
 	}
+	// Preserve the exact intersection. Reapplying the old two-pixel minimum
+	// after clipping could extend an edge tile beyond the map viewport.
 	return rectangle{x: left, y: top, width: right - left, height: bottom - top}, true
 }
 
-func mapPoint(point, center movement.Point, radius float64, area rectangle) (float32, float32, bool) {
+func projectMapPoint(point, center movement.Point, radius float64, area rectangle) (float32, float32, bool) {
 	dx, dy := (point.X-center.X)/radius, (point.Y-center.Y)/radius
-	if math.Abs(dx) > 1 || math.Abs(dy) > 1 {
-		return 0, 0, false
-	}
-	x, y := projectMapPoint(point, center, radius, area)
-	return x, y, true
-}
-
-func projectMapPoint(point, center movement.Point, radius float64, area rectangle) (float32, float32) {
-	dx, dy := (point.X-center.X)/radius, (point.Y-center.Y)/radius
-	return area.x + area.width/2 + float32(dx)*area.width/2, area.y + area.height/2 + float32(dy)*area.height/2
+	x := area.x + area.width/2 + float32(dx)*area.width/2
+	y := area.y + area.height/2 + float32(dy)*area.height/2
+	return x, y, math.Abs(dx) <= 1 && math.Abs(dy) <= 1
 }
 
 func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
