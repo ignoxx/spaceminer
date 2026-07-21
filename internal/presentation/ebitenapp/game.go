@@ -26,14 +26,18 @@ import (
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
-// mapMarkerSaver abstracts the session methods needed to persist a personal-map
-// marker and its companion saved destination. The production implementation is
-// GameSession; tests inject a recording fake so that SaveMarker / SaveDestination
-// calls are exercised without a live WebSocket connection.
-type mapMarkerSaver interface {
+// mapCoordinateSaver is the personal-map persistence seam used by the UI.
+type mapCoordinateSaver interface {
 	SaveMarker(ctx context.Context, value exploration.SavedCoordinate) error
 	SaveDestination(ctx context.Context, value exploration.SavedCoordinate) error
 }
+
+type mapCoordinateKind uint8
+
+const (
+	mapCoordinateMarker mapCoordinateKind = iota
+	mapCoordinateDestination
+)
 
 type rectangle struct{ x, y, width, height float32 }
 
@@ -102,7 +106,8 @@ type game struct {
 	controlsOpen         bool
 	mapMarkerTyping      bool
 	mapMarkerInput       string
-	saver                mapMarkerSaver
+	mapMarkerKind        mapCoordinateKind
+	saver                mapCoordinateSaver
 	notifications        []notification
 	seenNotifications    map[string]struct{}
 	width, height        int
@@ -508,12 +513,6 @@ input:
 		}
 	}
 	x, y := ebiten.CursorPosition()
-	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) {
-		if err := g.handleMinimapRightClick(x, y); err != nil {
-			return err
-		}
-		return nil
-	}
 	return g.updatePointer(
 		now,
 		x,
@@ -521,25 +520,6 @@ input:
 		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft),
 		ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft),
 	)
-}
-
-// handleMinimapRightClick opens the world map and starts marker-input mode
-// when the player right-clicks the minimap. It is gated behind the settings
-// overlay so that the minimap behind the panel does not steal input.
-// The ebiten mouse-button check in Update() is the call-site that gates this
-// method; unit tests call it directly because ebiten input state cannot be
-// synthesised without a headless ebiten test harness.
-func (g *game) handleMinimapRightClick(x, y int) error {
-	if g.settingsOpen {
-		return nil
-	}
-	layout := layoutFor(g.width, g.height, g.settings.UIScale)
-	if layout.Minimap.contains(float32(x), float32(y)) {
-		g.worldMapOpen = true
-		g.mapMarkerTyping = true
-		g.mapMarkerInput = ""
-	}
-	return nil
 }
 
 func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error {
@@ -691,9 +671,16 @@ func (g *game) handleWorldMapClick(x, y int) error {
 		g.worldMapOpen = false
 		return nil
 	}
-	if mapLayout.Add.contains(float32(x), float32(y)) {
+	if mapLayout.AddMarker.contains(float32(x), float32(y)) {
 		g.mapMarkerTyping = true
 		g.mapMarkerInput = ""
+		g.mapMarkerKind = mapCoordinateMarker
+		return nil
+	}
+	if mapLayout.AddDestination.contains(float32(x), float32(y)) {
+		g.mapMarkerTyping = true
+		g.mapMarkerInput = ""
+		g.mapMarkerKind = mapCoordinateDestination
 		return nil
 	}
 	if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
@@ -710,7 +697,7 @@ func (g *game) updateMapMarkerInput() error {
 		return nil
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
-		return g.submitMapMarkerInput()
+		return g.submitMapMarkerInputAt(time.Now())
 	}
 	// Tab is intentionally not consumed here: the world-map toggle binding
 	// (default Tab) is a no-op while typing so the player does not lose their
@@ -730,16 +717,10 @@ func (g *game) cancelMapMarkerInput() {
 	g.mapMarkerInput = ""
 }
 
-// submitMapMarkerInput persists the typed marker label as both a personal
-// marker and a saved destination. The two writes are issued independently
-// (best-effort) rather than as a single atomic server operation: if the
-// client connection drops between SaveMarker and SaveDestination the player
-// may end up with only one of the two entries. This is an acceptable MVP
-// trade-off because the GDC treats markers and destinations as separate
-// surfaces, and the player can retry by submitting the same label again.
-// The client-minted ID uses nanosecond precision to avoid collisions on
-// rapid double-submits; the server validates IDs and will reject duplicates.
-func (g *game) submitMapMarkerInput() error {
+// submitMapMarkerInputAt persists exactly the kind selected by its explicit
+// map action. Markers remain annotations; only saved destinations can be used
+// for autopilot.
+func (g *game) submitMapMarkerInputAt(now time.Time) error {
 	label := strings.TrimSpace(g.mapMarkerInput)
 	g.cancelMapMarkerInput()
 	if label == "" || g.saver == nil {
@@ -749,13 +730,17 @@ func (g *game) submitMapMarkerInput() error {
 	if flight == nil {
 		return nil
 	}
-	position := flight.State.Position
-	id := fmt.Sprintf("marker-%d", time.Now().UnixNano())
-	coord := exploration.SavedCoordinate{ID: id, Label: label, Point: position}
-	if err := g.saver.SaveMarker(context.Background(), coord); err != nil {
-		return err
+	position := flight.State.At(now).Position
+	prefix := "marker"
+	if g.mapMarkerKind == mapCoordinateDestination {
+		prefix = "destination"
 	}
-	return g.saver.SaveDestination(context.Background(), coord)
+	id := fmt.Sprintf("%s-%d", prefix, now.UnixNano())
+	coord := exploration.SavedCoordinate{ID: id, Label: label, Point: position}
+	if g.mapMarkerKind == mapCoordinateDestination {
+		return g.saver.SaveDestination(context.Background(), coord)
+	}
+	return g.saver.SaveMarker(context.Background(), coord)
 }
 
 func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, world movement.Point, overInteractive bool, now time.Time) (movement.Point, bool) {

@@ -252,7 +252,7 @@ func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, play
 
 func (g *game) drawMapMarkerInput(screen *ebiten.Image, l worldMapLayout, p uiPalette, s float64) {
 	prompt := "LABEL: " + g.mapMarkerInput + "_"
-	drawText(screen, prompt, float64(l.Add.x), float64(l.Add.y+l.Add.height+10), s, p.text)
+	drawText(screen, prompt, float64(l.AddDestination.x), float64(l.AddDestination.y+l.AddDestination.height+10), s, p.text)
 }
 
 // drawReferenceCanvas composes a panel in local reference coordinates, clips
@@ -277,7 +277,8 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 	drawText(screen, "PERSONAL MAP", float64(r.x+30), float64(r.y+22), 1.6*s, p.text)
 	drawText(screen, "Explored space, saved destinations, and straight-line autopilot", float64(r.x+30), float64(r.y+52), .9*s, p.muted)
 	button(screen, l.Close, g.settings.Bindings["world_map"]+"  ·  CLOSE", true, p, s)
-	button(screen, l.Add, "ADD MARKER", !g.mapMarkerTyping, p, s)
+	button(screen, l.AddMarker, "ADD MARKER", !g.mapMarkerTyping, p, s)
+	button(screen, l.AddDestination, "SAVE DESTINATION", !g.mapMarkerTyping, p, s)
 	if g.mapMarkerTyping {
 		g.drawMapMarkerInput(screen, l, p, s)
 	}
