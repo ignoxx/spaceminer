@@ -929,6 +929,38 @@ func TestRevealedTileCoverageHasArea(t *testing.T) {
 	}
 }
 
+func TestRevealedTileCoverageClipsToMapAtSupportedDimensions(t *testing.T) {
+	for _, size := range [][2]int{{1280, 720}, {2560, 1440}} {
+		area := worldMapPanelLayout(layoutFor(size[0], size[1], 1).Map).MapArea
+		for _, test := range []struct {
+			name   string
+			tile   exploration.Tile
+			center movement.Point
+		}{
+			{name: "left", tile: exploration.Tile{X: -4, Y: 0}, center: movement.Point{X: 100}},
+			{name: "top", tile: exploration.Tile{X: 0, Y: -4}, center: movement.Point{Y: 100}},
+			{name: "right", tile: exploration.Tile{X: 3, Y: 0}, center: movement.Point{X: -100}},
+			{name: "bottom", tile: exploration.Tile{X: 0, Y: 3}, center: movement.Point{Y: -100}},
+		} {
+			r, ok := revealedTileRect(test.tile, 250, test.center, 1000, area)
+			if !ok {
+				t.Fatalf("%dx%d %s tile was discarded", size[0], size[1], test.name)
+			}
+			if r.width <= 0 || r.height <= 0 || r.x < area.x || r.y < area.y ||
+				r.x+r.width > area.x+area.width || r.y+r.height > area.y+area.height {
+				t.Fatalf("%dx%d %s coverage escaped map: area=%+v coverage=%+v", size[0], size[1], test.name, area, r)
+			}
+		}
+	}
+}
+
+func TestRevealedTileCoverageRejectsTileOutsideMap(t *testing.T) {
+	area := rectangle{x: 30, y: 80, width: 800, height: 600}
+	if r, ok := revealedTileRect(exploration.Tile{X: -8, Y: -8}, 250, movement.Point{}, 1000, area); ok {
+		t.Fatalf("outside coverage=%+v, want rejected", r)
+	}
+}
+
 func TestDiscoveredBiomeFilterNeverIncludesHiddenContent(t *testing.T) {
 	g := game{personalMap: exploration.NewMap(), content: sessionContent{biomes: []session.BiomeDefinition{{ID: "known", Name: "Known"}, {ID: "hidden", Name: "Hidden"}}}}
 	g.personalMap.Biomes["known"] = struct{}{}
