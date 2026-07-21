@@ -76,6 +76,7 @@ type game struct {
 	leaderboardCategory  string
 	mutePage             int
 	stationSurface       *ebiten.Image
+	profileSurface       *ebiten.Image
 	worldMapSurface      *ebiten.Image
 	worldSurface         *ebiten.Image
 	starsSurface         *ebiten.Image
@@ -522,7 +523,7 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 	if pressed && screenPointAt(presentation.Point{X: float32(x), Y: float32(y)}, camera.WorldToScreen(station), stationHitRadius) {
 		return g.activateStation(now)
 	}
-	if pressed && layout.Chat.contains(float32(x), float32(y)) && y >= int(layout.Chat.y+40) && y < int(layout.Chat.y+layout.Chat.height-42) {
+	if pressed && g.settings.Panels["chat"] && layout.Chat.contains(float32(x), float32(y)) && y >= int(layout.Chat.y+40) && y < int(layout.Chat.y+layout.Chat.height-42) {
 		muteRows := 0
 		if g.chatAdministrator {
 			muteRows = min(2, len(g.activeMutes))

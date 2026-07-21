@@ -21,6 +21,13 @@ type worldMapLayout struct {
 	Panel, Close, MapArea, Biomes, Destinations, Legend rectangle
 }
 
+const (
+	profileReferenceWidth  = float32(600)
+	profileReferenceHeight = float32(460)
+	profileContentInset    = float32(22)
+	profileCloseWidth      = float32(120)
+)
+
 func worldMapPanelLayout(panel rectangle) worldMapLayout {
 	padding := float32(30)
 	headerHeight := float32(80)
@@ -66,7 +73,13 @@ func controlsCloseRect(controls rectangle) rectangle {
 }
 
 func profileCloseRect(profile rectangle) rectangle {
-	return rectangle{x: profile.x + profile.width - 142, y: profile.y + 14, width: 120, height: 34}
+	scale := profile.width / profileReferenceWidth
+	return rectangle{
+		x:      profile.x + (profileReferenceWidth-profileContentInset-profileCloseWidth)*scale,
+		y:      profile.y + 14*scale,
+		width:  profileCloseWidth * scale,
+		height: 34 * scale,
+	}
 }
 
 func layoutFor(width, height int, userScale float64) interfaceLayout {
@@ -89,8 +102,9 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	stationScale := min(s, (w-2*margin)/1120, (h-2*margin)/780)
 	stationWidth := 1120 * stationScale
 	stationHeight := 780 * stationScale
-	profileWidth := min(600*s, w-2*margin)
-	profileHeight := min(460*s, h-2*margin)
+	profileScale := min(s, (w-2*margin)/profileReferenceWidth, (h-2*margin)/profileReferenceHeight)
+	profileWidth := profileReferenceWidth * profileScale
+	profileHeight := profileReferenceHeight * profileScale
 	controlsWidth := min(1000*s, float32(width)-2*margin)
 	controlsHeight := min(760*s, float32(height)-2*margin)
 	minimap := rectangle{x: w - margin - minimapSize, y: margin, width: minimapSize, height: minimapSize}

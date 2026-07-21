@@ -783,6 +783,69 @@ func TestUIOwnsPanelAndModalInput(t *testing.T) {
 	}
 }
 
+func TestHiddenPanelsAndClosedOverlaysDoNotOwnInput(t *testing.T) {
+	g := &game{settings: DefaultSettings()}
+	layout := layoutFor(2560, 1440, 1)
+
+	for _, test := range []struct {
+		name string
+		hide func()
+		x, y float32
+	}{
+		{name: "status", hide: func() { g.settings.Panels["status"] = false }, x: layout.Status.x + 1, y: layout.Status.y + 1},
+		{name: "chat", hide: func() { g.settings.Panels["chat"] = false }, x: layout.Chat.x + 1, y: layout.Chat.y + 1},
+		{name: "minimap", hide: func() { g.settings.Panels["minimap"] = false }, x: layout.Minimap.x + 1, y: layout.Minimap.y + 1},
+		{name: "diagnostics", hide: func() { g.settings.Diagnostics = false }, x: layout.Diagnostics.x + 1, y: layout.Diagnostics.y + 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			g.settings = DefaultSettings()
+			g.settings.Diagnostics = true
+			test.hide()
+			if g.uiAt(test.x, test.y, layout) {
+				t.Fatalf("hidden %s panel retained its input surface", test.name)
+			}
+		})
+	}
+
+	g.settings = DefaultSettings()
+	g.stationOpen = false
+	g.profileOpen = false
+	g.controlsOpen = false
+	g.worldMapOpen = false
+	g.settingsOpen = false
+	for name, point := range map[string][2]float32{
+		"station":  {layout.Station.x + 1, layout.Station.y + 1},
+		"profile":  {layout.Profile.x + 1, layout.Profile.y + 1},
+		"controls": {layout.Controls.x + 1, layout.Controls.y + 1},
+	} {
+		if g.uiAt(point[0], point[1], layout) {
+			t.Fatalf("closed %s overlay retained its input surface", name)
+		}
+	}
+}
+
+func TestHiddenChatRowsCannotOpenPublicProfile(t *testing.T) {
+	g := &game{
+		session:     &gameclient.GameSession{Initial: session.InitialState{World: session.WorldSnapshot{PlayerShipID: "me"}}},
+		input:       gameclient.NewDestinationInput(),
+		flights:     map[string]*gameclient.Flight{},
+		asteroids:   map[string]asteroidView{},
+		personalMap: exploration.NewMap(),
+		settings:    DefaultSettings(),
+		chat:        []*spaceminerpb.ChatMessage{{AccountId: "hidden-account", DisplayName: "Hidden", Text: "row"}},
+		width:       1280,
+		height:      720,
+	}
+	g.settings.Panels["chat"] = false
+	layout := layoutFor(g.width, g.height, g.settings.UIScale)
+	if err := g.updatePointer(time.Unix(1, 0), int(layout.Chat.x+24), int(layout.Chat.y+52), true, false); err != nil {
+		t.Fatal(err)
+	}
+	if g.profileOpen || g.profileAccountID != "" || g.profileRequestID != 0 {
+		t.Fatalf("hidden chat opened profile: open=%v account=%q request=%d", g.profileOpen, g.profileAccountID, g.profileRequestID)
+	}
+}
+
 func TestWorldMapSavedRowsSelectAuthoritativePersonalDestination(t *testing.T) {
 	g := &game{personalMap: exploration.NewMap()}
 	g.personalMap.Destinations["alpha"] = exploration.SavedCoordinate{ID: "alpha", Label: "Alpha", Point: movement.Point{X: 10}}
