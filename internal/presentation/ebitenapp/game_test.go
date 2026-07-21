@@ -1083,3 +1083,47 @@ func TestBiomeAtUsesStableDirectionalBoundaries(t *testing.T) {
 		t.Fatalf("west biome = %q", got)
 	}
 }
+
+func TestStationClickTargetsAtMultipleScales(t *testing.T) {
+	g := &game{
+		stationOpen: true,
+		station:     &spaceminerpb.StationState{Docked: true},
+		settings:    DefaultSettings(),
+		cargo:       &spaceminerpb.CargoUpdate{Items: []*spaceminerpb.CargoItem{}},
+		content:     sessionContent{world: session.WorldDefinition{StationName: "Test"}},
+	}
+	sizes := []struct {
+		width, height int
+	}{
+		{width: 1280, height: 720},
+		{width: 2560, height: 1440},
+	}
+	scales := []float64{0.75, 1.0, 1.5}
+	testTabs := []int{0, 1, 2, 3, 5}
+	for _, size := range sizes {
+		for _, scale := range scales {
+			layout := layoutFor(size.width, size.height, scale)
+			r := layout.Station
+			tabWidth := (r.width - 56) / float32(len(stationTabs))
+			for _, tab := range testTabs {
+				g.stationTab = 99
+				tabCenterX := r.x + 28 + float32(tab)*tabWidth + tabWidth/2
+				tabCenterY := r.y + 112
+				if err := g.handleStationClick(tabCenterX, tabCenterY, layout); err != nil {
+					t.Fatalf("%dx%d scale=%.2f tab=%d click returned error: %v", size.width, size.height, scale, tab, err)
+				}
+				if g.stationTab != tab {
+					t.Fatalf("%dx%d scale=%.2f tab=%d click at (%.1f, %.1f) set stationTab=%d, want %d", size.width, size.height, scale, tab, tabCenterX, tabCenterY, g.stationTab, tab)
+				}
+			}
+		}
+	}
+	g.stationOpen = true
+	layout := layoutFor(1280, 720, 1)
+	if err := g.handleStationClick(-10, -10, layout); err != nil {
+		t.Fatal(err)
+	}
+	if g.stationOpen {
+		t.Fatal("click outside station did not close")
+	}
+}
