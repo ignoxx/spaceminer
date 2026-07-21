@@ -2,29 +2,42 @@
 
 Remote ships advance from the latest accepted server-authoritative start,
 destination, ship speed, and timestamp on every rendered frame. This rendering
-cadence is independent of the held-input `MoveTo` publication cap of 10 Hz.
+cadence is independent of the held-input `MoveTo` publication cap of 700 ms.
 Newer movement events replace the active destination immediately, while stale
 events remain rejected by their authoritative timestamp.
 
 The automated modest-network profile uses 100 ms nominal one-way latency with
-deliveries bounded to 80–125 ms (up to 25 ms jitter), 120 FPS rendering, rapid
-destination replacement at the maximum 10 Hz intent cadence, and representative
-client public-content ship-definition fixtures at speed values of 120 and 420
-game units per second. These exercise the same authored `speed` field delivered
-in the public content snapshot and authoritative movement state. Under that
-profile, ordinary same-trajectory discrepancies remain below the 20-game-unit
-severe-correction boundary. Moderate discrepancies are interpolated over at
-least 150 ms, preserving the position already rendered at delivery. A rapid
-destination reversal can create a larger expected discrepancy because the
-remote client continued along the superseded trajectory during transit; that
-intent replacement is also interpolated, with correction speed capped at 420
-game units per second. When the currently rendered trajectory reaches its known
-destination, the authoritative state becomes idle immediately while any remaining
-presentation offset settles under the same correction speed bound; this prevents
-an arrival update from exposing a release-time snap. An idle update that does not
-match the client's extant trajectory still corrects directly, and severe
-divergence on an unchanged moving trajectory still corrects decisively as required
-by ADR 0012.
+deliveries bounded to 80-125 ms (up to 25 ms jitter), 120 FPS rendering, intent
+replacement at the maximum ~0.7 Hz held-LMB cadence, and representative client
+public-content ship-definition fixtures at speed values of 120 and 420 game
+units per second. These exercise the same authored `speed` field delivered in
+the public content snapshot and authoritative movement state.
 
-The profile is an automated behavior boundary, not a substitute for the deferred
-two-client rendered laptop playtest tracked separately in issue #78.
+Unlike the original layered prediction/correction stack (render offset,
+forward-position heuristic, per-frame gradual interpolation), the current model
+uses a three-bucket drift approach shared by local and remote paths:
+
+- **Tolerated (< 20 game units):** The predicted position is kept; only the
+  destination and speed are updated. Ordinary latency at 120 and 420 gu/s
+  stays within this band.
+- **Gradual reconcile (20-100 game units):** 10 % of the error is applied per
+  authoritative update. This replaces the old per-frame interpolation over a
+  fixed 150 ms interval.
+- **Severe snap (>= 100 game units):** The authoritative position replaces the
+  local prediction immediately. This handles recovery, reconnect, and large
+  latency spikes.
+
+The model intentionally omits the dedicated idle/mining snap described in
+ADR-0012. The MVP does not require exact position matching for stationary
+ships; a local overshoot at arrival of up to ~20 game units is tolerated
+visually. This is a deliberate deviation from the original ADR text, which
+stated "idle/mining ships may be corrected more directly." See the code
+comment near `Flight.apply` for the rationale.
+
+New movement-state broadcasts are sent immediately on `startTravel` to every
+interested remote session, excluding the moving player who already predicted
+locally. Authoritative transitions that arrive in the simulation tick (arrival
+at destination, autopilot interruption) are visible to remote observers within
+the next periodic `publishDueMovement` tick. The profile is an automated
+behaviour boundary, not a substitute for the deferred two-client rendered
+laptop playtest tracked separately in issue #78.
