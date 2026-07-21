@@ -1,4 +1,4 @@
-.PHONY: download build format test vet validate run-server run-client run-two-clients run-showcase run-bot load-test performance-gate release-server release-smoke run-test
+.PHONY: download build format test vet validate run-server run-client run-two-clients run-two-clients-macos run-showcase run-bot load-test performance-gate release-server release-smoke run-test
 
 SERVER_ARGS ?=
 CLIENT_ARGS ?=
@@ -19,6 +19,7 @@ format:
 
 test:
 	@go test ./...
+	@scripts/test-macos-dev-clients.sh
 
 vet:
 	@go vet ./...
@@ -37,6 +38,9 @@ run-two-clients:
 		/tmp/spaceminer-client -identity local-player-1 -window-width 640 -window-height 720 -window-x 0 -window-y 0 $(CLIENT_ARGS) & first=$$!; \
 		/tmp/spaceminer-client -identity local-player-2 -window-width 640 -window-height 720 -window-x 640 -window-y 0 $(CLIENT_ARGS) & second=$$!; \
 		wait $$first $$second
+
+run-two-clients-macos:
+	@scripts/run-macos-dev-clients.sh $(CLIENT_ARGS)
 
 run-showcase:
 	@go run ./cmd/showcase $(SHOWCASE_ARGS)
