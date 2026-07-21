@@ -8,10 +8,11 @@ fi
 
 script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repository_root=$(CDPATH= cd -- "$script_directory/.." && pwd)
+. "$script_directory/macos-dev-client-bundles.sh"
 work_directory=$(mktemp -d "${TMPDIR:-/tmp}/spaceminer-macos-dev.XXXXXX")
 apps_directory="$work_directory/apps"
-first_app="$apps_directory/Spaceminer Dev One.app"
-second_app="$apps_directory/Spaceminer Dev Two.app"
+first_app="$apps_directory/$first_app_name.app"
+second_app="$apps_directory/$second_app_name.app"
 first_pid_file="$work_directory/first.pid"
 second_pid_file="$work_directory/second.pid"
 launcher_pid=
@@ -31,7 +32,7 @@ terminate_client() {
 	case "$pid" in
 		''|*[!0-9]*) return ;;
 	esac
-	command=$(/bin/ps -p "$pid" -o command= 2>/dev/null || true)
+	command=$(/bin/ps -ww -p "$pid" -o command= 2>/dev/null || true)
 	case "$command" in
 		"$executable"|"$executable "*) ;;
 		*) return ;;
@@ -42,7 +43,7 @@ terminate_client() {
 		sleep 0.1
 		count=$((count + 1))
 	done
-	command=$(/bin/ps -p "$pid" -o command= 2>/dev/null || true)
+	command=$(/bin/ps -ww -p "$pid" -o command= 2>/dev/null || true)
 	case "$command" in
 		"$executable"|"$executable "*) kill -KILL "$pid" >/dev/null 2>&1 || true ;;
 	esac
@@ -56,8 +57,8 @@ cleanup() {
 	[ -z "$launcher_pid" ] || wait "$launcher_pid" 2>/dev/null || true
 	launcher_pid=
 	if [ "$clients_finished" = false ]; then
-		terminate_client "$first_pid_file" "$first_app/Contents/MacOS/SpaceminerDev1"
-		terminate_client "$second_pid_file" "$second_app/Contents/MacOS/SpaceminerDev2"
+		terminate_client "$first_pid_file" "$first_app/Contents/MacOS/$first_executable_name"
+		terminate_client "$second_pid_file" "$second_app/Contents/MacOS/$second_executable_name"
 	fi
 	rm -rf "$work_directory"
 }
@@ -67,7 +68,7 @@ cd "$repository_root"
 go build -o "$work_directory/spaceminer-client" ./cmd/client
 "$script_directory/package-macos-dev-clients.sh" "$apps_directory" "$work_directory/spaceminer-client" "$repository_root/assets"
 
-echo "Launching Spaceminer Dev One and Spaceminer Dev Two; press Ctrl-C to stop both."
+echo "Launching $first_app_name and $second_app_name; press Ctrl-C to stop both."
 "$script_directory/launch-macos-dev-clients.sh" "$apps_directory" "$first_pid_file" "$second_pid_file" "$@" &
 launcher_pid=$!
 launcher_status=0

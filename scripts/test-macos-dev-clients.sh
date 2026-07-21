@@ -2,6 +2,7 @@
 set -eu
 
 script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "$script_directory/macos-dev-client-bundles.sh"
 temporary_directory=$(mktemp -d "${TMPDIR:-/tmp}/spaceminer-macos-dev-test.XXXXXX")
 trap 'rm -rf "$temporary_directory"' EXIT INT TERM HUP
 
@@ -42,18 +43,18 @@ check_bundle() {
 	assert_file_contains "$plist" "<string>$executable_name</string>"
 }
 
-check_bundle "Spaceminer Dev One" "com.ignoxx.spaceminer.dev.one" "SpaceminerDev1"
-check_bundle "Spaceminer Dev Two" "com.ignoxx.spaceminer.dev.two" "SpaceminerDev2"
+check_bundle "$first_app_name" "$first_bundle_id" "$first_executable_name"
+check_bundle "$second_app_name" "$second_bundle_id" "$second_executable_name"
 
 launch_script="$script_directory/run-macos-dev-clients.sh"
 if grep -F -- '/usr/bin/pkill' "$launch_script" >/dev/null || grep -F -- 'tell application id' "$launch_script" >/dev/null; then
 	echo "cleanup must not target global process names or bundle identifiers" >&2
 	exit 1
 fi
-assert_file_contains "$launch_script" 'terminate_client "$first_pid_file" "$first_app/Contents/MacOS/SpaceminerDev1"'
-assert_file_contains "$launch_script" 'terminate_client "$second_pid_file" "$second_app/Contents/MacOS/SpaceminerDev2"'
+assert_file_contains "$launch_script" 'terminate_client "$first_pid_file" "$first_app/Contents/MacOS/$first_executable_name"'
+assert_file_contains "$launch_script" 'terminate_client "$second_pid_file" "$second_app/Contents/MacOS/$second_executable_name"'
 kill_line=$(grep -nF -- 'kill -KILL "$pid"' "$launch_script" | cut -d: -f1)
-ps_checks_before_kill=$(sed -n "1,${kill_line}p" "$launch_script" | grep -cF -- '/bin/ps -p "$pid" -o command=')
+ps_checks_before_kill=$(sed -n "1,${kill_line}p" "$launch_script" | grep -cF -- '/bin/ps -ww -p "$pid" -o command=')
 [ "$ps_checks_before_kill" -ge 2 ] || {
 	echo "cleanup must verify the exact executable again before KILL" >&2
 	exit 1
@@ -120,9 +121,9 @@ EOF
 	}
 }
 
-assert_launch_arguments "$capture_directory/one" "Spaceminer Dev One" "local-player-1" \
-	"Spaceminer Dev Client One" 0 "$temporary_directory/one.pid"
-assert_launch_arguments "$capture_directory/two" "Spaceminer Dev Two" "local-player-2" \
-	"Spaceminer Dev Client Two" 640 "$temporary_directory/two.pid"
+assert_launch_arguments "$capture_directory/one" "$first_app_name" "$first_identity" \
+	"$first_window_title" "$first_window_x" "$temporary_directory/one.pid"
+assert_launch_arguments "$capture_directory/two" "$second_app_name" "$second_identity" \
+	"$second_window_title" "$second_window_x" "$temporary_directory/two.pid"
 
 echo "macOS development client bundle checks passed"

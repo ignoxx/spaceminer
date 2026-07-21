@@ -13,9 +13,11 @@ first_pid_file=$2
 second_pid_file=$3
 shift 3
 
+script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "$script_directory/macos-dev-client-bundles.sh"
 open_command=${SPACEMINER_OPEN_COMMAND:-/usr/bin/open}
-first_app="$apps_directory/Spaceminer Dev One.app"
-second_app="$apps_directory/Spaceminer Dev Two.app"
+first_app="$apps_directory/$first_app_name.app"
+second_app="$apps_directory/$second_app_name.app"
 first_waiter=
 second_waiter=
 
@@ -29,16 +31,16 @@ cleanup() {
 trap cleanup EXIT INT TERM HUP
 
 "$open_command" -W -n "$first_app" --args \
-	-identity local-player-1 \
-	-window-title "Spaceminer Dev Client One" \
-	-window-width 640 -window-height 720 -window-x 0 -window-y 0 \
+	-identity "$first_identity" \
+	-window-title "$first_window_title" \
+	-window-width 640 -window-height 720 -window-x "$first_window_x" -window-y 0 \
 	-development-pid-file "$first_pid_file" \
 	"$@" &
 first_waiter=$!
 "$open_command" -W -n "$second_app" --args \
-	-identity local-player-2 \
-	-window-title "Spaceminer Dev Client Two" \
-	-window-width 640 -window-height 720 -window-x 640 -window-y 0 \
+	-identity "$second_identity" \
+	-window-title "$second_window_title" \
+	-window-width 640 -window-height 720 -window-x "$second_window_x" -window-y 0 \
 	-development-pid-file "$second_pid_file" \
 	"$@" &
 second_waiter=$!

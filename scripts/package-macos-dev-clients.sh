@@ -11,6 +11,8 @@ usage() {
 output_directory=$1
 client_binary=$2
 asset_directory=$3
+script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "$script_directory/macos-dev-client-bundles.sh"
 
 [ -f "$client_binary" ] || {
 	echo "client binary does not exist: $client_binary" >&2
@@ -65,5 +67,5 @@ EOF
 }
 
 mkdir -p "$output_directory"
-create_bundle "Spaceminer Dev One" "com.ignoxx.spaceminer.dev.one" "SpaceminerDev1"
-create_bundle "Spaceminer Dev Two" "com.ignoxx.spaceminer.dev.two" "SpaceminerDev2"
+create_bundle "$first_app_name" "$first_bundle_id" "$first_executable_name"
+create_bundle "$second_app_name" "$second_bundle_id" "$second_executable_name"

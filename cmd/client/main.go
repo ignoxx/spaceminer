@@ -51,12 +51,12 @@ func main() {
 		slog.Error("invalid client configuration", "err", err)
 		os.Exit(1)
 	}
-	removePIDFile, err := writeDevelopmentPIDFile(*developmentPIDFile)
+	cleanupPIDFile, err := writeDevelopmentPIDFile(*developmentPIDFile)
 	if err != nil {
 		slog.Error("could not publish development client process ID", "err", err)
 		os.Exit(1)
 	}
-	defer removePIDFile()
+	defer cleanupPIDFile()
 	connectCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	connected, closeAuth, err := connectConfiguredClient(connectCtx, *serverAddress)
 	cancel()
