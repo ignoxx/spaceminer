@@ -127,10 +127,14 @@ const (
 )
 
 func worldPresentationForAsteroid(state *spaceminerpb.AsteroidState) asteroidWorldPresentation {
-	if state != nil && state.GetDepleted() {
+	if asteroidIsDepleted(state) {
 		return asteroidWorldDepletedPlaceholder
 	}
 	return asteroidWorldSprite
+}
+
+func asteroidIsDepleted(state *spaceminerpb.AsteroidState) bool {
+	return state != nil && state.GetDepleted()
 }
 
 type controlReferenceInput struct {
@@ -1073,7 +1077,7 @@ func (g *game) camera(now time.Time) presentation.Camera {
 func asteroidAt(world movement.Point, asteroids map[string]asteroidView, now time.Time, radius float64) (string, bool) {
 	closest, closestDistance := "", radius
 	for id, asteroid := range asteroids {
-		if asteroid.state.GetDepleted() {
+		if asteroidIsDepleted(asteroid.state) {
 			continue
 		}
 		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)

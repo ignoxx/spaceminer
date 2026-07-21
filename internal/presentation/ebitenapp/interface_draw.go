@@ -192,41 +192,27 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 
 type asteroidMinimapMarker uint8
 
-type asteroidMinimapStyle struct {
-	filled  bool
-	crossed bool
-}
-
 const (
 	asteroidMinimapAvailable asteroidMinimapMarker = iota
 	asteroidMinimapDepleted
 )
 
 func minimapMarkerForAsteroid(state *spaceminerpb.AsteroidState) asteroidMinimapMarker {
-	if state != nil && state.GetDepleted() {
+	if asteroidIsDepleted(state) {
 		return asteroidMinimapDepleted
 	}
 	return asteroidMinimapAvailable
 }
 
-func minimapStyleForAsteroid(marker asteroidMinimapMarker) asteroidMinimapStyle {
-	if marker == asteroidMinimapDepleted {
-		return asteroidMinimapStyle{filled: true, crossed: true}
-	}
-	return asteroidMinimapStyle{}
-}
-
 func drawMinimapAsteroidMarker(screen *ebiten.Image, x, y, size float32, marker asteroidMinimapMarker, p uiPalette) {
-	style := minimapStyleForAsteroid(marker)
-	if style.filled {
+	switch marker {
+	case asteroidMinimapDepleted:
 		vector.FillRect(screen, x-size, y-size, size*2, size*2, p.muted, false)
-	}
-	if style.crossed {
 		vector.StrokeLine(screen, x-size, y-size, x+size, y+size, 1, p.panel, true)
 		vector.StrokeLine(screen, x+size, y-size, x-size, y+size, 1, p.panel, true)
-		return
+	default:
+		vector.StrokeRect(screen, x-size, y-size, size*2, size*2, 2, p.amber, true)
 	}
-	vector.StrokeRect(screen, x-size, y-size, size*2, size*2, 2, p.amber, true)
 }
 
 func minimapLegendLines(colorblind bool, availableWidth float32, scale float64) []string {

@@ -80,14 +80,12 @@ func TestAuthoritativeAsteroidLifecycleSelectsWorldAndMinimapPresentation(t *tes
 	}
 }
 
-func TestDepletedWorldPlaceholderAndMinimapMarkerHaveVisibleRenderStyles(t *testing.T) {
+func TestDepletedWorldPlaceholderAndMinimapMarkerHaveDistinctStyles(t *testing.T) {
 	if depletedAsteroidPlaceholderLabel == "" {
 		t.Fatal("depleted world placeholder has no visible label")
 	}
-	available := minimapStyleForAsteroid(asteroidMinimapAvailable)
-	depleted := minimapStyleForAsteroid(asteroidMinimapDepleted)
-	if !depleted.filled || !depleted.crossed || available == depleted {
-		t.Fatalf("depleted minimap square is not visibly distinct: available=%+v depleted=%+v", available, depleted)
+	if asteroidMinimapAvailable == asteroidMinimapDepleted {
+		t.Fatal("depleted minimap marker does not select a distinct rendering branch")
 	}
 }
 

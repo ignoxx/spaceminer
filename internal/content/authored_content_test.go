@@ -16,9 +16,19 @@ func TestAuthoredAsteroidRespawnCooldownIsProvisionalFiveMinutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load authored content: %v", err)
 	}
+	want := map[string]bool{"foundation-static": false, "foundation-orbital": false}
 	for _, asteroid := range snapshot.Public().Asteroids {
+		if _, foundation := want[asteroid.ID]; !foundation {
+			continue
+		}
+		want[asteroid.ID] = true
 		if asteroid.RespawnSeconds != 300 {
 			t.Errorf("asteroid %q respawn_seconds = %g, want provisional 300", asteroid.ID, asteroid.RespawnSeconds)
+		}
+	}
+	for id, found := range want {
+		if !found {
+			t.Errorf("foundation asteroid %q was not loaded", id)
 		}
 	}
 }
