@@ -19,20 +19,9 @@ var stationTabs = []string{"CARGO", "RETURN", "HANGAR", "JOURNAL", "RANKS", "PRO
 var leaderboardCategories = []string{"lifetime_score", "discoveries_collected", "ships_collected", "furthest_expedition", "largest_cargo_haul"}
 
 func (g *game) drawStation(screen *ebiten.Image, r rectangle, p uiPalette) {
-	scale := r.width / 1120
-	if scale == 1 {
-		g.drawStationBase(screen, r, p)
-		return
-	}
-	if g.stationSurface == nil {
-		g.stationSurface = ebiten.NewImage(1120, 780)
-	}
-	g.stationSurface.Clear()
-	g.drawStationBase(g.stationSurface, rectangle{width: 1120, height: 780}, p)
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Scale(float64(scale), float64(scale))
-	op.GeoM.Translate(float64(r.x), float64(r.y))
-	screen.DrawImage(g.stationSurface, op)
+	drawReferenceCanvas(screen, r, rectangle{width: 1120, height: 780}, &g.stationSurface, func(surface *ebiten.Image, reference rectangle) {
+		g.drawStationBase(surface, reference, p)
+	})
 }
 
 func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -346,16 +335,9 @@ func (g *game) drawProfileOverlay(screen *ebiten.Image, r rectangle, p uiPalette
 	// Keep profile composition on the ADR-0039 reference canvas. Drawing into a
 	// bounded surface both scales every child consistently and clips authored
 	// text/assets to the visible overlay on high-DPI and enlarged-UI displays.
-	width, height := int(profileReferenceWidth), int(profileReferenceHeight)
-	if g.profileSurface == nil || g.profileSurface.Bounds().Dx() != width || g.profileSurface.Bounds().Dy() != height {
-		g.profileSurface = ebiten.NewImage(width, height)
-	}
-	g.profileSurface.Clear()
-	g.drawProfileOverlayBase(g.profileSurface, rectangle{width: profileReferenceWidth, height: profileReferenceHeight}, p)
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Scale(float64(r.width/profileReferenceWidth), float64(r.height/profileReferenceHeight))
-	op.GeoM.Translate(float64(r.x), float64(r.y))
-	screen.DrawImage(g.profileSurface, op)
+	drawReferenceCanvas(screen, r, rectangle{width: profileReferenceWidth, height: profileReferenceHeight}, &g.profileSurface, func(surface *ebiten.Image, reference rectangle) {
+		g.drawProfileOverlayBase(surface, reference, p)
+	})
 }
 
 func (g *game) drawProfileOverlayBase(screen *ebiten.Image, r rectangle, p uiPalette) {

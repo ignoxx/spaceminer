@@ -24,6 +24,8 @@ type worldMapLayout struct {
 const (
 	profileReferenceWidth  = float32(600)
 	profileReferenceHeight = float32(460)
+	profileContentInset    = float32(22)
+	profileCloseWidth      = float32(120)
 )
 
 func worldMapPanelLayout(panel rectangle) worldMapLayout {
@@ -73,9 +75,9 @@ func controlsCloseRect(controls rectangle) rectangle {
 func profileCloseRect(profile rectangle) rectangle {
 	scale := profile.width / profileReferenceWidth
 	return rectangle{
-		x:      profile.x + (profileReferenceWidth-142)*scale,
+		x:      profile.x + (profileReferenceWidth-profileContentInset-profileCloseWidth)*scale,
 		y:      profile.y + 14*scale,
-		width:  120 * scale,
+		width:  profileCloseWidth * scale,
 		height: 34 * scale,
 	}
 }

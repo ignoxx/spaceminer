@@ -206,15 +206,24 @@ func minimapLegendLines(colorblind bool, availableWidth float32, scale float64) 
 }
 
 func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
-	width, height := int(math.Ceil(float64(r.width))), int(math.Ceil(float64(r.height)))
-	if g.worldMapSurface == nil || g.worldMapSurface.Bounds().Dx() != width || g.worldMapSurface.Bounds().Dy() != height {
-		g.worldMapSurface = ebiten.NewImage(width, height)
+	drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.worldMapSurface, func(surface *ebiten.Image, reference rectangle) {
+		g.drawWorldMapBase(surface, reference, p, player)
+	})
+}
+
+// drawReferenceCanvas composes a panel in local reference coordinates, clips
+// every child to that canvas, then scales the complete result into its target.
+func drawReferenceCanvas(screen *ebiten.Image, target, reference rectangle, surface **ebiten.Image, draw func(*ebiten.Image, rectangle)) {
+	width, height := int(math.Ceil(float64(reference.width))), int(math.Ceil(float64(reference.height)))
+	if *surface == nil || (*surface).Bounds().Dx() != width || (*surface).Bounds().Dy() != height {
+		*surface = ebiten.NewImage(width, height)
 	}
-	g.worldMapSurface.Clear()
-	g.drawWorldMapBase(g.worldMapSurface, rectangle{width: r.width, height: r.height}, p, player)
+	(*surface).Clear()
+	draw(*surface, reference)
 	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(float64(r.x), float64(r.y))
-	screen.DrawImage(g.worldMapSurface, op)
+	op.GeoM.Scale(float64(target.width/reference.width), float64(target.height/reference.height))
+	op.GeoM.Translate(float64(target.x), float64(target.y))
+	screen.DrawImage(*surface, op)
 }
 
 func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {

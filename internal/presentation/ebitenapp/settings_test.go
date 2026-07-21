@@ -125,6 +125,10 @@ func TestPublicProfileKeepsReferenceGeometryAtSupportedSizes(t *testing.T) {
 			if !profile.contains(close.x, close.y) || !profile.contains(close.x+close.width, close.y+close.height) {
 				t.Fatalf("%dx%d scale %.2f close control outside profile: profile=%+v close=%+v", size[0], size[1], userScale, profile, close)
 			}
+			wantInset := profileContentInset * profile.width / profileReferenceWidth
+			if got := profile.x + profile.width - (close.x + close.width); math.Abs(float64(got-wantInset)) > .001 {
+				t.Fatalf("%dx%d scale %.2f close control right inset %.3f, want %.3f", size[0], size[1], userScale, got, wantInset)
+			}
 		}
 	}
 }
