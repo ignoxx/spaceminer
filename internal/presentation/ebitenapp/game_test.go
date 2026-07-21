@@ -168,7 +168,7 @@ func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
 			if point, sent := g.updateDestinationInput("me", true, true, first, false, now); !sent || point != first {
 				t.Fatalf("initial press = %+v, sent=%v", point, sent)
 			}
-			heldAt := now.Add(101 * time.Millisecond)
+			heldAt := now.Add(701 * time.Millisecond)
 			held := movement.Point{X: 2000}
 			if point, sent := g.updateDestinationInput("me", false, true, held, false, heldAt); !sent || point != held {
 				t.Fatalf("held update = %+v, sent=%v", point, sent)
@@ -177,7 +177,7 @@ func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
 			if state.Speed != speed {
 				t.Fatalf("predicted speed = %v, want authored %v", state.Speed, speed)
 			}
-			wantPosition := speed * .101
+			wantPosition := speed * .701
 			if state.Position.X != wantPosition {
 				t.Fatalf("held prediction advanced to %v, want %v", state.Position.X, wantPosition)
 			}
@@ -194,7 +194,7 @@ func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
 			if authoritative.Position == state.Position {
 				t.Fatal("reconciliation fixture did not include wire quantization error")
 			}
-			g.flights["me"].Correct(authoritative, heldAt)
+			g.flights["me"].ApplyAuthoritative(authoritative, heldAt)
 			reconciled := g.flights["me"].State
 			if reconciled.Position != state.Position || reconciled.Speed != speed || reconciled.Destination != held {
 				t.Fatalf("zero-latency reconciliation changed prediction: before=%+v after=%+v", state, reconciled)
@@ -215,7 +215,7 @@ func TestHeldMovementPredictionContinuesAcrossInteractiveRegions(t *testing.T) {
 		t.Fatal("initial world press did not start travel")
 	}
 	crossed := movement.Point{X: 1100}
-	if point, sent := g.updateDestinationInput("me", false, true, crossed, true, now.Add(100*time.Millisecond)); !sent || point != crossed {
+	if point, sent := g.updateDestinationInput("me", false, true, crossed, true, now.Add(700*time.Millisecond)); !sent || point != crossed {
 		t.Fatalf("crossing interactive region produced point=%+v sent=%v", point, sent)
 	}
 	if destination := g.flights["me"].State.Destination; destination != crossed {
@@ -225,7 +225,7 @@ func TestHeldMovementPredictionContinuesAcrossInteractiveRegions(t *testing.T) {
 		t.Fatalf("presented destination = %+v, want crossed cursor %+v", g.travel.OrdinaryDestination, crossed)
 	}
 	returned := movement.Point{X: 1200}
-	if point, sent := g.updateDestinationInput("me", false, true, returned, false, now.Add(200*time.Millisecond)); !sent || point != returned {
+	if point, sent := g.updateDestinationInput("me", false, true, returned, false, now.Add(1400*time.Millisecond)); !sent || point != returned {
 		t.Fatalf("returning to world produced point=%+v sent=%v", point, sent)
 	}
 }
@@ -372,12 +372,12 @@ func TestHeldMovementAdvancesEveryFrameBetweenBoundedSends(t *testing.T) {
 					cursor := movement.Point{X: 10000 + float64(frame)}
 					point, sent := g.updateDestinationInput("me", false, true, cursor, false, at)
 					if sent {
-						if at.Sub(lastSent) < 100*time.Millisecond {
-							t.Fatalf("send interval = %s, want at least 100ms", at.Sub(lastSent))
+						if at.Sub(lastSent) < 700*time.Millisecond {
+							t.Fatalf("send interval = %s, want at least 700ms", at.Sub(lastSent))
 						}
 						lastSent, sends = at, sends+1
 						wireX, wireY := movement.Quantize(movement.Point{X: speed * at.Sub(started).Seconds()})
-						g.flights["me"].Correct(movement.State{
+						g.flights["me"].ApplyAuthoritative(movement.State{
 							Position: movement.Dequantize(wireX, wireY), Destination: point, Speed: speed, UpdatedAt: at,
 						}, at)
 					}
@@ -387,8 +387,8 @@ func TestHeldMovementAdvancesEveryFrameBetweenBoundedSends(t *testing.T) {
 					}
 					previousPosition = position
 				}
-				if sends < 4 || sends > 6 {
-					t.Fatalf("held movement sends = %d over 500ms, want bounded 10Hz cadence", sends)
+				if sends != 1 {
+					t.Fatalf("held movement sends = %d over 500ms, want one send every ~700ms", sends)
 				}
 			})
 		}
@@ -415,8 +415,8 @@ func TestMovementStartDeliveryCannotReplaceNewerRemoteFlight(t *testing.T) {
 		t.Fatal("movement-start delivery was rejected")
 	}
 	position := g.flights["other"].State.Position.X
-	if position != 22 || position == 1000 {
-		t.Fatalf("remote position after movement-start delivery = %v, want reconstructed 22 without destination teleport", position)
+	if position != 10 || position == 1000 {
+		t.Fatalf("remote position after movement-start delivery = %v, want idle position 10 kept without destination teleport", position)
 	}
 	stale := &spaceminerpb.MovementUpdate{
 		ShipId: "other", Start: &spaceminerpb.QuantizedPoint{X: 100}, Destination: &spaceminerpb.QuantizedPoint{X: -10000},

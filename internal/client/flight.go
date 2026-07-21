@@ -42,83 +42,56 @@ func (p *TravelPresentation) ApplyAuthoritative(update *spaceminerpb.MovementUpd
 }
 
 const (
-	ModerateCorrectionDistance = 2.0
-	SevereCorrectionDistance   = 20.0
-	// RemoteCorrectionDuration smooths a moderate authoritative correction
-	// across multiple rendered frames. It is deliberately independent of the
-	// 100 ms movement-intent publication interval. Larger corrections caused
-	// by a destination replacement take longer so correction speed stays
-	// bounded.
-	RemoteCorrectionDuration     = 150 * time.Millisecond
-	MaximumRemoteCorrectionSpeed = 420.0
+	// ToleratedDrift keeps local prediction feel for small authoritative
+	// differences, including ordinary latency at faster ship speeds. The intent
+	// is updated without moving the rendered ship.
+	ToleratedDrift = 20.0
+	// SevereDrift snaps the ship when divergence is clearly wrong (recovery,
+	// reconnect, or a large latency spike).
+	SevereDrift = 100.0
 )
 
+// Flight is a client-side movement representation. It advances analytically
+// between authoritative intents and reconciles only slightly when the
+// authoritative position differs from the locally predicted one.
 type Flight struct {
-	diagnostics       flightDiagnostics
-	lastAuthoritative time.Time
-	localTimeAnchor   time.Time
-	renderOffset      movement.Point
-	renderOffsetAt    time.Time
-	renderOffsetFor   time.Duration
-	serverTimeAnchor  time.Time
 	State             movement.State
+	lastAuthoritative time.Time
+	diagnostics       flightDiagnostics
 }
 
 func NewAuthoritativeFlight(state movement.State, receivedAt time.Time) *Flight {
-	serverTime := state.UpdatedAt
+	authoritativeAt := state.UpdatedAt
 	state.UpdatedAt = receivedAt
-	return &Flight{
-		State: state, lastAuthoritative: serverTime,
-		localTimeAnchor: receivedAt, serverTimeAnchor: serverTime,
-	}
+	return &Flight{State: state, lastAuthoritative: authoritativeAt}
 }
 
+// Predict applies a local movement intent immediately.
 func (f *Flight) Predict(destination movement.Point, speed float64, now time.Time) {
 	f.State = f.State.At(now)
 	f.State.Destination, f.State.Speed, f.State.UpdatedAt = destination, speed, now
-	f.clearRenderOffset()
 }
 
-// RemoteAt returns the frame-time presentation state for another player's
-// ship. Authoritative travel continues analytically between movement events,
-// while a moderate correction offset is removed over a bounded interval
-// instead of being applied in one rendered frame.
+// RemoteAt returns the frame-time presentation state for another player's ship.
 func (f *Flight) RemoteAt(now time.Time) movement.State {
-	state := f.State.At(now)
-	if f.renderOffset == (movement.Point{}) {
-		return state
-	}
-	factor := 1.0
-	if f.renderOffsetFor > 0 {
-		elapsed := now.Sub(f.renderOffsetAt)
-		switch {
-		case elapsed >= f.renderOffsetFor:
-			return state
-		case elapsed > 0:
-			factor -= float64(elapsed) / float64(f.renderOffsetFor)
-		}
-	}
-	state.Position.X += f.renderOffset.X * factor
-	state.Position.Y += f.renderOffset.Y * factor
-	return state
+	return f.State.At(now)
 }
 
-// ApplyAuthoritative accepts and anchors a movement state for the local ship.
-// Local prediction keeps its existing correction policy and never consumes a
-// remote-only presentation offset.
+// ApplyAuthoritative accepts a newer authoritative movement state for the local
+// ship. Local prediction is preserved when drift is small and reconciled
+// gently for moderate drift; only severe drift causes a snap.
 func (f *Flight) ApplyAuthoritative(authoritative movement.State, receivedAt time.Time) bool {
-	return f.applyAuthoritative(authoritative, receivedAt, false)
+	return f.apply(authoritative, receivedAt)
 }
 
-// ApplyRemoteAuthoritative accepts only movement states newer than the last
-// server state seen for this ship. A remote ship beginning travel is
-// reconstructed from the authoritative start and timestamp, while retaining
-// rendered continuity since the preceding state.
+// ApplyRemoteAuthoritative accepts a newer authoritative movement state for a
+// remote ship. Remote ships simply follow the latest intent with minimal
+// correction because exact position matching is not required for the MVP.
 func (f *Flight) ApplyRemoteAuthoritative(authoritative movement.State, receivedAt time.Time) bool {
-	return f.applyAuthoritative(authoritative, receivedAt, true)
+	return f.apply(authoritative, receivedAt)
 }
 
-func (f *Flight) applyAuthoritative(authoritative movement.State, receivedAt time.Time, remote bool) bool {
+func (f *Flight) apply(authoritative movement.State, receivedAt time.Time) bool {
 	// WebSocket delivery is ordered, while authoritative timestamps have
 	// millisecond wire precision. Equal timestamps can therefore represent
 	// distinct states in their authoritative delivery order; only an older
@@ -126,118 +99,50 @@ func (f *Flight) applyAuthoritative(authoritative movement.State, receivedAt tim
 	if !f.lastAuthoritative.IsZero() && authoritative.UpdatedAt.Before(f.lastAuthoritative) {
 		return false
 	}
-	if f.serverTimeAnchor.IsZero() {
-		f.serverTimeAnchor, f.localTimeAnchor = authoritative.UpdatedAt, receivedAt
-	}
-	previous := f.State.At(receivedAt)
-	rendered := previous
-	if remote {
-		rendered = f.RemoteAt(receivedAt)
-	}
 	f.lastAuthoritative = authoritative.UpdatedAt
-	authoritative.UpdatedAt = f.localTimeAnchor.Add(authoritative.UpdatedAt.Sub(f.serverTimeAnchor))
-	if previous.Speed <= 0 && authoritative.Speed > 0 {
-		reconstructed := authoritative.At(receivedAt)
-		reconstructed.Position = forwardPosition(previous.Position, reconstructed.Position, authoritative)
-		reconstructed.UpdatedAt = receivedAt
-		if remote {
-			f.reconcileRemote(previous, rendered, reconstructed, receivedAt)
-		} else {
-			f.State = reconstructed
-			f.clearRenderOffset()
-		}
-		return true
+
+	local := f.State.At(receivedAt)
+	drift := math.Hypot(local.Position.X-authoritative.Position.X, local.Position.Y-authoritative.Position.Y)
+
+	// Treat the authoritative state as the truth at the moment it was received
+	// and advance it locally from there. This keeps remote motion smooth even
+	// when client and server clocks differ, which is acceptable because the
+	// MVP does not require exact position matching.
+	authoritative.UpdatedAt = receivedAt
+
+	switch {
+	case drift < ToleratedDrift:
+		// Keep the predicted position for a smooth local feel; just update
+		// the destination and speed so the intent stays in sync.
+		local.Destination = authoritative.Destination
+		local.Speed = authoritative.Speed
+		local.UpdatedAt = receivedAt
+		f.State = local
+		f.recordCorrection(drift, 0, CorrectionTolerated)
+	case drift >= SevereDrift:
+		f.State = authoritative
+		f.recordCorrection(drift, drift, CorrectionSevereSnap)
+	default:
+		// Reconcile slightly without a visible jump.
+		local.Position.X += (authoritative.Position.X - local.Position.X) * 0.1
+		local.Position.Y += (authoritative.Position.Y - local.Position.Y) * 0.1
+		local.Destination = authoritative.Destination
+		local.Speed = authoritative.Speed
+		local.UpdatedAt = receivedAt
+		f.State = local
+		f.recordCorrection(drift, drift*0.1, CorrectionGradual)
 	}
-	if !remote {
-		f.Correct(authoritative, receivedAt)
-		return true
-	}
-	f.reconcileRemote(previous, rendered, authoritative.At(receivedAt), receivedAt)
 	return true
 }
 
-func (f *Flight) reconcileRemote(previousAtReceipt, rendered, server movement.State, now time.Time) {
-	errorX := rendered.Position.X - server.Position.X
-	errorY := rendered.Position.Y - server.Position.Y
-	errorDistance := math.Hypot(errorX, errorY)
-	destinationReplaced := previousAtReceipt.Speed > 0 && server.Speed > 0 && previousAtReceipt.Destination != server.Destination
-	// f.State is intentionally still the raw prior authoritative state here;
-	// previousAtReceipt is that trajectory advanced to the receive time.
-	knownArrival := f.State.Speed > 0 && server.Speed == 0 &&
-		previousAtReceipt.Position == server.Position && f.State.Destination == server.Destination &&
-		server.Position == server.Destination
-	f.State = server
-	f.clearRenderOffset()
-	switch {
-	case server.Speed == 0 && !knownArrival:
-		f.recordCorrection(errorDistance, errorDistance, CorrectionIdleSnap)
-	case errorDistance >= SevereCorrectionDistance && !destinationReplaced && !knownArrival:
-		f.recordCorrection(errorDistance, errorDistance, CorrectionSevereSnap)
-	case errorDistance >= ModerateCorrectionDistance || destinationReplaced || (knownArrival && errorDistance > 0):
-		f.renderOffset = movement.Point{X: errorX, Y: errorY}
-		f.renderOffsetAt = now
-		f.renderOffsetFor = max(RemoteCorrectionDuration, time.Duration(errorDistance/MaximumRemoteCorrectionSpeed*float64(time.Second)))
-		f.recordCorrection(errorDistance, errorDistance, CorrectionGradual)
-	default:
-		// Small moving errors remain as a constant presentation offset until a
-		// later correction or authoritative idle state, as required by ADR 0012.
-		f.renderOffset = movement.Point{X: errorX, Y: errorY}
-		f.renderOffsetAt = now
-		f.recordCorrection(errorDistance, 0, CorrectionTolerated)
-	}
-}
+const (
+	DestinationMinimumInterval = 700 * time.Millisecond
+	DestinationMinimumChange   = 0.4
+)
 
-func forwardPosition(previous, reconstructed movement.Point, authoritative movement.State) movement.Point {
-	dx := authoritative.Destination.X - authoritative.Position.X
-	dy := authoritative.Destination.Y - authoritative.Position.Y
-	distance := math.Hypot(dx, dy)
-	if distance == 0 {
-		return reconstructed
-	}
-	ux, uy := dx/distance, dy/distance
-	previousX, previousY := previous.X-authoritative.Position.X, previous.Y-authoritative.Position.Y
-	previousProgress := previousX*ux + previousY*uy
-	reconstructedProgress := (reconstructed.X-authoritative.Position.X)*ux + (reconstructed.Y-authoritative.Position.Y)*uy
-	crossTrack := math.Abs(previousX*uy - previousY*ux)
-	forwardLead := previousProgress - reconstructedProgress
-	if crossTrack <= ModerateCorrectionDistance && forwardLead > 0 && forwardLead < SevereCorrectionDistance && previousProgress < distance {
-		return previous
-	}
-	return reconstructed
-}
-
-func (f *Flight) Correct(authoritative movement.State, now time.Time) {
-	local := f.State.At(now)
-	server := authoritative.At(now)
-	errorDistance := math.Hypot(local.Position.X-server.Position.X, local.Position.Y-server.Position.Y)
-	f.clearRenderOffset()
-	switch {
-	case errorDistance >= SevereCorrectionDistance || server.Speed == 0:
-		f.State = server
-		kind := CorrectionSevereSnap
-		if server.Speed == 0 {
-			kind = CorrectionIdleSnap
-		}
-		f.recordCorrection(errorDistance, errorDistance, kind)
-	case errorDistance >= ModerateCorrectionDistance:
-		local.Position.X += (server.Position.X - local.Position.X) * .25
-		local.Position.Y += (server.Position.Y - local.Position.Y) * .25
-		local.Destination, local.Speed = server.Destination, server.Speed
-		f.State = local
-		f.recordCorrection(errorDistance, errorDistance*.25, CorrectionGradual)
-	default:
-		local.Destination, local.Speed = server.Destination, server.Speed
-		f.State = local
-		f.recordCorrection(errorDistance, 0, CorrectionTolerated)
-	}
-}
-
-func (f *Flight) clearRenderOffset() {
-	f.renderOffset = movement.Point{}
-	f.renderOffsetAt = time.Time{}
-	f.renderOffsetFor = 0
-}
-
+// DestinationInput captures ownership of an empty-world press until release. A
+// gesture that starts on UI/entity never becomes world movement. A world-owned
+// gesture ignores interactive regions crossed after the press until release.
 type DestinationInput struct {
 	held            bool
 	last            movement.Point
@@ -247,12 +152,9 @@ type DestinationInput struct {
 }
 
 func NewDestinationInput() DestinationInput {
-	return DestinationInput{MinimumChange: .4, MinimumInterval: 100 * time.Millisecond}
+	return DestinationInput{MinimumChange: DestinationMinimumChange, MinimumInterval: DestinationMinimumInterval}
 }
 
-// Update captures ownership of an empty-world press until release. A gesture
-// that starts on UI/entity never becomes world movement. A world-owned gesture
-// ignores interactive regions crossed after the press until release.
 func (i *DestinationInput) Update(pressed, down bool, world movement.Point, overInteractive bool, now time.Time) (movement.Point, bool) {
 	if pressed {
 		i.held = !overInteractive
