@@ -182,6 +182,9 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 	} else if g.travel.OrdinaryDestination != nil {
 		plot(*g.travel.OrdinaryDestination, 6, p.amber, false)
 	}
+	for _, marker := range g.personalMap.Markers {
+		plot(marker.Point, 3, p.text, false)
+	}
 	legendScale := .95 * responsiveTextScale(g.settings.TextScale, r.width, 360)
 	legendLines := minimapLegendLines(g.settings.ColorblindIndicators, r.width-32, legendScale)
 	firstY := r.y + r.height - 28 - float32(len(legendLines)-1)*20
@@ -247,6 +250,11 @@ func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, play
 	})
 }
 
+func (g *game) drawMapMarkerInput(screen *ebiten.Image, l worldMapLayout, p uiPalette, s float64) {
+	prompt := "LABEL: " + g.mapMarkerInput + "_"
+	drawText(screen, prompt, float64(l.Add.x), float64(l.Add.y+l.Add.height+10), s, p.text)
+}
+
 // drawReferenceCanvas composes a panel in local reference coordinates, clips
 // every child to that canvas, then scales the complete result into its target.
 func drawReferenceCanvas(screen *ebiten.Image, target, reference rectangle, surface **ebiten.Image, draw func(*ebiten.Image, rectangle)) {
@@ -269,6 +277,10 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 	drawText(screen, "PERSONAL MAP", float64(r.x+30), float64(r.y+22), 1.6*s, p.text)
 	drawText(screen, "Explored space, saved destinations, and straight-line autopilot", float64(r.x+30), float64(r.y+52), .9*s, p.muted)
 	button(screen, l.Close, g.settings.Bindings["world_map"]+"  ·  CLOSE", true, p, s)
+	button(screen, l.Add, "ADD MARKER", !g.mapMarkerTyping, p, s)
+	if g.mapMarkerTyping {
+		g.drawMapMarkerInput(screen, l, p, s)
+	}
 	center, radius := mapBounds(g.personalMap, movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY})
 	mapArea := l.MapArea
 	vector.FillRect(screen, mapArea.x, mapArea.y, mapArea.width, mapArea.height, color.RGBA{R: 3, G: 11, B: 22, A: 255}, false)

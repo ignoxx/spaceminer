@@ -18,7 +18,7 @@ type interfaceLayout struct {
 }
 
 type worldMapLayout struct {
-	Panel, Close, MapArea, Biomes, Destinations, Legend rectangle
+	Panel, Close, Add, MapArea, Biomes, Destinations, Legend rectangle
 }
 
 const (
@@ -37,6 +37,7 @@ func worldMapPanelLayout(panel rectangle) worldMapLayout {
 	return worldMapLayout{
 		Panel:        panel,
 		Close:        rectangle{x: panel.x + panel.width - 150, y: panel.y + 20, width: 120, height: 34},
+		Add:          rectangle{x: panel.x + panel.width - 290, y: panel.y + 20, width: 120, height: 34},
 		MapArea:      rectangle{x: panel.x + padding, y: panel.y + headerHeight, width: panel.width * .66, height: panel.height - headerHeight - footerHeight},
 		Biomes:       rectangle{x: sidebarX, y: panel.y + headerHeight, width: sidebarWidth, height: 112},
 		Destinations: rectangle{x: sidebarX, y: panel.y + 210, width: sidebarWidth, height: panel.height - 252},
