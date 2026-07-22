@@ -19,7 +19,12 @@ var stationTabs = []string{"CARGO", "RETURN", "HANGAR", "JOURNAL", "RANKS", "PRO
 var leaderboardCategories = []string{"lifetime_score", "discoveries_collected", "ships_collected", "furthest_expedition", "largest_cargo_haul"}
 
 func (g *game) drawStation(screen *ebiten.Image, r rectangle, p uiPalette) {
-	drawReferenceCanvas(screen, r, rectangle{width: 1120, height: 780}, &g.stationSurface, func(surface *ebiten.Image, reference rectangle) {
+	// Compose the station through a reference canvas sized to the panel so
+	// text renders at native resolution without intermediate scaling.  This
+	// matches drawWorldMap, keeps the station font crisp at every supported
+	// viewport, and preserves the ADR-0039 reference-canvas invariant across
+	// all panels.
+	drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.stationSurface, func(surface *ebiten.Image, reference rectangle) {
 		g.drawStationBase(surface, reference, p)
 	})
 }
@@ -357,14 +362,14 @@ func (g *game) drawProfileOverlayBase(screen *ebiten.Image, r rectangle, p uiPal
 }
 
 func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
+	// Click coordinates are in screen space and drawStationBase composes
+	// through a 1:1 reference canvas sized to the panel.  Both operate in
+	// the same panel-pixel frame so no rescaling is needed.
 	r := l.Station
 	if !r.contains(x, y) {
 		g.stationOpen = false
 		return nil
 	}
-	scale := r.width / 1120
-	x, y = (x-r.x)/scale, (y-r.y)/scale
-	r = rectangle{width: 1120, height: 780}
 	tabWidth := (r.width - 56) / float32(len(stationTabs))
 	if y >= r.y+80 && y <= r.y+140 {
 		index := int((x - (r.x + 28)) / tabWidth)
