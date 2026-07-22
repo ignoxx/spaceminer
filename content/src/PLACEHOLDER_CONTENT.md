@@ -41,3 +41,19 @@ Initial simulation-backed tuning:
 - These values are engineering playtest defaults, not designer-approved
   balance. Re-run `cmd/sim` after changing them and review outcomes across all
   ships and policies.
+
+Human playtest corrections (2026-07-22):
+
+- The simulator's former safe-belt route forced a 3,500 GU opening leg. Real
+  players selected nearby deposits and completed early runs in 17–58 seconds,
+  unlocking the fleet in minutes. Safe-belt simulation now starts with the
+  nearest visible deposit instead.
+- The safe belt now yields only common ferrite. Specialist discoveries require
+  leaving it, so collection and the final ship cannot be completed by circling
+  the station.
+- Deposits remain depleted for 20–45 minutes and fields contain fewer deposits,
+  making local depletion a reason to explore instead of a short reset timer.
+- Ship holds and prices now create explicit tiers: the scout buys reach, the
+  hauler owns capacity, and the deep miner combines endgame extraction with
+  hazard protection. Unlock thresholds and prices target a multi-session MVP
+  progression pass rather than a sub-ten-minute unlock sprint.

@@ -353,6 +353,7 @@ func (g *game) Update() error {
 			}
 			if event.PurchaseResult != nil {
 				g.purchaseResult = event.PurchaseResult
+				g.selectionResult = nil
 				continue
 			}
 			if event.ShipSelectionResult != nil {
@@ -586,7 +587,7 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 		}
 	}
 	if !pressed {
-		if _, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
+		if _, hit := savedDestinationAt(world, g.personalMap.SavedCoordinates(), 28); hit {
 			overInteractive = true
 		}
 		if _, hit := asteroidAt(world, g.asteroids, now, 28); hit {
@@ -594,7 +595,7 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 		}
 	}
 	if pressed && !overInteractive {
-		if savedID, hit := savedDestinationAt(world, g.personalMap.Destinations, 28); hit {
+		if savedID, hit := savedDestinationAt(world, g.personalMap.SavedCoordinates(), 28); hit {
 			if g.travel.SelectSaved(g.personalMap, savedID) {
 				if err := g.session.StartAutopilot(context.Background(), savedID); err != nil {
 					return err
@@ -718,8 +719,8 @@ func (g *game) cancelMapMarkerInput() {
 }
 
 // submitMapMarkerInputAt persists exactly the kind selected by its explicit
-// map action. Markers remain annotations; only saved destinations can be used
-// for autopilot.
+// map action. Both legacy markers and named destinations are navigable saved
+// locations; the kind only controls how the location is organized in storage.
 func (g *game) submitMapMarkerInputAt(now time.Time) error {
 	label := strings.TrimSpace(g.mapMarkerInput)
 	g.cancelMapMarkerInput()
@@ -976,6 +977,7 @@ func (g *game) applyShipSelectionResult(result *spaceminerpb.ShipSelectionResult
 		return
 	}
 	g.selectionResult = result
+	g.purchaseResult = nil
 	if !result.Accepted {
 		return
 	}
@@ -1065,7 +1067,7 @@ func (g *game) worldMapDestinationAt(x, y float32, layout interfaceLayout) (stri
 		return "", false
 	}
 	index := int((y - rows.y) / 34)
-	values := sortedCoordinates(g.personalMap.Destinations)
+	values := sortedCoordinates(g.personalMap.SavedCoordinates())
 	if index < 0 || index >= len(values) {
 		return "", false
 	}
@@ -1162,7 +1164,7 @@ func (g *game) uiAt(x, y float32, layout interfaceLayout) bool {
 func (g *game) camera(now time.Time) presentation.Camera {
 	center := movement.Point{}
 	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
-		center = flight.State.At(now).Position
+		center = flight.PresentedAt(now).Position
 	}
 	return presentation.NewCamera(center, float64(g.width), float64(g.height))
 }
@@ -1293,10 +1295,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 		g.render.DrawnObjects++
 	}
 	drawShip := func(id string, flight *gameclient.Flight) {
-		state := flight.State.At(now)
-		if id != g.session.Initial.World.PlayerShipID {
-			state = flight.RemoteAt(now)
-		}
+		state := flight.PresentedAt(now)
 		at := camera.WorldToScreen(state.Position)
 		clr := palette.cyan
 		if id != g.session.Initial.World.PlayerShipID {
@@ -1332,10 +1331,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 		flight := g.flights[shipID]
 		asteroid, ok := g.asteroids[asteroidID]
 		if flight != nil && ok {
-			state := flight.State.At(now)
-			if shipID != g.session.Initial.World.PlayerShipID {
-				state = flight.RemoteAt(now)
-			}
+			state := flight.PresentedAt(now)
 			from := camera.WorldToScreen(state.Position)
 			to := camera.WorldToScreen(gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now))
 			drawMiningBeam(screen, from, to, g.effectTime, palette.cyan)
@@ -1343,7 +1339,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 	}
 	g.render.Effects = time.Since(effectsStarted)
-	for id, saved := range g.personalMap.Destinations {
+	for id, saved := range g.personalMap.SavedCoordinates() {
 		selected := g.travel.SelectedSaved != nil && g.travel.SelectedSaved.ID == id
 		label := destinationWorldLabel(saved.Label, selected)
 		accent := palette.muted
@@ -1445,9 +1441,9 @@ func drawDepletedAsteroidPlaceholder(screen *ebiten.Image, at presentation.Point
 }
 
 func destinationWorldLabel(label string, selected bool) string {
-	prefix := "SAVED DESTINATION"
+	prefix := "SAVED LOCATION"
 	if selected {
-		prefix = "SELECTED DESTINATION"
+		prefix = "SELECTED LOCATION"
 	}
 	if label == "" {
 		return prefix

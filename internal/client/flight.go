@@ -19,7 +19,7 @@ type TravelPresentation struct {
 }
 
 func (p *TravelPresentation) SelectSaved(personalMap exploration.Map, id string) bool {
-	saved, ok := personalMap.Destinations[id]
+	saved, ok := personalMap.SavedCoordinates()[id]
 	if !ok {
 		return false
 	}
@@ -58,15 +58,20 @@ const (
 	// visibly disconnected from the continuous trajectory and a gradual
 	// reconcile would be more distracting than a clean snap.
 	SevereDrift = 100.0
+	// ArrivalCorrectionDuration removes final prediction error as a short
+	// presentation-only ease while gameplay uses authoritative idle state.
+	ArrivalCorrectionDuration = 180 * time.Millisecond
 )
 
 // Flight is a client-side movement representation. It advances analytically
 // between authoritative intents and reconciles only slightly when the
 // authoritative position differs from the locally predicted one.
 type Flight struct {
-	State             movement.State
-	lastAuthoritative time.Time
-	diagnostics       flightDiagnostics
+	State              movement.State
+	lastAuthoritative  time.Time
+	presentationOffset movement.Point
+	offsetUpdatedAt    time.Time
+	diagnostics        flightDiagnostics
 }
 
 func NewAuthoritativeFlight(state movement.State, receivedAt time.Time) *Flight {
@@ -77,14 +82,31 @@ func NewAuthoritativeFlight(state movement.State, receivedAt time.Time) *Flight 
 
 // Predict applies a local movement intent immediately.
 func (f *Flight) Predict(destination movement.Point, speed float64, now time.Time) {
-	f.State = f.State.At(now)
+	f.State = f.PresentedAt(now)
+	f.presentationOffset = movement.Point{}
+	f.offsetUpdatedAt = time.Time{}
 	f.State.Destination, f.State.Speed, f.State.UpdatedAt = destination, speed, now
 }
 
-// RemoteAt returns the frame-time presentation state for another player's ship.
-func (f *Flight) RemoteAt(now time.Time) movement.State {
-	return f.State.At(now)
+// PresentedAt returns frame-time state with any presentation-only arrival
+// correction eased out. State itself becomes authoritative immediately.
+func (f *Flight) PresentedAt(now time.Time) movement.State {
+	state := f.State.At(now)
+	if f.offsetUpdatedAt.IsZero() {
+		return state
+	}
+	elapsed := now.Sub(f.offsetUpdatedAt)
+	if elapsed >= ArrivalCorrectionDuration {
+		return state
+	}
+	remaining := 1 - max(0, elapsed.Seconds())/ArrivalCorrectionDuration.Seconds()
+	state.Position.X += f.presentationOffset.X * remaining
+	state.Position.Y += f.presentationOffset.Y * remaining
+	return state
 }
+
+// RemoteAt is retained as the remote-ship presentation API.
+func (f *Flight) RemoteAt(now time.Time) movement.State { return f.PresentedAt(now) }
 
 // ApplyAuthoritative accepts a newer authoritative movement state for the local
 // ship. Local prediction is preserved when drift is small and reconciled
@@ -111,6 +133,7 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remot
 	f.lastAuthoritative = authoritative.UpdatedAt
 
 	local := f.State.At(receivedAt)
+	presented := f.PresentedAt(receivedAt)
 	drift := math.Hypot(local.Position.X-authoritative.Position.X, local.Position.Y-authoritative.Position.Y)
 
 	// Treat the authoritative state as the truth at the moment it was received
@@ -120,11 +143,14 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remot
 	authoritative.UpdatedAt = receivedAt
 
 	switch {
-	case !remote && authoritative.Speed == 0:
+	case !remote && authoritative.Speed == 0 && drift < SevereDrift:
 		// The controlled ship must agree with authoritative stationary gameplay
-		// state so camera, targeting, and mining range use the server position.
+		// state. Preserve the current rendered position as a temporary offset so
+		// the final arrival update does not visibly snap the ship and camera.
 		f.State = authoritative
-		f.recordCorrection(drift, drift, CorrectionIdleSnap)
+		f.presentationOffset = movement.Point{X: presented.Position.X - authoritative.Position.X, Y: presented.Position.Y - authoritative.Position.Y}
+		f.offsetUpdatedAt = receivedAt
+		f.recordCorrection(drift, 0, CorrectionArrivalEase)
 	case drift < ToleratedDrift:
 		// Keep the predicted position for a smooth local feel; just update
 		// the destination and speed so the intent stays in sync.
@@ -132,9 +158,13 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remot
 		local.Speed = authoritative.Speed
 		local.UpdatedAt = receivedAt
 		f.State = local
+		f.presentationOffset = movement.Point{}
+		f.offsetUpdatedAt = time.Time{}
 		f.recordCorrection(drift, 0, CorrectionTolerated)
 	case drift >= SevereDrift:
 		f.State = authoritative
+		f.presentationOffset = movement.Point{}
+		f.offsetUpdatedAt = time.Time{}
 		f.recordCorrection(drift, drift, CorrectionSevereSnap)
 	default:
 		// Reconcile slightly without a visible jump.
@@ -144,6 +174,8 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remot
 		local.Speed = authoritative.Speed
 		local.UpdatedAt = receivedAt
 		f.State = local
+		f.presentationOffset = movement.Point{}
+		f.offsetUpdatedAt = time.Time{}
 		f.recordCorrection(drift, drift*0.1, CorrectionGradual)
 	}
 	return true

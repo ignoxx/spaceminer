@@ -26,7 +26,7 @@ make run-sim SIM_ARGS="-mode matrix -runs 200 -ship starter -biome crystal_reach
 Run full progression careers from the starter ship:
 
 ```sh
-make run-sim SIM_ARGS="-mode career -expeditions 20 -policy all"
+make run-sim SIM_ARGS="-mode career -expeditions 40 -policy all"
 ```
 
 Use `-format json` for complete per-expedition evidence suitable for later
@@ -37,6 +37,13 @@ Use `-radiation-scale` and `-mining-speed-scale` for explicit balance
 hypotheses without editing authored content. Both default to `1`, which always
 means the exact current game values; reports used as a baseline must retain
 those defaults.
+
+Career mode keeps one procedural world for the whole campaign. Asteroid hull
+and depletion timers survive station visits, the virtual clock advances during
+station service, and reports distinguish expedition time from total wall-clock
+time. This prevents repeated runs from receiving a freshly populated belt and
+makes nearby-resource exhaustion visible in progression results. Adjust the
+modeled sell/refit delay with `-station-service` (default `15s`).
 
 ## Policies
 
@@ -72,7 +79,12 @@ play remains necessary for input feel, readability, tension, and satisfaction.
 ## Modeled limitations
 
 The simulator follows direct travel paths and policy-driven target selection.
-It does not model hesitation, UI operation time, social behavior, rendering,
-audio, network delay, or player mistakes beyond the selected policy. Its timing
-is therefore best read as a mechanical lower bound plus an internally
-consistent comparison between content choices.
+Safe-belt policies begin with the same nearby-target choice available to a
+human player instead of taking an artificial opening detour. Outer-biome
+policies still model the travel required to reach those regions. It does not
+model hesitation, UI operation time, social behavior, rendering, audio,
+network delay, or player mistakes beyond the selected policy. Its timing is
+therefore best read as a mechanical lower bound plus an internally consistent
+comparison between content choices. Fast safe-belt runs are a real lower-bound
+signal; depletion persistence and station service determine whether repeating
+them remains an effective long-term strategy.

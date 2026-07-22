@@ -45,11 +45,25 @@ func TestExpeditionIsDeterministicAndUsesAcceleratedGameTime(t *testing.T) {
 
 func TestCareerExercisesSellingAchievementsAndPurchases(t *testing.T) {
 	engine := testEngine(t)
-	career, err := engine.RunCareer(Progression, 77, 6)
+	career, err := engine.RunCareer(Progression, 77, 30)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if career.Lifetime == 0 || len(career.Discoveries) == 0 || len(career.Achievements) == 0 || len(career.Ships) < 2 {
+	if career.Lifetime == 0 || len(career.Discoveries) != 5 || len(career.Achievements) != 5 || len(career.Ships) != 4 {
 		t.Fatalf("career did not exercise progression loop: %+v", career)
+	}
+	if career.WallSeconds <= career.GameSeconds {
+		t.Fatalf("career wall time %.1f did not include station service beyond %.1f expedition time", career.WallSeconds, career.GameSeconds)
+	}
+}
+
+func TestGreedyCareerTakesProfitableStarterRunsBeforeRadiationRisks(t *testing.T) {
+	engine := testEngine(t)
+	career, err := engine.RunCareer(Greedy, 77, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if career.Lifetime == 0 || career.Deaths == 10 {
+		t.Fatalf("greedy starter career was an unplayable guaranteed-death loop: %+v", career)
 	}
 }

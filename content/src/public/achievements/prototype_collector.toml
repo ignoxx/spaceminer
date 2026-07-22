@@ -1,7 +1,7 @@
 id = "prototype_collector"
 name = "Prototype Collector"
-description = "Provisional milestone for returning with three distinct discoveries."
+description = "Provisional milestone for discovering all five provisional resources."
 icon = "images/achievements/prototype_collector.png"
 condition = "discoveries"
-threshold = 3
+threshold = 5
 title = "Prototype Collector"

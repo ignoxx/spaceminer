@@ -19,7 +19,7 @@ import (
 func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, position movement.Point, biome session.BiomeDefinition) {
 	l := layoutFor(g.width, g.height, g.settings.UIScale)
 	if g.settings.Panels["status"] {
-		g.drawStatus(screen, l.Status, p, biome)
+		g.drawStatus(screen, l.Status, p, position, biome)
 	}
 	if g.settings.Panels["chat"] {
 		g.drawChatPanel(screen, l.Chat, p)
@@ -48,7 +48,7 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	g.drawNotifications(screen, l.Notifications, p, now)
 }
 
-func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome session.BiomeDefinition) {
+func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, position movement.Point, biome session.BiomeDefinition) {
 	fillPanel(screen, r, p.panel, p.cyanSoft)
 	s := responsiveTextScale(g.settings.TextScale, r.width, 650)
 	drawText(screen, g.session.Initial.Identity.DisplayName+"  ·  "+biome.Name, float64(r.x+24), float64(r.y+24), 1.55*s, p.text)
@@ -87,7 +87,8 @@ func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome 
 		cargoUsed, cargoCapacity = g.cargo.Used, g.cargo.Capacity
 	}
 	bar("CARGO", r.y+140, float64(cargoUsed), float64(cargoCapacity), p.text)
-	drawText(screen, fmt.Sprintf("RADIATION %.1f  ·  CREDITS %d", radiation, g.credits), float64(r.x+24), float64(r.y+180), 1.1*s, p.amber)
+	ship, _ := g.ship(g.currentShipID)
+	drawText(screen, radiationStatus(position, g.content.world, radiation, ship.RadiationResistance)+fmt.Sprintf("  ·  %d CR", g.credits), float64(r.x+24), float64(r.y+180), 1.0*s, p.amber)
 	drawText(screen, "TARGET "+target+targetHP+"  ·  "+miningState, float64(r.x+24), float64(r.y+210), 1.1*s, p.text)
 	if g.miningRejection != "" {
 		drawText(screen, "MINING BLOCKED  ·  "+g.miningRejection, float64(r.x+24), float64(r.y+242), 1.05*s, p.amber)
@@ -95,6 +96,17 @@ func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, biome 
 	label, enabled := g.stationAccess()
 	button(screen, stationAccessRect(r), label, enabled, p, s)
 	button(screen, controlsAccessRect(r), g.settings.Bindings["controls"]+"  ·  CONTROLS", true, p, s)
+}
+
+func radiationStatus(position movement.Point, world session.WorldDefinition, exposure, resistance float64) string {
+	distance := math.Hypot(position.X-world.StationX, position.Y-world.StationY)
+	if distance <= world.SafeZoneRadius {
+		return fmt.Sprintf("RADIATION SAFE  ·  %.0f GU TO HAZARD", max(0, world.SafeZoneRadius-distance))
+	}
+	if exposure <= resistance {
+		return fmt.Sprintf("RADIATION SHIELDED  %.1f / %.1f", exposure, resistance)
+	}
+	return fmt.Sprintf("RADIATION HULL DAMAGE  %.1f / %.1f", exposure, resistance)
 }
 
 func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -275,10 +287,10 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 	fillPanel(screen, r, p.panel, p.cyan)
 	s := responsiveTextScale(g.settings.TextScale, r.width, 1440)
 	drawText(screen, "PERSONAL MAP", float64(r.x+30), float64(r.y+22), 1.6*s, p.text)
-	drawText(screen, "Explored space, saved destinations, and straight-line autopilot", float64(r.x+30), float64(r.y+52), .9*s, p.muted)
+	drawText(screen, "Explored space, saved locations, and straight-line autopilot", float64(r.x+30), float64(r.y+52), .9*s, p.muted)
 	button(screen, l.Close, g.settings.Bindings["world_map"]+"  ·  CLOSE", true, p, s)
 	button(screen, l.AddMarker, "ADD MARKER", !g.mapMarkerTyping, p, s)
-	button(screen, l.AddDestination, "SAVE DESTINATION", !g.mapMarkerTyping, p, s)
+	button(screen, l.AddDestination, "SAVE LOCATION", !g.mapMarkerTyping, p, s)
 	if g.mapMarkerTyping {
 		g.drawMapMarkerInput(screen, l, p, s)
 	}
@@ -324,13 +336,13 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 			biomeRows++
 		}
 	}
-	drawText(screen, "SAVED DESTINATIONS", float64(x), float64(l.Destinations.y-30), 1.05*s, p.cyan)
-	destinations := sortedCoordinates(g.personalMap.Destinations)
+	drawText(screen, "SAVED LOCATIONS", float64(x), float64(l.Destinations.y-30), 1.05*s, p.cyan)
+	destinations := sortedCoordinates(g.personalMap.SavedCoordinates())
 	maxDestinationRows := max(0, int(l.Destinations.height/34))
 	for i, v := range destinations[:min(len(destinations), maxDestinationRows)] {
 		drawText(screen, elide(fmt.Sprintf("%s  [%.0f, %.0f]", v.Label, v.Point.X, v.Point.Y), 31), float64(x), float64(l.Destinations.y+float32(i)*34), s, p.text)
 	}
-	drawText(screen, "● destination  ○ marker  □ station", float64(l.Legend.x), float64(l.Legend.y), s, p.muted)
+	drawText(screen, "● saved location  ○ marker  □ station · all locations support autopilot", float64(l.Legend.x), float64(l.Legend.y), s, p.muted)
 }
 
 func revealedTileRect(tile exploration.Tile, tileSize float64, center movement.Point, radius float64, area rectangle) (rectangle, bool) {
@@ -374,8 +386,9 @@ func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
 	}
 	lines := diagnosticLines(g.frame.FPS, g.frame.Update, g.frame.Draw, g.session.RTT(), messages, bytes, len(g.flights)+len(g.asteroids), g.session.Initial.Content.Version, correction)
 	textScale := responsiveTextScale(g.settings.TextScale, r.width, 430)
+	step := diagnosticLineStep(r.height, len(lines))
 	for i, line := range lines {
-		drawText(screen, line, float64(r.x+18), float64(r.y+16+float32(i)*28), .95*textScale, p.text)
+		drawText(screen, line, float64(r.x+18), float64(r.y+12+float32(i)*step), .95*textScale, p.text)
 	}
 }
 

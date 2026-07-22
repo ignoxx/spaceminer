@@ -36,6 +36,22 @@ func TestSavedCoordinatesRequireKnownTileAndIdentity(t *testing.T) {
 	}
 }
 
+func TestSavedCoordinatesMergeMarkersAndDestinations(t *testing.T) {
+	personalMap := NewMap()
+	personalMap.Markers["ore"] = SavedCoordinate{ID: "ore", Label: "Ore marker", Point: movement.Point{X: 10}}
+	personalMap.Markers["shared"] = SavedCoordinate{ID: "shared", Label: "Old marker", Point: movement.Point{X: 20}}
+	personalMap.Destinations["home"] = SavedCoordinate{ID: "home", Label: "Home", Point: movement.Point{X: 30}}
+	personalMap.Destinations["shared"] = SavedCoordinate{ID: "shared", Label: "Named destination", Point: movement.Point{X: 40}}
+
+	saved := personalMap.SavedCoordinates()
+	if len(saved) != 3 || saved["ore"].Point.X != 10 || saved["home"].Point.X != 30 {
+		t.Fatalf("merged saved coordinates = %+v", saved)
+	}
+	if got := saved["shared"]; got.Label != "Named destination" || got.Point.X != 40 {
+		t.Fatalf("destination did not win duplicate identity: %+v", got)
+	}
+}
+
 func TestCloneDoesNotAliasMutableMapState(t *testing.T) {
 	original := NewMap()
 	original.Tiles[Tile{X: 1}] = struct{}{}

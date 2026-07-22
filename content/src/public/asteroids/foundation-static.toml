@@ -2,7 +2,7 @@ id = "foundation-static"
 family_id = "foundation"
 motion = "static"
 generation_weight = 1
-max_hp = 20
+max_hp = 40
 resistance = 10
 # Provisional playtest value; designer review is tracked in GitHub issue #90.
-respawn_seconds = 300
+respawn_seconds = 1800

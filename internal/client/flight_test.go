@@ -14,10 +14,15 @@ import (
 func TestTravelPresentationKeepsSavedAutopilotAndOrdinaryDestinationsDistinct(t *testing.T) {
 	personalMap := exploration.NewMap()
 	personalMap.Destinations["camp"] = exploration.SavedCoordinate{ID: "camp", Label: "Camp", Point: movement.Point{X: 12}}
+	personalMap.Markers["ore"] = exploration.SavedCoordinate{ID: "ore", Label: "Ore", Point: movement.Point{X: 24}}
 	var presentation TravelPresentation
 	if presentation.SelectSaved(personalMap, "unknown") || !presentation.SelectSaved(personalMap, "camp") {
 		t.Fatal("saved destination selection did not enforce the personal map")
 	}
+	if !presentation.SelectSaved(personalMap, "ore") || presentation.SelectedSaved.ID != "ore" {
+		t.Fatalf("marker was not selectable for autopilot: %+v", presentation.SelectedSaved)
+	}
+	presentation.SelectSaved(personalMap, "camp")
 	presentation.ApplyAuthoritative(&spaceminerpb.MovementUpdate{Moving: true, Destination: &spaceminerpb.QuantizedPoint{X: 120}, TravelMode: spaceminerpb.TravelMode_TRAVEL_MODE_AUTOPILOT, SavedDestinationId: "camp"})
 	if presentation.ActiveAutopilot == nil || presentation.OrdinaryDestination != nil || presentation.SelectedSaved.ID != "camp" {
 		t.Fatalf("autopilot presentation = %+v", presentation)
@@ -116,7 +121,7 @@ func TestFlightKeepsLocalPredictionForSmallDrift(t *testing.T) {
 	}
 }
 
-func TestLocalAuthoritativeIdleUsesServerPosition(t *testing.T) {
+func TestLocalAuthoritativeIdleUsesServerPositionAndEasesPresentation(t *testing.T) {
 	now := time.Unix(1, 0)
 	flight := NewAuthoritativeFlight(movement.State{Position: movement.Point{X: 10}, Destination: movement.Point{X: 100}, Speed: 120, UpdatedAt: now}, now)
 	deliveredAt := now.Add(100 * time.Millisecond)
@@ -125,6 +130,12 @@ func TestLocalAuthoritativeIdleUsesServerPosition(t *testing.T) {
 	}
 	if flight.State.Position.X != 18 || flight.State.Speed != 0 {
 		t.Fatalf("local idle state = %+v, want authoritative position 18 and zero speed", flight.State)
+	}
+	if got := flight.PresentedAt(deliveredAt).Position.X; got != 22 {
+		t.Fatalf("arrival presentation jumped to %v, want predicted position 22", got)
+	}
+	if got := flight.PresentedAt(deliveredAt.Add(ArrivalCorrectionDuration)).Position.X; got != 18 {
+		t.Fatalf("arrival presentation settled at %v, want authoritative 18", got)
 	}
 }
 

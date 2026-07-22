@@ -7,6 +7,8 @@ import (
 	"time"
 
 	text "github.com/hajimehoshi/ebiten/v2/text/v2"
+	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/session"
 )
 
 func TestSettingsRoundTripAndNormalize(t *testing.T) {
@@ -202,5 +204,27 @@ func TestDiagnosticsReportUnavailableValuesHonestly(t *testing.T) {
 	}
 	if lines[4] != "ENTITIES 12 subscribed  VISIBLE/DRAWN unavailable" || lines[7] != "CORRECTION #2 gradual  error 4.00 GU  applied 1.00 GU" {
 		t.Fatalf("truthful lines = %v", lines)
+	}
+}
+
+func TestDiagnosticsFitEveryRowInsideShortPanel(t *testing.T) {
+	height := float32(192)
+	count := len(diagnosticLines(144, time.Millisecond, 2*time.Millisecond, 20*time.Millisecond, 8, 512, 12, "rev-1", "arrival ease"))
+	step := diagnosticLineStep(height, count)
+	if bottom := 12 + float32(count-1)*step + 18; bottom > height {
+		t.Fatalf("diagnostic rows end at %.1f outside %.1f panel", bottom, height)
+	}
+}
+
+func TestRadiationStatusExplainsSafeShieldedAndDamagingStates(t *testing.T) {
+	world := session.WorldDefinition{StationX: 100, StationY: 50, SafeZoneRadius: 6000}
+	if got := radiationStatus(movement.Point{X: 2100, Y: 50}, world, 0, 0); got != "RADIATION SAFE  ·  4000 GU TO HAZARD" {
+		t.Fatalf("safe status = %q", got)
+	}
+	if got := radiationStatus(movement.Point{X: 6200, Y: 50}, world, 1, 2); got != "RADIATION SHIELDED  1.0 / 2.0" {
+		t.Fatalf("shielded status = %q", got)
+	}
+	if got := radiationStatus(movement.Point{X: 6200, Y: 50}, world, 3, 2); got != "RADIATION HULL DAMAGE  3.0 / 2.0" {
+		t.Fatalf("damaging status = %q", got)
 	}
 }

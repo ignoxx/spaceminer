@@ -6,7 +6,7 @@ semi_major_axis = 180
 semi_minor_axis = 90
 period_seconds = 30
 phase_radians = 0
-max_hp = 20
+max_hp = 40
 resistance = 10
 # Provisional playtest value; designer review is tracked in GitHub issue #90.
-respawn_seconds = 300
+respawn_seconds = 1800

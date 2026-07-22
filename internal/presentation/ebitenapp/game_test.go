@@ -958,10 +958,10 @@ func TestWorldMapSavedRowsSelectAuthoritativePersonalDestination(t *testing.T) {
 }
 
 func TestConnectedDestinationLabelsUseAuthoritativeMeaningInsteadOfPlaceholderTerms(t *testing.T) {
-	if got := destinationWorldLabel("Alpha", false); got != "SAVED DESTINATION · Alpha" {
+	if got := destinationWorldLabel("Alpha", false); got != "SAVED LOCATION · Alpha" {
 		t.Fatalf("saved label = %q", got)
 	}
-	if got := destinationWorldLabel("Alpha", true); got != "SELECTED DESTINATION · Alpha" {
+	if got := destinationWorldLabel("Alpha", true); got != "SELECTED LOCATION · Alpha" {
 		t.Fatalf("selected label = %q", got)
 	}
 }
@@ -1125,11 +1125,12 @@ func TestStationClickTargetsAtMultipleScales(t *testing.T) {
 		for _, scale := range scales {
 			layout := layoutFor(size.width, size.height, scale)
 			r := layout.Station
-			tabWidth := (r.width - 56) / float32(len(stationTabs))
+			u := min(r.width/1120, r.height/780)
+			tabWidth := (r.width - 56*u) / float32(len(stationTabs))
 			for _, tab := range testTabs {
 				g.stationTab = 99
-				tabCenterX := r.x + 28 + float32(tab)*tabWidth + tabWidth/2
-				tabCenterY := r.y + 112
+				tabCenterX := r.x + 28*u + float32(tab)*tabWidth + tabWidth/2
+				tabCenterY := r.y + 112*u
 				if err := g.handleStationClick(tabCenterX, tabCenterY, layout); err != nil {
 					t.Fatalf("%dx%d scale=%.2f tab=%d click returned error: %v", size.width, size.height, scale, tab, err)
 				}
