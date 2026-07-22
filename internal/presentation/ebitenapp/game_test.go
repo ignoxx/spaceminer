@@ -154,6 +154,24 @@ func TestShipHitTestingExcludesOwnShipAndCapturesOtherEntity(t *testing.T) {
 	}
 }
 
+func TestControlledShipIsVisitedAfterRemoteShips(t *testing.T) {
+	flights := map[string]*gameclient.Flight{
+		"remote-a": {},
+		"me":       {},
+		"remote-b": {},
+	}
+	var order []string
+	visitShipsBackToFront(flights, "me", func(id string, _ *gameclient.Flight) {
+		order = append(order, id)
+	})
+	if len(order) != len(flights) {
+		t.Fatalf("visited %d ships, want %d", len(order), len(flights))
+	}
+	if got := order[len(order)-1]; got != "me" {
+		t.Fatalf("foreground ship = %q, want controlled ship", got)
+	}
+}
+
 func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
 	for _, speed := range []float64{120, 420} {
 		t.Run(fmt.Sprintf("%.0f_game_units_per_second", speed), func(t *testing.T) {
@@ -168,7 +186,7 @@ func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
 			if point, sent := g.updateDestinationInput("me", true, true, first, false, now); !sent || point != first {
 				t.Fatalf("initial press = %+v, sent=%v", point, sent)
 			}
-			heldAt := now.Add(701 * time.Millisecond)
+			heldAt := now.Add(101 * time.Millisecond)
 			held := movement.Point{X: 2000}
 			if point, sent := g.updateDestinationInput("me", false, true, held, false, heldAt); !sent || point != held {
 				t.Fatalf("held update = %+v, sent=%v", point, sent)
@@ -177,7 +195,7 @@ func TestHeldMovementPredictsAtMultipleAuthoredShipSpeeds(t *testing.T) {
 			if state.Speed != speed {
 				t.Fatalf("predicted speed = %v, want authored %v", state.Speed, speed)
 			}
-			wantPosition := speed * .701
+			wantPosition := speed * .101
 			if state.Position.X != wantPosition {
 				t.Fatalf("held prediction advanced to %v, want %v", state.Position.X, wantPosition)
 			}
@@ -215,7 +233,7 @@ func TestHeldMovementPredictionContinuesAcrossInteractiveRegions(t *testing.T) {
 		t.Fatal("initial world press did not start travel")
 	}
 	crossed := movement.Point{X: 1100}
-	if point, sent := g.updateDestinationInput("me", false, true, crossed, true, now.Add(700*time.Millisecond)); !sent || point != crossed {
+	if point, sent := g.updateDestinationInput("me", false, true, crossed, true, now.Add(100*time.Millisecond)); !sent || point != crossed {
 		t.Fatalf("crossing interactive region produced point=%+v sent=%v", point, sent)
 	}
 	if destination := g.flights["me"].State.Destination; destination != crossed {
@@ -225,7 +243,7 @@ func TestHeldMovementPredictionContinuesAcrossInteractiveRegions(t *testing.T) {
 		t.Fatalf("presented destination = %+v, want crossed cursor %+v", g.travel.OrdinaryDestination, crossed)
 	}
 	returned := movement.Point{X: 1200}
-	if point, sent := g.updateDestinationInput("me", false, true, returned, false, now.Add(1400*time.Millisecond)); !sent || point != returned {
+	if point, sent := g.updateDestinationInput("me", false, true, returned, false, now.Add(200*time.Millisecond)); !sent || point != returned {
 		t.Fatalf("returning to world produced point=%+v sent=%v", point, sent)
 	}
 }
@@ -367,13 +385,16 @@ func TestHeldMovementAdvancesEveryFrameBetweenBoundedSends(t *testing.T) {
 				previousPosition := 0.0
 				lastSent, sends := started, 1
 				frameStep := time.Second / time.Duration(fps)
-				for frame := 1; frame <= fps/2; frame++ {
+				for frame := 1; frame <= fps; frame++ {
 					at := started.Add(time.Duration(frame) * frameStep)
 					cursor := movement.Point{X: 10000 + float64(frame)}
 					point, sent := g.updateDestinationInput("me", false, true, cursor, false, at)
+					if destination := g.flights["me"].State.Destination; destination != cursor {
+						t.Fatalf("frame %d local destination = %+v, want cursor %+v", frame, destination, cursor)
+					}
 					if sent {
-						if at.Sub(lastSent) < 700*time.Millisecond {
-							t.Fatalf("send interval = %s, want at least 700ms", at.Sub(lastSent))
+						if at.Sub(lastSent) < 100*time.Millisecond {
+							t.Fatalf("send interval = %s, want at least 100ms", at.Sub(lastSent))
 						}
 						lastSent, sends = at, sends+1
 						wireX, wireY := movement.Quantize(movement.Point{X: speed * at.Sub(started).Seconds()})
@@ -387,8 +408,8 @@ func TestHeldMovementAdvancesEveryFrameBetweenBoundedSends(t *testing.T) {
 					}
 					previousPosition = position
 				}
-				if sends != 1 {
-					t.Fatalf("held movement sends = %d over 500ms, want one send every ~700ms", sends)
+				if sends < 9 || sends > 11 {
+					t.Fatalf("held movement sends = %d over one second, want about ten at 100ms intervals", sends)
 				}
 			})
 		}

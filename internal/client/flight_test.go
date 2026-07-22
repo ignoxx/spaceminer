@@ -46,13 +46,13 @@ func TestDestinationInputWorldGestureCrossesInteractiveRegionsAtBoundedRate(t *t
 	if _, sent := input.Update(true, true, movement.Point{X: 1}, false, now); !sent {
 		t.Fatal("press did not send")
 	}
-	if _, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(350*time.Millisecond)); sent {
-		t.Fatal("sent above ~0.7 Hz")
+	if _, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(50*time.Millisecond)); sent {
+		t.Fatal("sent before the 100ms publication interval")
 	}
-	if point, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(700*time.Millisecond)); !sent || point.X != 2 {
+	if point, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(100*time.Millisecond)); !sent || point.X != 2 {
 		t.Fatalf("world-owned drag paused over interactive region: point=%+v sent=%v", point, sent)
 	}
-	if point, sent := input.Update(false, true, movement.Point{X: 3}, false, now.Add(1400*time.Millisecond)); !sent || point.X != 3 {
+	if point, sent := input.Update(false, true, movement.Point{X: 3}, false, now.Add(200*time.Millisecond)); !sent || point.X != 3 {
 		t.Fatalf("world-owned drag did not continue after interactive region: point=%+v sent=%v", point, sent)
 	}
 	if _, sent := input.Update(false, false, movement.Point{}, false, now.Add(1500*time.Millisecond)); sent {
@@ -272,7 +272,7 @@ func TestSevereRemoteIdleDivergenceStillCorrectsDecisively(t *testing.T) {
 func TestRemoteRenderingRemainsFrameDrivenDuringRapidDestinationReplacement(t *testing.T) {
 	// Modest adverse-network profile: 100 ms nominal one-way latency with
 	// up to 25 ms jitter (80-125 ms deliveries), 120 FPS rendering, and
-	// intent replacement at the ~0.7 Hz held-LMB cadence.
+	// intent replacement at the 100 ms held-LMB cadence.
 	latencies := []time.Duration{
 		100 * time.Millisecond,
 		125 * time.Millisecond,
@@ -294,7 +294,7 @@ func TestRemoteRenderingRemainsFrameDrivenDuringRapidDestinationReplacement(t *t
 			}
 			server := movement.State{Position: movement.Point{}, Destination: movement.Point{}, UpdatedAt: serverStart}
 			deliveries := make([]delivery, 0, len(latencies))
-			intentInterval := 700 * time.Millisecond
+			intentInterval := 100 * time.Millisecond
 			for index, latency := range latencies {
 				intentAt := serverStart.Add(time.Duration(index+1) * intentInterval)
 				server = server.At(intentAt)

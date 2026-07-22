@@ -32,6 +32,20 @@ func TestAssetRootIsBesideExecutable(t *testing.T) {
 	}
 }
 
+func TestDebugClientWindowTitleAlwaysContainsDebug(t *testing.T) {
+	tests := map[string]string{
+		"":                          "debug",
+		"Spaceminer Dev Client One": "Spaceminer Dev Client One debug",
+		"custom debug client":       "custom debug client",
+		"DEBUG":                     "DEBUG debug",
+	}
+	for input, want := range tests {
+		if got := DebugClientWindowTitle(input); got != want {
+			t.Errorf("DebugClientWindowTitle(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestEndpointValidation(t *testing.T) {
 	tests := []struct {
 		name    string

@@ -46,8 +46,8 @@ const (
 	// differences, including ordinary latency at faster ship speeds. The intent
 	// is updated without moving the rendered ship.
 	//
-	// At 420 gu/s the ship covers 8.4 units per 100 ms tick. The 700 ms intent
-	// cadence means an authoritative state can be up to 294 units of analytical
+	// At 420 gu/s the ship covers 8.4 units per 100 ms tick. The 100 ms intent
+	// cadence means an authoritative state can be up to 42 units of analytical
 	// progress ahead. ToleratedDrift is set well below that so only ordinary
 	// latency (50-150 ms one way) and the first few frames after arrival land
 	// in the tolerated branch. Gradual reconcile absorbs the larger gaps from
@@ -150,7 +150,7 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remot
 }
 
 const (
-	DestinationMinimumInterval = 700 * time.Millisecond
+	DestinationMinimumInterval = 100 * time.Millisecond
 	DestinationMinimumChange   = 0.4
 )
 
@@ -167,6 +167,13 @@ type DestinationInput struct {
 
 func NewDestinationInput() DestinationInput {
 	return DestinationInput{MinimumChange: DestinationMinimumChange, MinimumInterval: DestinationMinimumInterval}
+}
+
+// Predicting reports whether the current held gesture belongs to the world.
+// Local steering uses this every frame; Update independently rate-limits the
+// destinations published to the server.
+func (i *DestinationInput) Predicting() bool {
+	return i.held
 }
 
 func (i *DestinationInput) Update(pressed, down bool, world movement.Point, overInteractive bool, now time.Time) (movement.Point, bool) {

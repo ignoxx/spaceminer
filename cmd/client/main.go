@@ -36,7 +36,7 @@ func main() {
 		os.Exit(1)
 	}
 	window := foundation.Window{
-		Title:      *windowTitle,
+		Title:      foundation.DebugClientWindowTitle(*windowTitle),
 		Width:      *windowWidth,
 		Height:     *windowHeight,
 		X:          *windowX,

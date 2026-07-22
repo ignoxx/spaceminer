@@ -749,11 +749,10 @@ func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, w
 		return movement.Point{}, false
 	}
 	point, send := g.input.Update(pressed, down, world, overInteractive, now)
-	if !send {
-		return movement.Point{}, false
+	if g.input.Predicting() {
+		g.predictOrdinaryDestination(playerShipID, world, ship.Speed, now)
 	}
-	g.predictOrdinaryDestination(playerShipID, point, ship.Speed, now)
-	return point, true
+	return point, send
 }
 
 func (g *game) predictOrdinaryDestination(playerShipID string, point movement.Point, speed float64, now time.Time) {
@@ -1293,7 +1292,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 		g.drawPresentationObject(screen, stationAt, stationPresentationSize, g.content.world.StationName, g.content.world.StationVisual, palette.cyan, palette)
 		g.render.DrawnObjects++
 	}
-	for id, flight := range g.flights {
+	drawShip := func(id string, flight *gameclient.Flight) {
 		state := flight.State.At(now)
 		if id != g.session.Initial.World.PlayerShipID {
 			state = flight.RemoteAt(now)
@@ -1309,6 +1308,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 			g.render.DrawnPlayerShips++
 		}
 	}
+	visitShipsBackToFront(g.flights, g.session.Initial.World.PlayerShipID, drawShip)
 	for _, asteroid := range g.asteroids {
 		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
 		at := camera.WorldToScreen(position)
@@ -1378,6 +1378,19 @@ func (g *game) Draw(screen *ebiten.Image) {
 	g.render.UI = time.Since(uiStarted)
 	g.frame.Draw = time.Since(drawStarted)
 	g.frame.finish(now)
+}
+
+// visitShipsBackToFront keeps the controlled ship in the foreground without
+// relying on Go's deliberately unstable map iteration order.
+func visitShipsBackToFront(flights map[string]*gameclient.Flight, playerShipID string, visit func(string, *gameclient.Flight)) {
+	for id, flight := range flights {
+		if id != playerShipID {
+			visit(id, flight)
+		}
+	}
+	if flight := flights[playerShipID]; flight != nil {
+		visit(playerShipID, flight)
+	}
 }
 
 func drawMiningBeam(screen *ebiten.Image, from, to presentation.Point, elapsed float64, clr color.RGBA) {

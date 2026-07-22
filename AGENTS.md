@@ -40,11 +40,6 @@ content/
   assets/             Source visual and audio assets, including Kage shaders.
 ```
 
-`content/src/` is deliberately short and is the only source-content directory.
-It should remain pleasant for people and future editor tools to read and edit;
-the MVP creates validated runtime snapshots directly, rather than requiring a
-checked-in generated-content directory.
-
 ## Client editing principles
 
 Keep gameplay simulation and client presentation separate. Make client visuals

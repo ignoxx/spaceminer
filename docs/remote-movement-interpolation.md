@@ -2,7 +2,7 @@
 
 Remote ships advance from the latest accepted server-authoritative start,
 destination, ship speed, and timestamp on every rendered frame. This rendering
-cadence is independent of the held-input `MoveTo` publication cap of 700 ms.
+cadence is independent of the held-input `MoveTo` publication cap of 100 ms.
 Newer movement events replace the active destination immediately, while stale
 events remain rejected by their authoritative timestamp.
 

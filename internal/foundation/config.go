@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const (
@@ -44,6 +45,18 @@ func AssetRoot(executable string) string {
 
 func ClientWindow() Window {
 	return Window{Title: "debug", Width: DefaultWindowWidth, Height: DefaultWindowHeight}
+}
+
+// DebugClientWindowTitle preserves a useful caller-supplied label while making
+// every game-client window identifiable to local window-manager rules.
+func DebugClientWindowTitle(title string) string {
+	if strings.Contains(title, "debug") {
+		return title
+	}
+	if title == "" {
+		return "debug"
+	}
+	return title + " debug"
 }
 
 func ShowcaseWindow() Window {
