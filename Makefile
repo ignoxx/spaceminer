@@ -1,4 +1,4 @@
-.PHONY: download build format test vet validate run-server run-client run-two-clients run-two-clients-macos run-showcase run-bot load-test performance-gate release-server release-smoke run-test
+.PHONY: download build format test vet validate run-server run-client run-two-clients run-two-clients-macos run-showcase run-sim run-bot load-test performance-gate release-server release-smoke run-test
 
 SERVER_ARGS ?=
 CLIENT_ARGS ?=
@@ -12,7 +12,7 @@ download:
 	@go mod download
 
 build:
-	@go build ./cmd/server ./cmd/client ./cmd/showcase ./cmd/bot ./cmd/clientbench
+	@go build ./cmd/server ./cmd/client ./cmd/showcase ./cmd/sim ./cmd/bot ./cmd/clientbench
 
 format:
 	@gofmt -w cmd internal
@@ -44,6 +44,9 @@ run-two-clients-macos:
 
 run-showcase:
 	@go run ./cmd/showcase $(SHOWCASE_ARGS)
+
+run-sim:
+	@go run ./cmd/sim $(SIM_ARGS)
 
 run-bot:
 	@go run ./cmd/bot $(BOT_ARGS)
