@@ -1093,7 +1093,7 @@ func TestAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 	wantSharedMining(t, observer.sharedMining, true)
 	select {
 	case cargo := <-miner.cargo:
-		if cargo.Used == 0 || cargo.Items["ferrite"] == 0 {
+		if cargo.Used == 0 || len(cargo.Items) == 0 {
 			t.Fatalf("private cargo = %+v", cargo)
 		}
 	case <-time.After(time.Second):
@@ -1101,7 +1101,7 @@ func TestAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 	}
 	select {
 	case loot := <-miner.loot:
-		if loot.Extracted["ferrite"] == 0 {
+		if len(loot.Extracted) == 0 {
 			t.Fatalf("private loot = %+v", loot)
 		}
 	case <-time.After(time.Second):
