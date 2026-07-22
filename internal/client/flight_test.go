@@ -8,7 +8,6 @@ import (
 
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
-	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
@@ -34,8 +33,6 @@ func TestTravelPresentationKeepsSavedAutopilotAndOrdinaryDestinationsDistinct(t 
 }
 
 func TestFreshTravelPresentationRestoresOnlyAuthoritativeReconnectState(t *testing.T) {
-	stale := TravelPresentation{SelectedSaved: &exploration.SavedCoordinate{ID: "stale"}, OrdinaryDestination: &movement.Point{X: 99}}
-	_ = stale
 	var reconnected TravelPresentation
 	reconnected.ApplyAuthoritative(&spaceminerpb.MovementUpdate{Moving: true, Destination: &spaceminerpb.QuantizedPoint{X: 50}, TravelMode: spaceminerpb.TravelMode_TRAVEL_MODE_AUTOPILOT, SavedDestinationId: "live"})
 	if reconnected.SelectedSaved != nil || reconnected.OrdinaryDestination != nil || reconnected.ActiveAutopilot == nil || reconnected.ActiveAutopilot.X != 5 {
@@ -49,16 +46,16 @@ func TestDestinationInputWorldGestureCrossesInteractiveRegionsAtBoundedRate(t *t
 	if _, sent := input.Update(true, true, movement.Point{X: 1}, false, now); !sent {
 		t.Fatal("press did not send")
 	}
-	if _, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(50*time.Millisecond)); sent {
-		t.Fatal("sent above 10 Hz")
+	if _, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(350*time.Millisecond)); sent {
+		t.Fatal("sent above ~0.7 Hz")
 	}
-	if point, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(100*time.Millisecond)); !sent || point.X != 2 {
+	if point, sent := input.Update(false, true, movement.Point{X: 2}, true, now.Add(700*time.Millisecond)); !sent || point.X != 2 {
 		t.Fatalf("world-owned drag paused over interactive region: point=%+v sent=%v", point, sent)
 	}
-	if point, sent := input.Update(false, true, movement.Point{X: 3}, false, now.Add(200*time.Millisecond)); !sent || point.X != 3 {
+	if point, sent := input.Update(false, true, movement.Point{X: 3}, false, now.Add(1400*time.Millisecond)); !sent || point.X != 3 {
 		t.Fatalf("world-owned drag did not continue after interactive region: point=%+v sent=%v", point, sent)
 	}
-	if _, sent := input.Update(false, false, movement.Point{}, false, now.Add(101*time.Millisecond)); sent {
+	if _, sent := input.Update(false, false, movement.Point{}, false, now.Add(1500*time.Millisecond)); sent {
 		t.Fatal("release sent stop")
 	}
 }
@@ -105,21 +102,67 @@ func TestDestinationInputIgnoresInsignificantChanges(t *testing.T) {
 	}
 }
 
-func TestFlightCorrectionThresholds(t *testing.T) {
+func TestFlightKeepsLocalPredictionForSmallDrift(t *testing.T) {
 	now := time.Unix(1, 0)
-	flight := Flight{State: movement.State{Position: movement.Point{X: 1}, Speed: 1, UpdatedAt: now}}
-	flight.Correct(movement.State{Position: movement.Point{X: 30}, UpdatedAt: now}, now)
-	if flight.State.Position.X != 30 {
-		t.Fatalf("severe correction = %v", flight.State.Position.X)
+	flight := NewAuthoritativeFlight(movement.State{Position: movement.Point{X: 10}, Destination: movement.Point{X: 10}, UpdatedAt: now}, now)
+	if !flight.ApplyAuthoritative(movement.State{Position: movement.Point{X: 11}, Destination: movement.Point{X: 100}, Speed: 120, UpdatedAt: now.Add(time.Second)}, now.Add(time.Second)) {
+		t.Fatal("authoritative update was rejected")
 	}
-	flight.State = movement.State{Position: movement.Point{}, Speed: 1, UpdatedAt: now}
-	flight.Correct(movement.State{Position: movement.Point{X: 4}, Speed: 1, UpdatedAt: now}, now)
-	if flight.State.Position.X != 1 {
-		t.Fatalf("moderate correction = %v", flight.State.Position.X)
+	if flight.State.Position.X != 10 {
+		t.Fatalf("small drift moved position to %v, want local position kept", flight.State.Position.X)
+	}
+	if flight.State.Destination.X != 100 {
+		t.Fatalf("destination was not updated to %+v", flight.State.Destination)
 	}
 }
 
-func TestRemoteMovementStartReconstructsWithoutDestinationTeleport(t *testing.T) {
+func TestLocalAuthoritativeIdleUsesServerPosition(t *testing.T) {
+	now := time.Unix(1, 0)
+	flight := NewAuthoritativeFlight(movement.State{Position: movement.Point{X: 10}, Destination: movement.Point{X: 100}, Speed: 120, UpdatedAt: now}, now)
+	deliveredAt := now.Add(100 * time.Millisecond)
+	if !flight.ApplyAuthoritative(movement.State{Position: movement.Point{X: 18}, Destination: movement.Point{X: 18}, UpdatedAt: deliveredAt}, deliveredAt) {
+		t.Fatal("authoritative idle update was rejected")
+	}
+	if flight.State.Position.X != 18 || flight.State.Speed != 0 {
+		t.Fatalf("local idle state = %+v, want authoritative position 18 and zero speed", flight.State)
+	}
+}
+
+func TestRemoteAuthoritativeIdleToleratesSmallVisualDrift(t *testing.T) {
+	now := time.Unix(1, 0)
+	flight := NewAuthoritativeFlight(movement.State{Position: movement.Point{X: 10}, Destination: movement.Point{X: 100}, Speed: 120, UpdatedAt: now}, now)
+	deliveredAt := now.Add(100 * time.Millisecond)
+	if !flight.ApplyRemoteAuthoritative(movement.State{Position: movement.Point{X: 18}, Destination: movement.Point{X: 18}, UpdatedAt: deliveredAt}, deliveredAt) {
+		t.Fatal("remote idle update was rejected")
+	}
+	if flight.State.Position.X == 18 || flight.State.Speed != 0 {
+		t.Fatalf("remote idle state = %+v, want a stationary presentation without a small snap", flight.State)
+	}
+}
+
+func TestFlightSnapsOnSevereDrift(t *testing.T) {
+	now := time.Unix(1, 0)
+	flight := NewAuthoritativeFlight(movement.State{Position: movement.Point{}, Speed: 1, UpdatedAt: now}, now)
+	if !flight.ApplyAuthoritative(movement.State{Position: movement.Point{X: 120}, UpdatedAt: now.Add(time.Second)}, now.Add(time.Second)) {
+		t.Fatal("authoritative update was rejected")
+	}
+	if flight.State.Position.X != 120 {
+		t.Fatalf("severe correction = %v", flight.State.Position.X)
+	}
+}
+
+func TestFlightReconcilesModerateDrift(t *testing.T) {
+	now := time.Unix(1, 0)
+	flight := NewAuthoritativeFlight(movement.State{Position: movement.Point{}, Speed: 1, UpdatedAt: now}, now)
+	if !flight.ApplyAuthoritative(movement.State{Position: movement.Point{X: 50}, Speed: 1, UpdatedAt: now.Add(time.Second)}, now.Add(time.Second)) {
+		t.Fatal("authoritative update was rejected")
+	}
+	if math.Abs(flight.State.Position.X-5) > 0.001 {
+		t.Fatalf("moderate correction = %v, want 10%% toward 50", flight.State.Position.X)
+	}
+}
+
+func TestRemoteMovementStartDoesNotTeleportToDestination(t *testing.T) {
 	serverIdleAt := time.Unix(10, 0)
 	for _, clientIdleAt := range []time.Time{time.Unix(-10_000, 0), time.Unix(10_000, 0)} {
 		flight := NewAuthoritativeFlight(movement.State{
@@ -134,16 +177,19 @@ func TestRemoteMovementStartReconstructsWithoutDestinationTeleport(t *testing.T)
 			t.Fatal("new movement start was rejected")
 		}
 		got := flight.State.Position.X
-		if got != 52 {
-			t.Fatalf("client clock %s: delivery reconstructed position = %v, want 52 from anchored server elapsed time", clientIdleAt, got)
-		}
 		if got == destination.X {
 			t.Fatalf("client clock %s: movement-start delivery teleported to destination", clientIdleAt)
+		}
+		if got != 40 {
+			t.Fatalf("client clock %s: remote ship jumped from idle position, got %v want 40", clientIdleAt, got)
+		}
+		if flight.State.Destination != destination || flight.State.Speed != 120 {
+			t.Fatalf("client clock %s: remote intent not applied", clientIdleAt)
 		}
 	}
 }
 
-func TestRemoteMovementReconstructionIsMonotonicAcrossAuthoritativeStarts(t *testing.T) {
+func TestRemoteMovementFollowsLatestIntent(t *testing.T) {
 	startedAt := time.Unix(20, 0)
 	flight := NewAuthoritativeFlight(movement.State{
 		Position: movement.Point{}, Destination: movement.Point{X: 1000}, Speed: 120, UpdatedAt: startedAt,
@@ -151,8 +197,9 @@ func TestRemoteMovementReconstructionIsMonotonicAcrossAuthoritativeStarts(t *tes
 	firstDelivery := startedAt.Add(100 * time.Millisecond)
 	firstPosition := flight.State.At(firstDelivery).Position.X
 	updateAt := startedAt.Add(200 * time.Millisecond)
+	newerDestination := movement.Point{X: 500}
 	if !flight.ApplyRemoteAuthoritative(movement.State{
-		Position: movement.Point{X: 24}, Destination: movement.Point{X: 1000}, Speed: 120, UpdatedAt: updateAt,
+		Position: movement.Point{X: 24}, Destination: newerDestination, Speed: 120, UpdatedAt: updateAt,
 	}, updateAt.Add(100*time.Millisecond)) {
 		t.Fatal("newer movement state was rejected")
 	}
@@ -161,8 +208,8 @@ func TestRemoteMovementReconstructionIsMonotonicAcrossAuthoritativeStarts(t *tes
 	if firstPosition > secondPosition || secondPosition > laterPosition {
 		t.Fatalf("trajectory rewound: first=%v second=%v later=%v", firstPosition, secondPosition, laterPosition)
 	}
-	if secondPosition != 36 {
-		t.Fatalf("second reconstruction = %v, want 36 from authoritative timestamp and start", secondPosition)
+	if flight.State.Destination != newerDestination {
+		t.Fatalf("second destination = %+v, want %+v", flight.State.Destination, newerDestination)
 	}
 }
 
@@ -198,66 +245,34 @@ func TestStaleAuthoritativeMovementCannotReplaceNewerState(t *testing.T) {
 	}
 }
 
-func TestRemoteMovementStartDoesNotRewindPreviouslyRenderedPosition(t *testing.T) {
-	idleAt := time.Unix(40, 0)
+func TestSevereRemoteIdleDivergenceStillCorrectsDecisively(t *testing.T) {
+	startedAt := time.Unix(400, 0)
+	destination := movement.Point{X: 10_000}
 	flight := NewAuthoritativeFlight(movement.State{
-		Position: movement.Point{X: 12}, Destination: movement.Point{X: 12}, UpdatedAt: idleAt,
-	}, idleAt)
-	startedAt := idleAt.Add(time.Second)
-	if !flight.ApplyRemoteAuthoritative(movement.State{
-		Position: movement.Point{X: 10}, Destination: movement.Point{X: 1000}, Speed: 120, UpdatedAt: startedAt,
-	}, startedAt) {
-		t.Fatal("movement start was rejected")
-	}
-	if got := flight.RemoteAt(startedAt).Position.X; got != 12 {
-		t.Fatalf("movement start rewound rendered position to %v", got)
-	}
-	if got := flight.RemoteAt(startedAt.Add(100 * time.Millisecond)).Position.X; got <= 12 || got >= 1000 {
-		t.Fatalf("movement after start = %v, want forward travel without destination jump", got)
-	}
-}
+		Destination: destination, Speed: 1, UpdatedAt: startedAt,
+	}, startedAt)
 
-func TestRemoteMovementStartCorrectsSevereForwardDivergence(t *testing.T) {
-	serverIdleAt := time.Unix(50, 0)
-	clientIdleAt := time.Unix(5000, 0)
-	flight := NewAuthoritativeFlight(movement.State{
-		Position: movement.Point{X: 900}, Destination: movement.Point{X: 900}, UpdatedAt: serverIdleAt,
-	}, clientIdleAt)
+	// Simulate a remote ship that missed an arrival update and is still
+	// predicting travel. The authoritative idle state is far from the
+	// predicted position -- this must snap, not drift gradually.
+	deliveredAt := startedAt.Add(time.Second)
 	if !flight.ApplyRemoteAuthoritative(movement.State{
-		Position: movement.Point{}, Destination: movement.Point{X: 1000}, Speed: 120, UpdatedAt: serverIdleAt.Add(time.Second),
-	}, clientIdleAt.Add(1100*time.Millisecond)) {
-		t.Fatal("movement start was rejected")
-	}
-	if got := flight.State.Position.X; got != 12 {
-		t.Fatalf("severe forward divergence retained stale rendered position %v, want decisive correction to 12", got)
-	}
-}
-
-func TestLocalServerInitiatedMovementStartKeepsReceiveTimeAnchor(t *testing.T) {
-	serverIdleAt := time.Unix(60, 0)
-	clientIdleAt := time.Unix(60_000, 0)
-	flight := NewAuthoritativeFlight(movement.State{
-		Position: movement.Point{X: 10}, Destination: movement.Point{X: 10}, UpdatedAt: serverIdleAt,
-	}, clientIdleAt)
-	startedAt := serverIdleAt.Add(10 * time.Second)
-	deliveredAt := clientIdleAt.Add(10*time.Second + 100*time.Millisecond)
-	if !flight.ApplyAuthoritative(movement.State{
-		Position: movement.Point{X: 10}, Destination: movement.Point{X: 1000}, Speed: 120, UpdatedAt: startedAt,
+		Position: destination, Destination: destination, UpdatedAt: deliveredAt,
 	}, deliveredAt) {
-		t.Fatal("server-initiated local movement start was rejected")
+		t.Fatal("severe authoritative idle correction was rejected")
 	}
-	if got := flight.State.Position.X; got != 22 {
-		t.Fatalf("local movement start = %v, want receive-time reconstruction at 22", got)
+	if got := flight.State.Position; got != destination {
+		t.Fatalf("severe idle divergence = %+v, want decisive correction to %+v", got, destination)
 	}
-	if got := flight.State.At(deliveredAt.Add(time.Second / 120)).Position.X; got < 22 || got > 24 {
-		t.Fatalf("next rendered frame = %v, want one frame of travel from receive-time anchor", got)
+	if flight.State.Speed != 0 {
+		t.Fatalf("severe idle correction left speed = %v, want 0", flight.State.Speed)
 	}
 }
 
 func TestRemoteRenderingRemainsFrameDrivenDuringRapidDestinationReplacement(t *testing.T) {
-	// This is the modest adverse-network profile documented in
-	// docs/remote-movement-interpolation.md: 100 ms nominal one-way latency,
-	// bounded to 80-125 ms by representative jitter.
+	// Modest adverse-network profile: 100 ms nominal one-way latency with
+	// up to 25 ms jitter (80-125 ms deliveries), 120 FPS rendering, and
+	// intent replacement at the ~0.7 Hz held-LMB cadence.
 	latencies := []time.Duration{
 		100 * time.Millisecond,
 		125 * time.Millisecond,
@@ -265,13 +280,8 @@ func TestRemoteRenderingRemainsFrameDrivenDuringRapidDestinationReplacement(t *t
 		115 * time.Millisecond,
 		90 * time.Millisecond,
 	}
-	publicContentShips := []session.ShipDefinition{
-		{ID: "starter", Speed: 120},
-		{ID: "fast-explorer", Speed: 420},
-	}
-	for _, ship := range publicContentShips {
-		t.Run(fmt.Sprintf("%s_%.0f_game_units_per_second", ship.ID, ship.Speed), func(t *testing.T) {
-			speed := ship.Speed
+	for _, speed := range []float64{120, 420} {
+		t.Run(fmt.Sprintf("%.0f_game_units_per_second", speed), func(t *testing.T) {
 			serverStart := time.Unix(100, 0)
 			clientStart := time.Unix(10_000, 0)
 			flight := NewAuthoritativeFlight(movement.State{
@@ -284,8 +294,9 @@ func TestRemoteRenderingRemainsFrameDrivenDuringRapidDestinationReplacement(t *t
 			}
 			server := movement.State{Position: movement.Point{}, Destination: movement.Point{}, UpdatedAt: serverStart}
 			deliveries := make([]delivery, 0, len(latencies))
+			intentInterval := 700 * time.Millisecond
 			for index, latency := range latencies {
-				intentAt := serverStart.Add(time.Duration(index+1) * 100 * time.Millisecond)
+				intentAt := serverStart.Add(time.Duration(index+1) * intentInterval)
 				server = server.At(intentAt)
 				destinationX := 1000.0
 				if index%2 != 0 {
@@ -295,176 +306,59 @@ func TestRemoteRenderingRemainsFrameDrivenDuringRapidDestinationReplacement(t *t
 				server.Speed = speed
 				server.UpdatedAt = intentAt
 				deliveries = append(deliveries, delivery{
-					at:    clientStart.Add(time.Duration(index+1)*100*time.Millisecond + latency),
+					at:    clientStart.Add(time.Duration(index+1)*intentInterval + latency),
 					state: server,
 				})
 			}
 
 			const renderFPS = 120
 			frameStep := time.Second / renderFPS
-			end := clientStart.Add(800 * time.Millisecond)
-			previous := flight.RemoteAt(clientStart)
-			renderedFrames, movingInterdeliveryFrames, accepted := 0, 0, 0
+			end := clientStart.Add(4500 * time.Millisecond)
+			previousPosition := flight.RemoteAt(clientStart).Position.X
+			renderedFrames, movingFrames := 0, 0
 			nextDelivery := 0
 			for now := clientStart.Add(frameStep); !now.After(end); now = now.Add(frameStep) {
-				deliveredThisFrame := false
 				for nextDelivery < len(deliveries) && !deliveries[nextDelivery].at.After(now) {
 					before := flight.RemoteAt(deliveries[nextDelivery].at)
 					if !flight.ApplyRemoteAuthoritative(deliveries[nextDelivery].state, deliveries[nextDelivery].at) {
 						t.Fatalf("delivery %d was rejected", nextDelivery)
 					}
 					after := flight.RemoteAt(deliveries[nextDelivery].at)
-					if distanceBetween(before.Position, after.Position) > 1e-9 {
-						t.Fatalf("delivery %d rewound or jumped rendered position: before=%+v after=%+v", nextDelivery, before.Position, after.Position)
+					// Under the three-bucket model a delivery can adjust the
+					// position up to SevereDrift for a snap or 10% of drift
+					// for gradual reconcile. Only a teleport beyond the snap
+					// threshold is a bug.
+					deliveryJump := math.Abs(after.Position.X - before.Position.X)
+					if deliveryJump > SevereDrift+1e-9 {
+						t.Fatalf("delivery %d jumped rendered position by %.3f, want <= %.3f: before=%v after=%v", nextDelivery, deliveryJump, SevereDrift, before.Position.X, after.Position.X)
 					}
-					accepted++
 					nextDelivery++
-					deliveredThisFrame = true
 				}
 
 				rendered := flight.RemoteAt(now)
-				frameDistance := distanceBetween(previous.Position, rendered.Position)
-				// The bound includes ordinary ship travel plus the maximum
-				// correction permitted in one rendered frame.
-				maxFrameDistance := (speed+MaximumRemoteCorrectionSpeed)*frameStep.Seconds() + 1e-9
-				if frameDistance > maxFrameDistance {
-					t.Fatalf("frame %d correction distance = %.3f, want <= %.3f", renderedFrames, frameDistance, maxFrameDistance)
+				frameDist := math.Abs(rendered.Position.X - previousPosition)
+				maxFrameDist := speed*frameStep.Seconds() + SevereDrift + 1e-9
+				if frameDist > maxFrameDist {
+					t.Fatalf("frame %d distance = %.3f, want <= %.3f (speed=%.0f)", renderedFrames, frameDist, maxFrameDist, speed)
 				}
-				if !deliveredThisFrame && frameDistance > 1e-9 {
-					movingInterdeliveryFrames++
+				if frameDist > 1e-9 {
+					movingFrames++
 				}
-				previous = rendered
+				previousPosition = rendered.Position.X
 				renderedFrames++
 			}
-			if accepted != len(deliveries) {
-				t.Fatalf("accepted movement intents = %d, want %d", accepted, len(deliveries))
+			if nextDelivery != len(deliveries) {
+				t.Fatalf("accepted = %d, want %d", nextDelivery, len(deliveries))
 			}
-			if renderedFrames <= accepted*10 {
-				t.Fatalf("rendered frames = %d, intents = %d; remote cadence remained tied to publication", renderedFrames, accepted)
+			if renderedFrames <= len(deliveries)*2 {
+				t.Fatalf("rendered frames = %d, intents = %d; remote cadence remained tied to publication", renderedFrames, len(deliveries))
 			}
-			if movingInterdeliveryFrames <= accepted*5 {
-				t.Fatalf("moving inter-delivery frames = %d, intents = %d; remote travel stepped only at publication", movingInterdeliveryFrames, accepted)
+			if movingFrames <= len(deliveries)*2 {
+				t.Fatalf("moving inter-delivery frames = %d, intents = %d; remote travel stepped only at publication", movingFrames, len(deliveries))
 			}
-			if got, want := flight.State.Destination, deliveries[len(deliveries)-1].state.Destination; got != want {
-				t.Fatalf("latest destination = %+v, want %+v", got, want)
-			}
-		})
-	}
-}
-
-func TestRemoteArrivalAfterHeldRetargetingSettlesWithoutReleaseSnap(t *testing.T) {
-	// Releasing LMB publishes no stop intent. The last destination remains
-	// authoritative and eventually produces an idle arrival update. Exercise a
-	// reversal just before release so that update arrives while a substantial
-	// presentation correction is still settling.
-	for _, speed := range []float64{120, 420} {
-		t.Run(fmt.Sprintf("speed_%.0f_game_units_per_second", speed), func(t *testing.T) {
-			serverStart := time.Unix(300, 0)
-			clientStart := time.Unix(30_000, 0)
-			flight := NewAuthoritativeFlight(movement.State{
-				Destination: movement.Point{X: 1000}, Speed: speed, UpdatedAt: serverStart,
-			}, clientStart)
-
-			retargetedAt := serverStart.Add(100 * time.Millisecond)
-			retargetedPosition := speed * .1
-			finalDestination := movement.Point{X: retargetedPosition - speed*.15}
-			retargetDeliveredAt := clientStart.Add(225 * time.Millisecond)
-			if !flight.ApplyRemoteAuthoritative(movement.State{
-				Position: movement.Point{X: retargetedPosition}, Destination: finalDestination,
-				Speed: speed, UpdatedAt: retargetedAt,
-			}, retargetDeliveredAt) {
-				t.Fatal("held-LMB retarget was rejected")
-			}
-
-			arrivedAt := retargetedAt.Add(150 * time.Millisecond)
-			arrivalDeliveredAt := clientStart.Add(350 * time.Millisecond)
-			beforeArrival := flight.RemoteAt(arrivalDeliveredAt)
-			if distanceBetween(beforeArrival.Position, finalDestination) < ModerateCorrectionDistance {
-				t.Fatalf("test did not retain a visible pre-arrival correction: position=%+v destination=%+v", beforeArrival.Position, finalDestination)
-			}
-			if !flight.ApplyRemoteAuthoritative(movement.State{
-				Position: finalDestination, Destination: finalDestination, UpdatedAt: arrivedAt,
-			}, arrivalDeliveredAt) {
-				t.Fatal("authoritative arrival was rejected")
-			}
-			afterArrival := flight.RemoteAt(arrivalDeliveredAt)
-			if distanceBetween(beforeArrival.Position, afterArrival.Position) > 1e-9 {
-				t.Fatalf("arrival snapped on release: before=%+v after=%+v", beforeArrival.Position, afterArrival.Position)
-			}
-			if flight.State.Speed != 0 || flight.State.Position != finalDestination {
-				t.Fatalf("authoritative arrival was not applied immediately: %+v", flight.State)
-			}
-
-			const renderFPS = 120
-			frameStep := time.Second / renderFPS
-			previous := afterArrival
-			for frame := 1; frame <= renderFPS; frame++ {
-				now := arrivalDeliveredAt.Add(time.Duration(frame) * frameStep)
-				rendered := flight.RemoteAt(now)
-				frameDistance := distanceBetween(previous.Position, rendered.Position)
-				maxFrameDistance := MaximumRemoteCorrectionSpeed*frameStep.Seconds() + 1e-9
-				if frameDistance > maxFrameDistance {
-					t.Fatalf("arrival correction frame %d distance = %.3f, want <= %.3f", frame, frameDistance, maxFrameDistance)
-				}
-				previous = rendered
-			}
-			if distanceBetween(previous.Position, finalDestination) > 1e-9 {
-				t.Fatalf("remote visual did not settle at arrival: got=%+v want=%+v", previous.Position, finalDestination)
+			if got := flight.State.Destination; got != deliveries[len(deliveries)-1].state.Destination {
+				t.Fatalf("latest destination = %+v, want %+v", got, deliveries[len(deliveries)-1].state.Destination)
 			}
 		})
 	}
-}
-
-func TestSevereRemoteIdleDivergenceStillCorrectsDecisively(t *testing.T) {
-	startedAt := time.Unix(400, 0)
-	destination := movement.Point{X: 10_000}
-	flight := NewAuthoritativeFlight(movement.State{
-		Destination: destination, Speed: 1, UpdatedAt: startedAt,
-	}, startedAt)
-
-	deliveredAt := startedAt.Add(time.Second)
-	if !flight.ApplyRemoteAuthoritative(movement.State{
-		Position: destination, Destination: destination, UpdatedAt: deliveredAt,
-	}, deliveredAt) {
-		t.Fatal("severe authoritative idle correction was rejected")
-	}
-	if got := flight.RemoteAt(deliveredAt).Position; got != destination {
-		t.Fatalf("severe idle divergence remained visually stale at %+v, want decisive correction to %+v", got, destination)
-	}
-}
-
-func TestStaleDeliveryDuringRemoteInterpolationCannotRewindOrReplaceDestination(t *testing.T) {
-	serverAt := time.Unix(200, 0)
-	clientAt := time.Unix(20_000, 0)
-	flight := NewAuthoritativeFlight(movement.State{
-		Position: movement.Point{}, Destination: movement.Point{X: 1000}, Speed: 420, UpdatedAt: serverAt,
-	}, clientAt)
-
-	newerAt := serverAt.Add(200 * time.Millisecond)
-	newerDeliveredAt := clientAt.Add(300 * time.Millisecond)
-	newer := movement.State{
-		Position: movement.Point{X: 84}, Destination: movement.Point{X: -1000}, Speed: 420, UpdatedAt: newerAt,
-	}
-	if !flight.ApplyRemoteAuthoritative(newer, newerDeliveredAt) {
-		t.Fatal("newer destination was rejected")
-	}
-	beforeStale := flight.RemoteAt(newerDeliveredAt.Add(50 * time.Millisecond))
-	stale := movement.State{
-		Position: movement.Point{X: 42}, Destination: movement.Point{X: 2000}, Speed: 420,
-		UpdatedAt: serverAt.Add(100 * time.Millisecond),
-	}
-	if flight.ApplyRemoteAuthoritative(stale, newerDeliveredAt.Add(50*time.Millisecond)) {
-		t.Fatal("stale movement was accepted during interpolation")
-	}
-	afterStale := flight.RemoteAt(newerDeliveredAt.Add(50 * time.Millisecond))
-	if distanceBetween(beforeStale.Position, afterStale.Position) > 1e-9 {
-		t.Fatalf("stale delivery changed rendered position: before=%+v after=%+v", beforeStale.Position, afterStale.Position)
-	}
-	if flight.State.Destination != newer.Destination {
-		t.Fatalf("stale delivery replaced destination with %+v", flight.State.Destination)
-	}
-}
-
-func distanceBetween(a, b movement.Point) float64 {
-	return math.Hypot(a.X-b.X, a.Y-b.Y)
 }

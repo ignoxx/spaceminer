@@ -385,12 +385,16 @@ func TestWorldActorAppliesBalanceByShipDefinition(t *testing.T) {
 	}
 }
 
-func TestMoveToAdvancesAnalyticallyAndBroadcastsToBothSessions(t *testing.T) {
+func TestMoveToAdvancesAnalyticallyAndPublishesMovement(t *testing.T) {
 	app := startedTestApplication(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	first := connectWorldProbe(t, app, "first", "first")
 	second := connectWorldProbe(t, app, "second", "second")
+
+	// publishMovementImmediate excludes the moving session; the mover
+	// receives its own authoritative state on the next tick via
+	// publishDueMovement.
 	app.engine.Send(app.world, moveTo{sessionID: first.entered.state.Identity.SessionID, destination: movement.Point{X: 100}, at: time.Now()})
 	for name, updates := range map[string]<-chan MovementUpdate{"first": first.updates, "second": second.updates} {
 		for {

@@ -819,7 +819,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		if !validDestination(request.destination) {
 			return
 		}
-		w.startTravel(ctx, connected, request.destination, request.at, "")
+		w.startTravel(ctx, request.sessionID, connected, request.destination, request.at, "")
 	case startAutopilot:
 		request := message.(startAutopilot)
 		connected, exists := w.sessions[request.sessionID]
@@ -831,11 +831,11 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		if !exists || !account.PersonalMap.Knows(saved.Point, w.explorationTileSize) || !validDestination(saved.Point) {
 			return
 		}
-		w.startTravel(ctx, connected, saved.Point, request.at, request.savedDestinationID)
+		w.startTravel(ctx, request.sessionID, connected, saved.Point, request.at, request.savedDestinationID)
 	case stopAutopilot:
 		request := message.(stopAutopilot)
 		if connected, exists := w.sessions[request.sessionID]; exists {
-			w.interruptAutopilot(connected.shipID, time.Now())
+			w.interruptAutopilot(ctx, request.sessionID, connected.shipID, time.Now())
 		}
 	case selectTarget:
 		request := message.(selectTarget)
@@ -843,7 +843,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		if !exists {
 			return
 		}
-		w.interruptAutopilot(connected.shipID, time.Now())
+		w.interruptAutopilot(ctx, request.sessionID, connected.shipID, time.Now())
 		w.selectTarget(ctx, request.sessionID, request.asteroidID)
 	case startMining:
 		request := message.(startMining)
@@ -1110,7 +1110,7 @@ func safeLogoutReason(state movement.State, player *mining.Player, radiation, re
 	return ""
 }
 
-func (w *worldActor) startTravel(ctx *actor.Context, connected worldSession, destination movement.Point, at time.Time, autopilotID string) bool {
+func (w *worldActor) startTravel(ctx *actor.Context, sessionID string, connected worldSession, destination movement.Point, at time.Time, autopilotID string) bool {
 	state := w.ships[connected.shipID].At(at)
 	if _, active := w.expeditions[connected.shipID]; !active && destination != w.cells.World().Station {
 		if state.Position != w.cells.World().Station || state.Speed != 0 {
@@ -1140,7 +1140,23 @@ func (w *worldActor) startTravel(ctx *actor.Context, connected worldSession, des
 	}
 	w.ships[connected.shipID] = state
 	w.versions[connected.shipID]++
+	w.publishMovementImmediate(ctx, sessionID, connected.shipID, state)
 	return true
+}
+
+func (w *worldActor) publishMovementImmediate(ctx *actor.Context, movingSessionID string, shipID string, state movement.State) {
+	update := w.movementUpdate(shipID, state)
+	for sessionID, connected := range w.sessions {
+		if sessionID == movingSessionID {
+			continue
+		}
+		if _, interested := connected.interest[shipID]; !interested {
+			continue
+		}
+		ctx.Send(connected.actor, update)
+		connected.lastPublished[shipID] = w.versions[shipID]
+		w.sessions[sessionID] = connected
+	}
 }
 
 func (w *worldActor) publishStationState(ctx *actor.Context, connected worldSession) {
@@ -1151,7 +1167,7 @@ func (w *worldActor) publishStationState(ctx *actor.Context, connected worldSess
 	ctx.Send(connected.actor, StationStateUpdate{Docked: w.accountDocked(connected.accountID), Account: account.Clone(), Achievements: w.content.Active().Public().Achievements})
 }
 
-func (w *worldActor) interruptAutopilot(shipID string, at time.Time) {
+func (w *worldActor) interruptAutopilot(ctx *actor.Context, sessionID string, shipID string, at time.Time) {
 	if _, active := w.autopilot[shipID]; !active {
 		return
 	}
@@ -1160,6 +1176,7 @@ func (w *worldActor) interruptAutopilot(shipID string, at time.Time) {
 	w.ships[shipID] = state
 	delete(w.autopilot, shipID)
 	w.versions[shipID]++
+	w.publishMovementImmediate(ctx, sessionID, shipID, state)
 }
 
 func (w *worldActor) movementUpdate(shipID string, state movement.State) MovementUpdate {
