@@ -1,0 +1,7 @@
+id = "prototype_fleet"
+name = "Prototype Fleet"
+description = "Provisional collection milestone for owning three ships."
+icon = "images/achievements/prototype_fleet.png"
+condition = "ships_collected"
+threshold = 3
+title = "Prototype Fleetkeeper"

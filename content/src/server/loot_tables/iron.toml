@@ -2,4 +2,12 @@ id = "iron"
 asteroid_family_id = "iron"
 [[entry]]
 resource_id = "ferrite"
+weight = 4
+
+[[entry]]
+resource_id = "densite"
+weight = 9
+
+[[entry]]
+resource_id = "void_pearl"
 weight = 1

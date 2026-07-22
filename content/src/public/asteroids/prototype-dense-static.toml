@@ -1,0 +1,7 @@
+id = "prototype-dense-static"
+family_id = "foundation"
+motion = "static"
+generation_weight = 1
+max_hp = 48
+resistance = 28
+respawn_seconds = 300
