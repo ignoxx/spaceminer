@@ -1501,6 +1501,12 @@ func boundedSimulationElapsed(previous, now time.Time) time.Duration {
 }
 
 func radiationHull(hull, radiation, resistance, damagePerSecond float64, safeZone bool, seconds float64) float64 {
+	return SimulationRadiationHull(hull, radiation, resistance, damagePerSecond, safeZone, seconds)
+}
+
+// SimulationRadiationHull is the authoritative pure radiation rule shared with
+// the maintained accelerated gameplay simulator.
+func SimulationRadiationHull(hull, radiation, resistance, damagePerSecond float64, safeZone bool, seconds float64) float64 {
 	if safeZone || radiation <= resistance || seconds <= 0 {
 		return hull
 	}
@@ -1560,6 +1566,12 @@ func (w *worldActor) destroyShip(ctx *actor.Context, shipID string, now time.Tim
 }
 
 func insuranceOutcome(mode string, currentlyInsured bool) (recovered, remainsInsured bool) {
+	return SimulationInsuranceOutcome(mode, currentlyInsured)
+}
+
+// SimulationInsuranceOutcome is the authoritative pure insurance transition
+// shared with the maintained accelerated gameplay simulator.
+func SimulationInsuranceOutcome(mode string, currentlyInsured bool) (recovered, remainsInsured bool) {
 	switch mode {
 	case "unlimited":
 		return true, true

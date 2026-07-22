@@ -31,6 +31,12 @@ func worldTemplates(public gamecontent.Public) []worldcells.Template {
 	return templates
 }
 
+// SimulationWorldTemplates exposes the exact authored-template conversion used
+// by the authoritative world to maintained offline simulation tooling.
+func SimulationWorldTemplates(public gamecontent.Public) []worldcells.Template {
+	return worldTemplates(public)
+}
+
 func worldRules(public gamecontent.Public) (worldcells.World, []worldcells.Biome) {
 	generation := public.World.AsteroidFieldGeneration
 	world := worldcells.World{
@@ -52,6 +58,12 @@ func worldRules(public gamecontent.Public) (worldcells.World, []worldcells.Biome
 		biomes = append(biomes, biome)
 	}
 	return world, biomes
+}
+
+// SimulationWorldRules exposes the exact authored world and biome conversion
+// used by the authoritative world to maintained offline simulation tooling.
+func SimulationWorldRules(public gamecontent.Public) (worldcells.World, []worldcells.Biome) {
+	return worldRules(public)
 }
 
 func (w *worldActor) ensureMiner(shipID string) {
