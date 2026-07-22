@@ -29,3 +29,15 @@ Provisional invariants:
 - Every resource occupies one cargo unit and is only sold for fixed credits.
 - Hidden loot probabilities remain under `content/src/server/`.
 - Missing art continues to use explicit development placeholders.
+
+Initial simulation-backed tuning:
+
+- Harmful biomes deal 2.5 hull damage per second before resistance. At the
+  original 5 damage per second, multiple otherwise-valid strategies either
+  returned with no cargo or died too consistently to exercise the loop.
+- Mining speeds are deliberately paced so mining remains observable beside
+  travel time. The original values resolved most mining interactions in one to
+  nine seconds.
+- These values are engineering playtest defaults, not designer-approved
+  balance. Re-run `cmd/sim` after changing them and review outcomes across all
+  ships and policies.
