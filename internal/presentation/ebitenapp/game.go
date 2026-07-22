@@ -26,6 +26,19 @@ import (
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
+// mapCoordinateSaver is the personal-map persistence seam used by the UI.
+type mapCoordinateSaver interface {
+	SaveMarker(ctx context.Context, value exploration.SavedCoordinate) error
+	SaveDestination(ctx context.Context, value exploration.SavedCoordinate) error
+}
+
+type mapCoordinateKind uint8
+
+const (
+	mapCoordinateMarker mapCoordinateKind = iota
+	mapCoordinateDestination
+)
+
 type rectangle struct{ x, y, width, height float32 }
 
 var (
@@ -91,6 +104,10 @@ type game struct {
 	worldMapOpen         bool
 	settingsOpen         bool
 	controlsOpen         bool
+	mapMarkerTyping      bool
+	mapMarkerInput       string
+	mapMarkerKind        mapCoordinateKind
+	saver                mapCoordinateSaver
 	notifications        []notification
 	seenNotifications    map[string]struct{}
 	width, height        int
@@ -211,7 +228,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	}
 	ebiten.SetVsyncEnabled(settings.VSync)
 	g := &game{
-		scene: scene, session: session, sendMoveTo: session.SendMoveTo, playerShipID: session.Initial.World.PlayerShipID, input: gameclient.NewDestinationInput(), flights: flights,
+		scene: scene, session: session, saver: session, sendMoveTo: session.SendMoveTo, playerShipID: session.Initial.World.PlayerShipID, input: gameclient.NewDestinationInput(), flights: flights,
 		asteroids: make(map[string]asteroidView), activeMining: make(map[string]string), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
 		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
 	}
@@ -391,6 +408,9 @@ input:
 		return nil
 	}
 	if g.worldMapOpen {
+		if g.mapMarkerTyping {
+			return g.updateMapMarkerInput()
+		}
 		nextOpen, _ := routeWorldMap(true, g.justPressed("world_map"), inpututil.IsKeyJustPressed(ebiten.KeyEscape), true)
 		g.worldMapOpen = nextOpen
 		if !nextOpen {
@@ -398,17 +418,7 @@ input:
 		}
 		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 			x, y := ebiten.CursorPosition()
-			layout := layoutFor(g.width, g.height, g.settings.UIScale)
-			mapLayout := worldMapPanelLayout(layout.Map)
-			if mapLayout.Close.contains(float32(x), float32(y)) {
-				g.worldMapOpen = false
-				return nil
-			}
-			if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
-				if g.travel.SelectSaved(g.personalMap, savedID) {
-					return g.session.StartAutopilot(context.Background(), savedID)
-				}
-			}
+			return g.handleWorldMapClick(x, y)
 		}
 		return nil
 	}
@@ -652,6 +662,85 @@ func (g *game) applyMovementUpdate(update *spaceminerpb.MovementUpdate, now time
 		return flight.ApplyRemoteAuthoritative(state, now)
 	}
 	return flight.ApplyAuthoritative(state, now)
+}
+
+func (g *game) handleWorldMapClick(x, y int) error {
+	layout := layoutFor(g.width, g.height, g.settings.UIScale)
+	mapLayout := worldMapPanelLayout(layout.Map)
+	if mapLayout.Close.contains(float32(x), float32(y)) {
+		g.worldMapOpen = false
+		return nil
+	}
+	if mapLayout.AddMarker.contains(float32(x), float32(y)) {
+		g.mapMarkerTyping = true
+		g.mapMarkerInput = ""
+		g.mapMarkerKind = mapCoordinateMarker
+		return nil
+	}
+	if mapLayout.AddDestination.contains(float32(x), float32(y)) {
+		g.mapMarkerTyping = true
+		g.mapMarkerInput = ""
+		g.mapMarkerKind = mapCoordinateDestination
+		return nil
+	}
+	if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
+		if g.travel.SelectSaved(g.personalMap, savedID) {
+			return g.session.StartAutopilot(context.Background(), savedID)
+		}
+	}
+	return nil
+}
+
+func (g *game) updateMapMarkerInput() error {
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		g.cancelMapMarkerInput()
+		return nil
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
+		return g.submitMapMarkerInputAt(time.Now())
+	}
+	// Tab is intentionally not consumed here: the world-map toggle binding
+	// (default Tab) is a no-op while typing so the player does not lose their
+	// label to an accidental map-close. This is deliberate and asymmetric with
+	// the chat-input flow, which toggles chatTyping on Enter rather than
+	// absorbing it.
+	g.mapMarkerInput += string(ebiten.AppendInputChars(nil))
+	if inpututil.IsKeyJustPressed(ebiten.KeyBackspace) && len(g.mapMarkerInput) > 0 {
+		_, n := utf8.DecodeLastRuneInString(g.mapMarkerInput)
+		g.mapMarkerInput = g.mapMarkerInput[:len(g.mapMarkerInput)-n]
+	}
+	return nil
+}
+
+func (g *game) cancelMapMarkerInput() {
+	g.mapMarkerTyping = false
+	g.mapMarkerInput = ""
+}
+
+// submitMapMarkerInputAt persists exactly the kind selected by its explicit
+// map action. Markers remain annotations; only saved destinations can be used
+// for autopilot.
+func (g *game) submitMapMarkerInputAt(now time.Time) error {
+	label := strings.TrimSpace(g.mapMarkerInput)
+	g.cancelMapMarkerInput()
+	if label == "" || g.saver == nil {
+		return nil
+	}
+	flight := g.flights[g.playerShipID]
+	if flight == nil {
+		return nil
+	}
+	position := flight.State.At(now).Position
+	prefix := "marker"
+	if g.mapMarkerKind == mapCoordinateDestination {
+		prefix = "destination"
+	}
+	id := fmt.Sprintf("%s-%d", prefix, now.UnixNano())
+	coord := exploration.SavedCoordinate{ID: id, Label: label, Point: position}
+	if g.mapMarkerKind == mapCoordinateDestination {
+		return g.saver.SaveDestination(context.Background(), coord)
+	}
+	return g.saver.SaveMarker(context.Background(), coord)
 }
 
 func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, world movement.Point, overInteractive bool, now time.Time) (movement.Point, bool) {
