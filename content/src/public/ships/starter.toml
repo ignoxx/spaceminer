@@ -1,7 +1,7 @@
 id = "starter"
-name = "Starter Ship"
-description = "The starter ship available to every account."
-role = "starter"
+name = "Prototype Starter"
+description = "Provisional balanced starter: forgiving to learn, but exposed beyond the safe belt."
+role = "balanced starter"
 visual = "images/ships/starter.png"
 speed = 120
 cargo_capacity = 24
@@ -10,11 +10,13 @@ max_hull = 100
 # Authored dockyard balance: full repair from empty takes this many seconds.
 hull_repair_seconds = 5
 energy_regeneration = 8
-mining_speed = 10
+mining_speed = 5
 mining_energy_per_second = 5
 mining_range = 180
 drill_strength = 10
-radiation_resistance = 10
+# Provisional: the starter is safe in the safe belt but takes damage in every
+# outward biome, making the accepted risk-and-return loop visible immediately.
+radiation_resistance = 0
 insurance_mode = "unlimited"
 insurance_price_percent = 0
 recovery_hull_percent = 0.1

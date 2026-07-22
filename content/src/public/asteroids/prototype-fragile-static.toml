@@ -1,0 +1,7 @@
+id = "prototype-fragile-static"
+family_id = "foundation"
+motion = "static"
+generation_weight = 3
+max_hp = 12
+resistance = 5
+respawn_seconds = 180

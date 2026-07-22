@@ -3,4 +3,8 @@ asteroid_family_id = "foundation"
 
 [[entry]]
 resource_id = "ferrite"
-weight = 1
+weight = 12
+
+[[entry]]
+resource_id = "prismite"
+weight = 2

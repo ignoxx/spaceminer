@@ -1,0 +1,7 @@
+id = "prototype_earner"
+name = "Prototype Earner"
+description = "Provisional milestone for earning 250 lifetime credits."
+icon = "images/achievements/prototype_earner.png"
+condition = "credits_earned"
+threshold = 250
+title = "Prototype Earner"

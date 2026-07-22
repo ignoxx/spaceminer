@@ -832,7 +832,7 @@ func TestCompatibleConnectedAndNewClientsReceiveActivatedPublicRevision(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	edited := strings.Replace(string(data), "name = \"Starter Ship\"", "name = \"Starter Ship Revised\"", 1)
+	edited := strings.Replace(string(data), "name = \"Prototype Starter\"", "name = \"Prototype Starter Revised\"", 1)
 	edited = strings.Replace(edited, "\nspeed = 120\n", "\nspeed = 60\n", 1)
 	if err := os.WriteFile(shipPath, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
@@ -849,7 +849,14 @@ func TestCompatibleConnectedAndNewClientsReceiveActivatedPublicRevision(t *testi
 		select {
 		case event := <-first.Events:
 			if event.PublicContent != nil && event.PublicContent.Version == candidate.PublicVersion() {
-				if event.PublicContent.Ships[0].Name != "Starter Ship Revised" {
+				var revised bool
+				for _, ship := range event.PublicContent.Ships {
+					if ship.ID == "starter" && ship.Name == "Prototype Starter Revised" {
+						revised = true
+						break
+					}
+				}
+				if !revised {
 					t.Fatalf("public update = %+v", event.PublicContent)
 				}
 				goto updated
@@ -1062,23 +1069,41 @@ func snapshotWithFastDepletion(t *testing.T, speed int, respawnSeconds float64) 
 	if err := os.WriteFile(shipPath, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"foundation-static.toml", "foundation-orbital.toml"} {
-		asteroidPath := filepath.Join(source, "public/asteroids", name)
-		data, err = os.ReadFile(asteroidPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		value := strings.Replace(string(data), "max_hp = 20", "max_hp = 5", 1)
-		value = strings.Replace(value, "respawn_seconds = 300", fmt.Sprintf("respawn_seconds = %g", respawnSeconds), 1)
-		if err := os.WriteFile(asteroidPath, []byte(value), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	rewriteAsteroidMiningWindow(t, source, "5", fmt.Sprintf("%g", respawnSeconds))
 	snapshot, err := gamecontent.Load(source, resolveDevelopmentPath("content/assets"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return snapshot
+}
+
+func rewriteAsteroidMiningWindow(t *testing.T, source, maxHP, respawnSeconds string) {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(source, "public", "asteroids", "*.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) == 0 {
+		t.Fatal("authored content has no asteroid templates")
+	}
+	for _, asteroidPath := range paths {
+		data, err := os.ReadFile(asteroidPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(data), "\n")
+		for i, line := range lines {
+			switch {
+			case strings.HasPrefix(line, "max_hp = "):
+				lines[i] = "max_hp = " + maxHP
+			case strings.HasPrefix(line, "respawn_seconds = "):
+				lines[i] = "respawn_seconds = " + respawnSeconds
+			}
+		}
+		if err := os.WriteFile(asteroidPath, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func snapshotWithStaticGeneratedFields(t *testing.T, speed int) *gamecontent.Snapshot {

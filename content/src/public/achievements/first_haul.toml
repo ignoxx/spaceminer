@@ -1,7 +1,7 @@
 id = "first_haul"
-name = "First Haul"
-description = "Recognizes earning credits from a returned haul."
+name = "Prototype First Haul"
+description = "Provisional milestone for earning credits from the first returned haul."
 icon = "images/achievements/first_haul.png"
 condition = "credits_earned"
 threshold = 1
-title = "Prospector"
+title = "Prototype Prospector"

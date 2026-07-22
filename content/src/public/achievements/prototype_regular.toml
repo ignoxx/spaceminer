@@ -1,0 +1,7 @@
+id = "prototype_regular"
+name = "Prototype Regular"
+description = "Provisional milestone for completing three expeditions."
+icon = "images/achievements/prototype_regular.png"
+condition = "expeditions"
+threshold = 3
+title = "Prototype Regular"

@@ -1093,7 +1093,7 @@ func TestAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 	wantSharedMining(t, observer.sharedMining, true)
 	select {
 	case cargo := <-miner.cargo:
-		if cargo.Used == 0 || cargo.Items["ferrite"] == 0 {
+		if cargo.Used == 0 || len(cargo.Items) == 0 {
 			t.Fatalf("private cargo = %+v", cargo)
 		}
 	case <-time.After(time.Second):
@@ -1101,7 +1101,7 @@ func TestAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 	}
 	select {
 	case loot := <-miner.loot:
-		if loot.Extracted["ferrite"] == 0 {
+		if len(loot.Extracted) == 0 {
 			t.Fatalf("private loot = %+v", loot)
 		}
 	case <-time.After(time.Second):
@@ -1133,18 +1133,7 @@ func TestAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 
 func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
 	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
-	for _, name := range []string{"foundation-static.toml", "foundation-orbital.toml"} {
-		asteroidPath := filepath.Join(source, "public/asteroids", name)
-		data, err := os.ReadFile(asteroidPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		value := strings.Replace(string(data), "max_hp = 20", "max_hp = 3", 1)
-		value = strings.Replace(value, "respawn_seconds = 300", "respawn_seconds = 0.2", 1)
-		if err := os.WriteFile(asteroidPath, []byte(value), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	rewriteAsteroidMiningWindow(t, source, "3", "0.2")
 	snapshot, err := gamecontent.Load(source, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1467,7 +1456,14 @@ func TestReconnectTransfersAuthorityAndSendsCurrentState(t *testing.T) {
 	if len(matches) != 1 {
 		t.Fatalf("reconnect ship snapshots = %d, want 1", len(matches))
 	}
-	if matches[0].State.Destination.X != 500 || matches[0].State.Speed != old.entered.state.Content.Ships[0].Speed {
+	var starterSpeed float64
+	for _, ship := range old.entered.state.Content.Ships {
+		if ship.ID == "starter" {
+			starterSpeed = ship.Speed
+			break
+		}
+	}
+	if matches[0].State.Destination.X != 500 || matches[0].State.Speed != starterSpeed {
 		t.Fatalf("reconnect state = %+v", matches[0].State)
 	}
 }

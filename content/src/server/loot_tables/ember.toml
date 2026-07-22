@@ -2,4 +2,12 @@ id = "ember"
 asteroid_family_id = "ember"
 [[entry]]
 resource_id = "ferrite"
+weight = 5
+
+[[entry]]
+resource_id = "cindergrain"
+weight = 8
+
+[[entry]]
+resource_id = "void_pearl"
 weight = 1
