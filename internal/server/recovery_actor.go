@@ -15,6 +15,7 @@ import (
 type worldRecoverySnapshot struct {
 	TakenAt            time.Time
 	LastRadiationAt    time.Time
+	LastRepairAt       time.Time
 	DurableSequence    uint64
 	NextSession        uint64
 	Ships              map[string]movement.State

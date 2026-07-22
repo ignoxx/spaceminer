@@ -125,24 +125,24 @@ func TestProgressionNotificationsAreAuthoritativeDistinctAndIdempotent(t *testin
 
 func TestRadiationElapsedIsDelayedTickAndFrameRateIndependent(t *testing.T) {
 	start := time.Unix(100, 0)
-	if got := boundedRadiationElapsed(start, start.Add(350*time.Millisecond)); got != 350*time.Millisecond {
+	if got := boundedSimulationElapsed(start, start.Add(350*time.Millisecond)); got != 350*time.Millisecond {
 		t.Fatalf("delayed tick elapsed = %v", got)
 	}
-	if got := boundedRadiationElapsed(start.Add(350*time.Millisecond), start.Add(350*time.Millisecond)); got != 0 {
+	if got := boundedSimulationElapsed(start.Add(350*time.Millisecond), start.Add(350*time.Millisecond)); got != 0 {
 		t.Fatalf("backlog tick elapsed = %v, want zero", got)
 	}
-	if got := boundedRadiationElapsed(start, start.Add(time.Hour)); got != maxRadiationStep {
-		t.Fatalf("long pause elapsed = %v, want cap %v", got, maxRadiationStep)
+	if got := boundedSimulationElapsed(start, start.Add(time.Hour)); got != maxSimulationStep {
+		t.Fatalf("long pause elapsed = %v, want cap %v", got, maxSimulationStep)
 	}
 
 	stepped := 100.0
 	previous := start
 	for frame := 1; frame <= 10; frame++ {
 		now := start.Add(time.Duration(frame) * 100 * time.Millisecond)
-		stepped = radiationHull(stepped, 2, 1, 5, false, boundedRadiationElapsed(previous, now).Seconds())
+		stepped = radiationHull(stepped, 2, 1, 5, false, boundedSimulationElapsed(previous, now).Seconds())
 		previous = now
 	}
-	single := radiationHull(100, 2, 1, 5, false, boundedRadiationElapsed(start, start.Add(time.Second)).Seconds())
+	single := radiationHull(100, 2, 1, 5, false, boundedSimulationElapsed(start, start.Add(time.Second)).Seconds())
 	if stepped != single || single != 95 {
 		t.Fatalf("frame-rate-dependent damage: stepped=%v single=%v", stepped, single)
 	}
@@ -200,8 +200,12 @@ func TestRadiationDestructionRecoversUnlimitedShipOnceAndLosesCargo(t *testing.T
 	if !starter.Usable || !starter.Insured || destroyed.ShipID != "starter" {
 		t.Fatalf("unlimited starter recovery = ship %+v selected %q", starter, destroyed.ShipID)
 	}
-	if destroyed.Hull != destroyed.MaxHull*.1 || destroyed.Energy != destroyed.MaxEnergy*.1 {
-		t.Fatalf("recovery condition = hull %v/%v energy %v/%v", destroyed.Hull, destroyed.MaxHull, destroyed.Energy, destroyed.MaxEnergy)
+	if destroyed.Energy != destroyed.MaxEnergy*.1 {
+		t.Fatalf("recovery energy = %v/%v", destroyed.Energy, destroyed.MaxEnergy*.1)
+	}
+	// Hull is set to the recovery percentage and then repairs over time while docked.
+	if destroyed.Hull < destroyed.MaxHull*.1 || destroyed.Hull >= destroyed.MaxHull {
+		t.Fatalf("recovery hull = %v/%v, want at least recovery percent and less than max", destroyed.Hull, destroyed.MaxHull)
 	}
 	deadline := time.After(time.Second)
 	for {
@@ -592,8 +596,11 @@ func TestExpeditionLifecycleRecoveryStatisticsAndRepeat(t *testing.T) {
 	world := app.activator.Active().Public().World
 	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: world.StationX, Y: world.StationY}, at: time.Now().Add(-time.Minute)})
 	docked := inspectExpeditionState(t, app, accountID, true)
-	if docked.Hull != docked.MaxHull || docked.Energy != docked.MaxEnergy {
-		t.Fatalf("station recovery = hull %v/%v energy %v/%v", docked.Hull, docked.MaxHull, docked.Energy, docked.MaxEnergy)
+	if docked.Energy != docked.MaxEnergy {
+		t.Fatalf("station energy recovery = %v/%v", docked.Energy, docked.MaxEnergy)
+	}
+	if docked.Hull >= docked.MaxHull {
+		t.Fatalf("station hull repaired instantly: %v/%v", docked.Hull, docked.MaxHull)
 	}
 	if docked.Account.Statistics.Expeditions != 1 || docked.Account.Statistics.Distance < 200 || docked.Account.Statistics.FurthestPoint < 100 || docked.Account.Statistics.DurationMillis == 0 || docked.Account.Statistics.CargoUnits == 0 || len(docked.Account.Discoveries) == 0 {
 		t.Fatalf("facts = %+v", docked.Account.Statistics)
@@ -1938,4 +1945,81 @@ func (a *blockingActor) Receive(ctx *actor.Context) {
 	case actor.Stopped:
 		close(a.stopped)
 	}
+}
+
+func TestDockedHullRepairsOverTime(t *testing.T) {
+	app := startedTestApplication(t)
+	probe := connectWorldProbe(t, app, "repair", "repair")
+	sessionID := probe.entered.state.Identity.SessionID
+	accountID := probe.entered.state.Identity.AccountID
+	shipID := probe.entered.state.World.PlayerShipID
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: 120}, at: time.Now().Add(-time.Second)})
+	inspectExpeditionState(t, app, accountID, false)
+	app.engine.Send(app.world, setShipCondition{shipID: shipID, hull: 10, energy: 100})
+	world := app.activator.Active().Public().World
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: world.StationX, Y: world.StationY}, at: time.Now().Add(-time.Minute)})
+	docked := inspectExpeditionState(t, app, accountID, true)
+	// Hull must not be instantly restored; repair is over time.
+	if docked.Hull >= docked.MaxHull {
+		t.Fatalf("hull restored instantly on docking: %v/%v", docked.Hull, docked.MaxHull)
+	}
+	if docked.Hull < 10 {
+		t.Fatalf("hull fell below seeded value: %v (seeded 10)", docked.Hull)
+	}
+	// Hull must strictly increase between samples while docked.
+	previous := docked.Hull
+	var increased bool
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		state := inspectExpeditionState(t, app, accountID, true)
+		if state.Hull > previous {
+			increased = true
+		}
+		if state.Hull == state.MaxHull {
+			if !increased {
+				t.Fatal("hull reached max without observable intermediate increase (possible instant repair regression)")
+			}
+			return
+		}
+		previous = state.Hull
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("hull did not reach maximum while docked")
+}
+
+func TestDockedHullRepairSurvivesWorldActorRecovery(t *testing.T) {
+	app := startedTestApplication(t)
+	probe := connectWorldProbe(t, app, "repair-recovery", "repair-recovery")
+	sessionID := probe.entered.state.Identity.SessionID
+	accountID := probe.entered.state.Identity.AccountID
+	shipID := probe.entered.state.World.PlayerShipID
+	world := app.activator.Active().Public().World
+	// Return to station with damaged hull.
+	app.engine.Send(app.world, moveTo{sessionID: sessionID, destination: movement.Point{X: world.StationX, Y: world.StationY}, at: time.Now().Add(-time.Minute)})
+	app.engine.Send(app.world, setShipCondition{shipID: shipID, hull: 10, energy: 100})
+	docked := inspectExpeditionState(t, app, accountID, true)
+	if docked.Hull >= docked.MaxHull {
+		t.Fatalf("hull unexpectedly at max before repair: %v/%v", docked.Hull, docked.MaxHull)
+	}
+	// Force a recovery snapshot capturing the partial repair state.
+	done := make(chan struct{})
+	app.engine.Send(app.world, forceRecoverySnapshot{done: done})
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("recovery snapshot was not taken")
+	}
+	// Panic the world actor to trigger recovery.
+	app.engine.Send(app.world, panicWorldActor{})
+	// After recovery, the ship should still be docked and repair should
+	// continue from the snapshot state, eventually reaching max hull.
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		state := inspectExpeditionState(t, app, accountID, true)
+		if state.Hull == state.MaxHull {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("hull did not reach maximum after world actor recovery")
 }
