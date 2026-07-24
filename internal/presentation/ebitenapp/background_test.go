@@ -142,6 +142,19 @@ func TestBackgroundPaletteTransitionDoesNotAllocatePerFrame(t *testing.T) {
 	}
 }
 
+func TestSpaceBackgroundHasVisibleIndependentAmbientMotion(t *testing.T) {
+	motion := spaceBackgroundAmbientMotion()
+	const referenceHeight = float32(720)
+	const nearCloudUVScale = float32(4.10)
+	nearCloudPixelsPerSecond := float32(math.Hypot(float64(motion.cloud[2]), float64(motion.cloud[3]))) * referenceHeight / nearCloudUVScale
+	if nearCloudPixelsPerSecond < 2 {
+		t.Fatalf("idle near-cloud motion is only %.1f px/s", nearCloudPixelsPerSecond)
+	}
+	if motion.stars[2] < 2 || motion.stars[3] <= motion.stars[2] {
+		t.Fatalf("idle star layers lack ordered visible drift: %+v", motion.stars)
+	}
+}
+
 func assertClose(t *testing.T, got, want, tolerance float32) {
 	t.Helper()
 	if float32(math.Abs(float64(got-want))) > tolerance {

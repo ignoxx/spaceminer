@@ -31,6 +31,18 @@ type backgroundDepthRatios struct {
 	stars [4]float32
 }
 
+type backgroundAmbientMotion struct {
+	cloud [4]float32
+	stars [4]float32
+}
+
+func spaceBackgroundAmbientMotion() backgroundAmbientMotion {
+	return backgroundAmbientMotion{
+		cloud: [4]float32{0.0055, -0.0028, -0.0115, 0.0075},
+		stars: [4]float32{0.65, 1.35, 2.45, 3.80},
+	}
+}
+
 func spaceBackgroundDepthRatios() backgroundDepthRatios {
 	// One game unit is one screen pixel at the connected camera's MVP scale.
 	// At starter-ship speed these ratios move medium-detail foreground stars
@@ -150,6 +162,7 @@ func (g *game) drawSpaceBackground(screen *ebiten.Image, camera movement.Point, 
 		return
 	}
 	depth := spaceBackgroundDepthRatios()
+	ambient := spaceBackgroundAmbientMotion()
 	elapsed := float32(g.effectTime)
 	if g.settings.ReducedEffects {
 		elapsed = 0
@@ -163,6 +176,8 @@ func (g *game) drawSpaceBackground(screen *ebiten.Image, camera movement.Point, 
 		"Seed":          backgroundPatternSeed,
 		"CloudParallax": depth.cloud[:],
 		"StarParallax":  depth.stars[:],
+		"CloudDrift":    ambient.cloud[:],
+		"StarDrift":     ambient.stars[:],
 		"NebulaColorA":  palette.a[:],
 		"NebulaColorB":  palette.b[:],
 		"AccentColor":   palette.accent[:],

@@ -12,6 +12,8 @@ var Quality float
 var Seed float
 var CloudParallax vec2
 var StarParallax vec4
+var CloudDrift vec4
+var StarDrift vec4
 var NebulaColorA vec3
 var NebulaColorB vec3
 var AccentColor vec3
@@ -54,10 +56,47 @@ func starField(pixel vec2, camera vec2, cellSize float, threshold float, paralla
 	exists := smoothstep(threshold, 1.0, random)
 	radius := mix(0.010, 0.036, hash21(cell+vec2(seed*2.7, 8.4)))
 	glow := 1.0-smoothstep(radius, radius+0.024, length(local))
-	twinkle := 0.88 + 0.12*sin(Time*(0.7+random*1.8)+random*31.0)
+	halo := (1.0-smoothstep(radius+0.02, radius+0.22, length(local))) * 0.14
+	twinkle := 0.78 + 0.22*sin(Time*(0.65+random*2.1)+random*31.0)
 	temperature := hash21(cell+vec2(19.2, seed))
 	color := mix(vec3(0.55, 0.72, 1.0), vec3(1.0, 0.86, 0.62), temperature)
-	return color * exists * glow * twinkle
+	return color * exists * (glow+halo) * twinkle
+}
+
+func dustField(pixel vec2, camera vec2, cellSize float, parallax float, seed float, drift vec2) float {
+	grid := (pixel+camera*parallax+Time*drift) / cellSize
+	cell := floor(grid)
+	local := fract(grid)-vec2(0.5)
+	random := hash21(cell+vec2(seed, seed*2.13))
+	exists := smoothstep(0.91, 1.0, random)
+	distance := length(local*vec2(1.0, 1.55))
+	speck := 1.0-smoothstep(0.012, 0.040, distance)
+	shimmer := 0.72 + 0.28*sin(Time*(0.38+random)+random*19.0)
+	return exists * speck * shimmer
+}
+
+func shootingStar(pixel vec2) vec3 {
+	const cycle = 14.0
+	event := floor(Time/cycle)
+	phase := fract(Time/cycle)
+	randomA := hash21(vec2(event+71.0, event*2.7+3.0))
+	randomB := hash21(vec2(event*1.3+19.0, event+47.0))
+	start := vec2(
+		mix(-Resolution.x*0.15, Resolution.x*0.82, randomA),
+		mix(Resolution.y*0.05, Resolution.y*0.62, randomB),
+	)
+	direction := normalize(vec2(mix(0.72, 1.0, randomB), mix(0.18, 0.52, randomA)))
+	head := start + direction * phase * Resolution.x * 5.2
+	relative := pixel-head
+	along := dot(relative, direction)
+	across := abs(relative.x*direction.y-relative.y*direction.x)
+	body := (1.0-smoothstep(0.7, 2.2, across)) *
+		smoothstep(-190.0, -145.0, along) *
+		(1.0-smoothstep(-15.0, 2.0, along))
+	headGlow := (1.0-smoothstep(0.0, 8.0, length(relative))) * 0.62
+	envelope := smoothstep(0.015, 0.04, phase) * (1.0-smoothstep(0.19, 0.24, phase))
+	color := mix(vec3(0.45, 0.76, 1.0), vec3(1.0, 0.78, 0.46), randomA)
+	return color * (body+headGlow) * envelope * 0.72
 }
 
 func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
@@ -67,16 +106,18 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	// Very distant clouds barely follow the ship. A second, closer layer moves
 	// more noticeably and drifts slowly on its own to keep otherwise-idle
 	// travel scenes alive.
-	farP := aspectUV*2.35 + Camera*CloudParallax.x + vec2(Seed*7.1, Seed*3.7)
+	farP := aspectUV*2.35 + Camera*CloudParallax.x +
+		vec2(Seed*7.1, Seed*3.7) + Time*CloudDrift.xy
 	warp := vec2(
-		valueNoise(farP*1.15+vec2(Time*0.0022, 4.3)),
-		valueNoise(farP*1.09+vec2(-2.7, -Time*0.0017)),
+		valueNoise(farP*1.15+vec2(Time*CloudDrift.y*0.7, 4.3)),
+		valueNoise(farP*1.09+vec2(-2.7, Time*CloudDrift.x*0.55)),
 	)-vec2(0.5)
 	farCloud := nebulaNoise(farP+warp*0.72)
 	farRidge := smoothstep(0.42, 0.74, farCloud)
 	farFilament := (1.0-smoothstep(0.035, 0.15, abs(farCloud-0.57))) * farRidge
 
-	nearP := aspectUV*4.10 + Camera*CloudParallax.y + vec2(-Time*0.0035, Time*0.0022) + vec2(Seed*2.9)
+	nearP := aspectUV*4.10 + Camera*CloudParallax.y +
+		vec2(Seed*2.9) + Time*CloudDrift.zw
 	nearCloud := nebulaNoise(nearP+warp*0.38)
 	nearRidge := smoothstep(0.47, 0.78, nearCloud)
 	nearFilament := (1.0-smoothstep(0.018, 0.095, abs(nearCloud-0.60))) * nearRidge
@@ -91,15 +132,28 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	space += AccentColor * (farFilament*0.18+nearFilament*0.25)
 	space += AccentColor * farRidge * nearRidge * 0.15
 	space *= 1.0-dustLane*0.34
+	breathing := 0.965 + 0.035*sin(Time*0.17+farCloud*5.0)
+	space *= breathing
+
+	if Quality > 0.5 {
+		veilNoise := valueNoise(nearP*2.35+vec2(Time*CloudDrift.w*1.7, -Time*CloudDrift.z*1.3))
+		veil := (1.0-smoothstep(0.025, 0.115, abs(veilNoise-0.56))) * nearRidge
+		space += AccentColor * veil * 0.105
+	}
 
 	pixel := dstPos.xy
-	stars := starField(pixel, Camera, 78.0, 0.965, StarParallax.y, Seed+3.0)
-	stars += starField(pixel+vec2(Time*0.7, 0.0), Camera, 132.0, 0.945, StarParallax.x, Seed+17.0) * 0.72
+	stars := starField(pixel+vec2(Time*StarDrift.y, -Time*StarDrift.y*0.23), Camera, 78.0, 0.965, StarParallax.y, Seed+3.0)
+	stars += starField(pixel+vec2(-Time*StarDrift.x, Time*StarDrift.x*0.16), Camera, 132.0, 0.945, StarParallax.x, Seed+17.0) * 0.72
 	if Quality > 0.5 {
-		stars += starField(pixel, Camera, 46.0, 0.978, StarParallax.z, Seed+29.0) * 0.52
+		stars += starField(pixel+vec2(Time*StarDrift.z, Time*StarDrift.z*0.31), Camera, 46.0, 0.978, StarParallax.z, Seed+29.0) * 0.52
+		dust := dustField(pixel, Camera, 34.0, StarParallax.z*0.72, Seed+83.0, vec2(StarDrift.w, -StarDrift.z))
+		space += mix(NebulaColorB, AccentColor, 0.55) * dust * 0.24
+		space += shootingStar(pixel)
 	}
 	if Quality > 1.5 {
-		stars += starField(pixel+vec2(0.0, -Time*0.35), Camera, 31.0, 0.987, StarParallax.w, Seed+47.0) * 0.34
+		stars += starField(pixel+vec2(-Time*StarDrift.w, Time*StarDrift.w*0.38), Camera, 31.0, 0.987, StarParallax.w, Seed+47.0) * 0.34
+		dust := dustField(pixel, Camera, 23.0, StarParallax.w*0.82, Seed+109.0, vec2(-StarDrift.w*0.72, StarDrift.w))
+		space += AccentColor * dust * 0.15
 	}
 	space += stars
 

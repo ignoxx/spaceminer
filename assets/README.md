@@ -54,4 +54,8 @@ medium, and high detail, and `G` to compare against the flat fallback. The
 `T` key previews a continuous Safe Belt–Crystal Reach border crossing. The
 background uses camera-relative infinite noise and star grids at several
 parallax ratios; it never allocates world-sized textures or background
-particles. Replacing `shaders/space_background.kage` hot reloads the effect.
+particles. Cloud banks, filaments, star layers, and fine cosmic dust drift at
+independent rates even while the player is idle; medium and high detail also
+include a restrained procedural shooting star. Reduced Effects freezes this
+autonomous motion while retaining travel-driven parallax. Replacing
+`shaders/space_background.kage` hot reloads the effect.
