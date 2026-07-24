@@ -248,6 +248,44 @@ func TestHeldMovementPredictionContinuesAcrossInteractiveRegions(t *testing.T) {
 	}
 }
 
+func TestMovementReleasePublishesAndPredictsCanonicalFinalDestination(t *testing.T) {
+	now := time.Unix(1, 0)
+	g := &game{
+		input:         gameclient.NewDestinationInput(),
+		flights:       map[string]*gameclient.Flight{"me": {State: movement.State{UpdatedAt: now}}},
+		currentShipID: "selected",
+		content:       sessionContent{ships: []session.ShipDefinition{{ID: "selected", Speed: 120}}},
+	}
+	if _, sent := g.updateDestinationInput("me", true, true, movement.Point{X: 1000}, false, now); !sent {
+		t.Fatal("initial world press did not start travel")
+	}
+	final := movement.Point{X: 1200.04, Y: 10.06}
+	g.updateDestinationInput("me", false, true, final, false, now.Add(50*time.Millisecond))
+	point, sent := g.updateDestinationInput("me", false, false, final, false, now.Add(51*time.Millisecond))
+	want := movement.Point{X: 1200, Y: 10.1}
+	if !sent || point != want {
+		t.Fatalf("release publication = %+v, sent=%v; want %+v", point, sent, want)
+	}
+	if destination := g.flights["me"].State.Destination; destination != want {
+		t.Fatalf("release prediction = %+v, want wire-canonical %+v", destination, want)
+	}
+	if g.travel.OrdinaryDestination == nil || *g.travel.OrdinaryDestination != want {
+		t.Fatalf("presented release destination = %+v, want %+v", g.travel.OrdinaryDestination, want)
+	}
+	arrivalAt := now.Add(20 * time.Second)
+	flight := g.flights["me"]
+	before := flight.PresentedAt(arrivalAt).Position
+	if before != want {
+		t.Fatalf("local prediction arrived at %+v, want final published point %+v", before, want)
+	}
+	if !flight.ApplyAuthoritative(movement.State{Position: want, Destination: want, UpdatedAt: arrivalAt}, arrivalAt) {
+		t.Fatal("authoritative arrival was rejected")
+	}
+	if after := flight.PresentedAt(arrivalAt).Position; after != before {
+		t.Fatalf("authoritative arrival visibly corrected %+v to %+v", before, after)
+	}
+}
+
 func TestWorldOwnedHeldGestureDoesNotActivateCrossedPresentationHandlers(t *testing.T) {
 	now := time.Unix(1, 0)
 	g := &game{

@@ -58,20 +58,15 @@ const (
 	// visibly disconnected from the continuous trajectory and a gradual
 	// reconcile would be more distracting than a clean snap.
 	SevereDrift = 100.0
-	// ArrivalCorrectionDuration removes final prediction error as a short
-	// presentation-only ease while gameplay uses authoritative idle state.
-	ArrivalCorrectionDuration = 180 * time.Millisecond
 )
 
 // Flight is a client-side movement representation. It advances analytically
 // between authoritative intents and reconciles only slightly when the
 // authoritative position differs from the locally predicted one.
 type Flight struct {
-	State              movement.State
-	lastAuthoritative  time.Time
-	presentationOffset movement.Point
-	offsetUpdatedAt    time.Time
-	diagnostics        flightDiagnostics
+	State             movement.State
+	lastAuthoritative time.Time
+	diagnostics       flightDiagnostics
 }
 
 func NewAuthoritativeFlight(state movement.State, receivedAt time.Time) *Flight {
@@ -83,27 +78,11 @@ func NewAuthoritativeFlight(state movement.State, receivedAt time.Time) *Flight 
 // Predict applies a local movement intent immediately.
 func (f *Flight) Predict(destination movement.Point, speed float64, now time.Time) {
 	f.State = f.PresentedAt(now)
-	f.presentationOffset = movement.Point{}
-	f.offsetUpdatedAt = time.Time{}
 	f.State.Destination, f.State.Speed, f.State.UpdatedAt = destination, speed, now
 }
 
-// PresentedAt returns frame-time state with any presentation-only arrival
-// correction eased out. State itself becomes authoritative immediately.
-func (f *Flight) PresentedAt(now time.Time) movement.State {
-	state := f.State.At(now)
-	if f.offsetUpdatedAt.IsZero() {
-		return state
-	}
-	elapsed := now.Sub(f.offsetUpdatedAt)
-	if elapsed >= ArrivalCorrectionDuration {
-		return state
-	}
-	remaining := 1 - max(0, elapsed.Seconds())/ArrivalCorrectionDuration.Seconds()
-	state.Position.X += f.presentationOffset.X * remaining
-	state.Position.Y += f.presentationOffset.Y * remaining
-	return state
-}
+// PresentedAt returns the analytically advanced frame-time state.
+func (f *Flight) PresentedAt(now time.Time) movement.State { return f.State.At(now) }
 
 // RemoteAt is retained as the remote-ship presentation API.
 func (f *Flight) RemoteAt(now time.Time) movement.State { return f.PresentedAt(now) }
@@ -133,7 +112,6 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remot
 	f.lastAuthoritative = authoritative.UpdatedAt
 
 	local := f.State.At(receivedAt)
-	presented := f.PresentedAt(receivedAt)
 	drift := math.Hypot(local.Position.X-authoritative.Position.X, local.Position.Y-authoritative.Position.Y)
 
 	// Treat the authoritative state as the truth at the moment it was received
@@ -143,14 +121,13 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remot
 	authoritative.UpdatedAt = receivedAt
 
 	switch {
-	case !remote && authoritative.Speed == 0 && drift < SevereDrift:
-		// The controlled ship must agree with authoritative stationary gameplay
-		// state. Preserve the current rendered position as a temporary offset so
-		// the final arrival update does not visibly snap the ship and camera.
+	case !remote && authoritative.Speed == 0:
+		// The controlled ship must use the authoritative stationary position for
+		// gameplay. Normal arrivals should already agree because release publishes
+		// the final predicted destination; this is now a safety assignment rather
+		// than a visible presentation correction.
 		f.State = authoritative
-		f.presentationOffset = movement.Point{X: presented.Position.X - authoritative.Position.X, Y: presented.Position.Y - authoritative.Position.Y}
-		f.offsetUpdatedAt = receivedAt
-		f.recordCorrection(drift, 0, CorrectionArrivalEase)
+		f.recordCorrection(drift, drift, CorrectionAuthoritativeIdle)
 	case drift < ToleratedDrift:
 		// Keep the predicted position for a smooth local feel; just update
 		// the destination and speed so the intent stays in sync.
@@ -158,13 +135,9 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remot
 		local.Speed = authoritative.Speed
 		local.UpdatedAt = receivedAt
 		f.State = local
-		f.presentationOffset = movement.Point{}
-		f.offsetUpdatedAt = time.Time{}
 		f.recordCorrection(drift, 0, CorrectionTolerated)
 	case drift >= SevereDrift:
 		f.State = authoritative
-		f.presentationOffset = movement.Point{}
-		f.offsetUpdatedAt = time.Time{}
 		f.recordCorrection(drift, drift, CorrectionSevereSnap)
 	default:
 		// Reconcile slightly without a visible jump.
@@ -174,8 +147,6 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remot
 		local.Speed = authoritative.Speed
 		local.UpdatedAt = receivedAt
 		f.State = local
-		f.presentationOffset = movement.Point{}
-		f.offsetUpdatedAt = time.Time{}
 		f.recordCorrection(drift, drift*0.1, CorrectionGradual)
 	}
 	return true
@@ -214,12 +185,18 @@ func (i *DestinationInput) Update(pressed, down bool, world movement.Point, over
 		if !i.held {
 			return movement.Point{}, false
 		}
-		i.last, i.lastSent = world, now
-		return world, true
+		return i.publish(world, now)
 	}
 	if !down {
+		wasHeld := i.held
 		i.held = false
-		return movement.Point{}, false
+		if !wasHeld {
+			return movement.Point{}, false
+		}
+		// Release does not stop the ship. It publishes the final destination
+		// predicted under the cursor so the server and client arrive at the same
+		// point even when release happens between rate-limited drag updates.
+		return i.sendFinal(world, now)
 	}
 	if !i.held || now.Sub(i.lastSent) < i.MinimumInterval {
 		return movement.Point{}, false
@@ -228,9 +205,28 @@ func (i *DestinationInput) Update(pressed, down bool, world movement.Point, over
 }
 
 func (i *DestinationInput) send(world movement.Point, now time.Time) (movement.Point, bool) {
+	world = canonicalDestination(world)
 	if !i.lastSent.IsZero() && math.Hypot(world.X-i.last.X, world.Y-i.last.Y) < i.MinimumChange {
 		return movement.Point{}, false
 	}
+	return i.publish(world, now)
+}
+
+func (i *DestinationInput) sendFinal(world movement.Point, now time.Time) (movement.Point, bool) {
+	world = canonicalDestination(world)
+	if !i.lastSent.IsZero() && world == i.last {
+		return movement.Point{}, false
+	}
+	return i.publish(world, now)
+}
+
+func (i *DestinationInput) publish(world movement.Point, now time.Time) (movement.Point, bool) {
+	world = canonicalDestination(world)
 	i.last, i.lastSent = world, now
 	return world, true
+}
+
+func canonicalDestination(point movement.Point) movement.Point {
+	x, y := movement.Quantize(point)
+	return movement.Dequantize(x, y)
 }

@@ -60,8 +60,28 @@ func TestDestinationInputWorldGestureCrossesInteractiveRegionsAtBoundedRate(t *t
 	if point, sent := input.Update(false, true, movement.Point{X: 3}, false, now.Add(200*time.Millisecond)); !sent || point.X != 3 {
 		t.Fatalf("world-owned drag did not continue after interactive region: point=%+v sent=%v", point, sent)
 	}
-	if _, sent := input.Update(false, false, movement.Point{}, false, now.Add(1500*time.Millisecond)); sent {
-		t.Fatal("release sent stop")
+	if _, sent := input.Update(false, false, movement.Point{X: 3}, false, now.Add(1500*time.Millisecond)); sent {
+		t.Fatal("release republished an unchanged destination")
+	}
+}
+
+func TestDestinationInputReleasePublishesFinalPredictedDestination(t *testing.T) {
+	input := NewDestinationInput()
+	now := time.Unix(1, 0)
+	if _, sent := input.Update(true, true, movement.Point{X: 1}, false, now); !sent {
+		t.Fatal("press did not send")
+	}
+	final := movement.Point{X: 1.24, Y: 0.06}
+	if _, sent := input.Update(false, true, final, false, now.Add(50*time.Millisecond)); sent {
+		t.Fatal("held update bypassed publication interval")
+	}
+	point, sent := input.Update(false, false, final, false, now.Add(51*time.Millisecond))
+	want := movement.Point{X: 1.2, Y: 0.1}
+	if !sent || point != want {
+		t.Fatalf("release publication = %+v, sent=%v; want canonical final destination %+v", point, sent, want)
+	}
+	if input.Predicting() {
+		t.Fatal("release retained world gesture ownership")
 	}
 }
 
@@ -121,7 +141,7 @@ func TestFlightKeepsLocalPredictionForSmallDrift(t *testing.T) {
 	}
 }
 
-func TestLocalAuthoritativeIdleUsesServerPositionAndEasesPresentation(t *testing.T) {
+func TestLocalAuthoritativeIdleUsesServerPositionWithoutStopOnlyEase(t *testing.T) {
 	now := time.Unix(1, 0)
 	flight := NewAuthoritativeFlight(movement.State{Position: movement.Point{X: 10}, Destination: movement.Point{X: 100}, Speed: 120, UpdatedAt: now}, now)
 	deliveredAt := now.Add(100 * time.Millisecond)
@@ -131,11 +151,8 @@ func TestLocalAuthoritativeIdleUsesServerPositionAndEasesPresentation(t *testing
 	if flight.State.Position.X != 18 || flight.State.Speed != 0 {
 		t.Fatalf("local idle state = %+v, want authoritative position 18 and zero speed", flight.State)
 	}
-	if got := flight.PresentedAt(deliveredAt).Position.X; got != 22 {
-		t.Fatalf("arrival presentation jumped to %v, want predicted position 22", got)
-	}
-	if got := flight.PresentedAt(deliveredAt.Add(ArrivalCorrectionDuration)).Position.X; got != 18 {
-		t.Fatalf("arrival presentation settled at %v, want authoritative 18", got)
+	if got := flight.PresentedAt(deliveredAt).Position.X; got != 18 {
+		t.Fatalf("arrival presentation retained stop-only correction at %v", got)
 	}
 }
 

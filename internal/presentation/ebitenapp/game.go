@@ -752,6 +752,10 @@ func (g *game) updateDestinationInput(playerShipID string, pressed, down bool, w
 	point, send := g.input.Update(pressed, down, world, overInteractive, now)
 	if g.input.Predicting() {
 		g.predictOrdinaryDestination(playerShipID, world, ship.Speed, now)
+	} else if send {
+		// A release-time publication carries the final cursor destination. Keep
+		// local prediction on that exact wire-canonical point through arrival.
+		g.predictOrdinaryDestination(playerShipID, point, ship.Speed, now)
 	}
 	return point, send
 }
