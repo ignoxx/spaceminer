@@ -31,11 +31,11 @@ type backgroundDepthRatios struct {
 func spaceBackgroundDepthRatios() backgroundDepthRatios {
 	// One game unit is one screen pixel at the connected camera's MVP scale.
 	// At starter-ship speed these ratios move medium-detail foreground stars
-	// about 17 px/s, the closer cloud bank about 7 px/s, and the far cloud bank
-	// about 1 px/s.
+	// about 20 px/s, the closer cloud bank about 8 px/s, and the far cloud bank
+	// about 2 px/s.
 	return backgroundDepthRatios{
-		cloud: [2]float32{0.00004, 0.00038},
-		stars: [4]float32{0.025, 0.075, 0.16, 0.26},
+		cloud: [2]float32{0.00005, 0.00046},
+		stars: [4]float32{0.03, 0.09, 0.19, 0.31},
 	}
 }
 
