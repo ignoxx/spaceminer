@@ -2,6 +2,7 @@
 
 SERVER_ARGS ?=
 CLIENT_ARGS ?=
+CLIENT_ASSETS ?= ./assets
 SHOWCASE_ARGS ?= -assets ./assets
 BOT_ARGS ?=
 LOAD_LISTEN ?= 127.0.0.1:18080
@@ -30,13 +31,13 @@ run-server:
 	@go run ./cmd/server $(SERVER_ARGS)
 
 run-client:
-	@go run ./cmd/client $(CLIENT_ARGS)
+	@go run ./cmd/client -assets $(CLIENT_ASSETS) $(CLIENT_ARGS)
 
 run-two-clients:
 	@go build -o /tmp/spaceminer-client ./cmd/client
 	@trap 'kill $$first $$second 2>/dev/null || true' INT TERM EXIT; \
-		/tmp/spaceminer-client -identity local-player-1 -window-width 640 -window-height 720 -window-x 0 -window-y 0 $(CLIENT_ARGS) & first=$$!; \
-		/tmp/spaceminer-client -identity local-player-2 -window-width 640 -window-height 720 -window-x 640 -window-y 0 $(CLIENT_ARGS) & second=$$!; \
+		/tmp/spaceminer-client -assets $(CLIENT_ASSETS) -identity local-player-1 -window-width 640 -window-height 720 -window-x 0 -window-y 0 $(CLIENT_ARGS) & first=$$!; \
+		/tmp/spaceminer-client -assets $(CLIENT_ASSETS) -identity local-player-2 -window-width 640 -window-height 720 -window-x 640 -window-y 0 $(CLIENT_ARGS) & second=$$!; \
 		wait $$first $$second
 
 run-two-clients-macos:

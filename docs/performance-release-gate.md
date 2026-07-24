@@ -34,7 +34,7 @@ Use `PERF_CLIENTS`, `PERF_SCENARIO_DURATION`, `PERF_ENDURANCE_DURATION`, `PERF_L
 Keep the colocated bot process running and use the ordinary connected client, not the showcase:
 
 ```sh
-go run ./cmd/client -server ws://127.0.0.1:18080 -identity human-performance-observer -window-width 2560 -window-height 1440
+go run ./cmd/client -server ws://127.0.0.1:18080 -assets ./assets -identity human-performance-observer -window-width 2560 -window-height 1440
 ```
 
 Record tester, date, exact commit, hardware/OS/display refresh, report directory, and pass/fail notes for every item:
