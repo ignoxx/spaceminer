@@ -100,6 +100,7 @@ type game struct {
 	effectTime           float64
 	lastEffectUpdate     time.Time
 	showcaseBiomeIndex   int
+	showcaseTransition   bool
 	settings             Settings
 	settingsPath         string
 	worldMapOpen         bool
@@ -1299,7 +1300,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 	camera := g.camera(now)
 	position := camera.Center
 	biome := biomeAt(position, g.content.world, g.content.biomes)
-	g.drawSpaceBackground(screen, position, biome)
+	g.drawSpaceBackground(screen, position, backgroundPaletteAt(position, g.content.world, g.content.biomes))
 	worldStarted := time.Now()
 	g.render = renderFrameStats{TotalObjects: 1 + len(g.flights) + len(g.asteroids), TotalPlayerShips: len(g.flights)}
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}

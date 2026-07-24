@@ -2,6 +2,7 @@ package ebitenapp
 
 import (
 	"hash/fnv"
+	"math"
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -16,6 +17,8 @@ const (
 	backgroundQualityLow    = "low"
 	backgroundQualityMedium = "medium"
 	backgroundQualityHigh   = "high"
+	backgroundTransitionGU  = 750.0
+	backgroundPatternSeed   = float32(0.11)
 )
 
 type backgroundPalette struct {
@@ -65,14 +68,15 @@ func backgroundPaletteFor(biome session.BiomeDefinition) backgroundPalette {
 	// These palettes express the authored MVP biome identities without adding
 	// gameplay data or changing biome boundaries. Unknown future biomes still
 	// receive a stable, visibly distinct procedural seed.
-	palettes := map[string]backgroundPalette{
-		"safe_belt":     {a: [3]float32{0.08, 0.31, 0.56}, b: [3]float32{0.05, 0.58, 0.62}, accent: [3]float32{0.35, 0.80, 0.92}, seed: 0.11},
-		"crystal_reach": {a: [3]float32{0.28, 0.15, 0.72}, b: [3]float32{0.05, 0.58, 0.88}, accent: [3]float32{0.77, 0.34, 0.94}, seed: 0.37},
-		"ember_expanse": {a: [3]float32{0.78, 0.12, 0.05}, b: [3]float32{0.72, 0.30, 0.04}, accent: [3]float32{1.00, 0.62, 0.16}, seed: 0.63},
-		"iron_frontier": {a: [3]float32{0.03, 0.48, 0.23}, b: [3]float32{0.08, 0.24, 0.13}, accent: [3]float32{0.66, 0.88, 0.30}, seed: 0.89},
-	}
-	if palette, ok := palettes[biome.ID]; ok {
-		return palette
+	switch biome.ID {
+	case "safe_belt":
+		return backgroundPalette{a: [3]float32{0.08, 0.31, 0.56}, b: [3]float32{0.05, 0.58, 0.62}, accent: [3]float32{0.35, 0.80, 0.92}, seed: 0.11}
+	case "crystal_reach":
+		return backgroundPalette{a: [3]float32{0.28, 0.15, 0.72}, b: [3]float32{0.05, 0.58, 0.88}, accent: [3]float32{0.77, 0.34, 0.94}, seed: 0.37}
+	case "ember_expanse":
+		return backgroundPalette{a: [3]float32{0.78, 0.12, 0.05}, b: [3]float32{0.72, 0.30, 0.04}, accent: [3]float32{1.00, 0.62, 0.16}, seed: 0.63}
+	case "iron_frontier":
+		return backgroundPalette{a: [3]float32{0.03, 0.48, 0.23}, b: [3]float32{0.08, 0.24, 0.13}, accent: [3]float32{0.66, 0.88, 0.30}, seed: 0.89}
 	}
 	hash := fnv.New32a()
 	_, _ = hash.Write([]byte(biome.ID + "\x00" + biome.Background))
@@ -85,7 +89,59 @@ func backgroundPaletteFor(biome session.BiomeDefinition) backgroundPalette {
 	}
 }
 
-func (g *game) drawSpaceBackground(screen *ebiten.Image, camera movement.Point, biome session.BiomeDefinition) {
+func backgroundPaletteAt(position movement.Point, world session.WorldDefinition, biomes []session.BiomeDefinition) backgroundPalette {
+	var blended backgroundPalette
+	var total float64
+	for _, biome := range biomes {
+		distance := distanceToBiome(position, world, biome)
+		if distance >= backgroundTransitionGU {
+			continue
+		}
+		proximity := 1 - distance/backgroundTransitionGU
+		weight := proximity * proximity * (3 - 2*proximity)
+		palette := backgroundPaletteFor(biome)
+		for i := range blended.a {
+			blended.a[i] += palette.a[i] * float32(weight)
+			blended.b[i] += palette.b[i] * float32(weight)
+			blended.accent[i] += palette.accent[i] * float32(weight)
+		}
+		total += weight
+	}
+	if total == 0 {
+		return backgroundPaletteFor(biomeAt(position, world, biomes))
+	}
+	for i := range blended.a {
+		blended.a[i] /= float32(total)
+		blended.b[i] /= float32(total)
+		blended.accent[i] /= float32(total)
+	}
+	blended.seed = backgroundPatternSeed
+	return blended
+}
+
+func distanceToBiome(position movement.Point, world session.WorldDefinition, biome session.BiomeDefinition) float64 {
+	dx, dy := position.X-world.StationX, position.Y-world.StationY
+	radius := math.Hypot(dx, dy)
+	direction := math.Mod(math.Atan2(dy, dx)*180/math.Pi+360, 360)
+	delta := math.Mod(direction-biome.DirectionDegrees+540, 360) - 180
+	halfArc := biome.ArcDegrees / 2
+
+	if biome.ArcDegrees >= 360 || math.Abs(delta) <= halfArc {
+		closestRadius := min(max(radius, biome.MinDistance), biome.MaxDistance)
+		return math.Abs(radius - closestRadius)
+	}
+
+	boundaryDirection := biome.DirectionDegrees + math.Copysign(halfArc, delta)
+	angularDistance := (math.Abs(delta) - halfArc) * math.Pi / 180
+	closestRadius := radius * math.Cos(angularDistance)
+	closestRadius = min(max(closestRadius, biome.MinDistance), biome.MaxDistance)
+	boundaryRadians := boundaryDirection * math.Pi / 180
+	closestX := world.StationX + closestRadius*math.Cos(boundaryRadians)
+	closestY := world.StationY + closestRadius*math.Sin(boundaryRadians)
+	return math.Hypot(position.X-closestX, position.Y-closestY)
+}
+
+func (g *game) drawSpaceBackground(screen *ebiten.Image, camera movement.Point, palette backgroundPalette) {
 	if !g.settings.SpaceBackground {
 		return
 	}
@@ -93,7 +149,6 @@ func (g *game) drawSpaceBackground(screen *ebiten.Image, camera movement.Point, 
 	if shader == nil {
 		return
 	}
-	palette := backgroundPaletteFor(biome)
 	depth := spaceBackgroundDepthRatios()
 	elapsed := float32(g.effectTime)
 	if g.settings.ReducedEffects {
@@ -105,7 +160,7 @@ func (g *game) drawSpaceBackground(screen *ebiten.Image, camera movement.Point, 
 		"Camera":        []float32{float32(camera.X), float32(camera.Y)},
 		"Time":          elapsed,
 		"Quality":       backgroundQualityLevel(g.settings.BackgroundQuality),
-		"Seed":          palette.seed,
+		"Seed":          backgroundPatternSeed,
 		"CloudParallax": depth.cloud[:],
 		"StarParallax":  depth.stars[:],
 		"NebulaColorA":  palette.a[:],

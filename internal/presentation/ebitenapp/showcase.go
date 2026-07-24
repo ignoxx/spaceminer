@@ -93,6 +93,9 @@ func (g *game) updateShowcase() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyN) {
 		g.showcaseBiomeIndex = (g.showcaseBiomeIndex + 1) % len(showcaseBackgroundBiomes())
 	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyT) {
+		g.showcaseTransition = !g.showcaseTransition
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeySpace) {
 		g.triggerCue(fixture.Cue)
 	}
@@ -119,7 +122,13 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		X: math.Sin(g.effectTime*.11) * 18000,
 		Y: math.Cos(g.effectTime*.08) * 12000,
 	}
-	g.drawSpaceBackground(g.worldSurface, backgroundCamera, biome)
+	palette := backgroundPaletteFor(biome)
+	if g.showcaseTransition {
+		backgroundCamera = movement.Point{X: 6000 + math.Sin(g.effectTime*.35)*1100}
+		palette = backgroundPaletteAt(backgroundCamera, session.WorldDefinition{}, biomes)
+		biome.Name = "Safe Belt ↔ Crystal Reach"
+	}
+	g.drawSpaceBackground(g.worldSurface, backgroundCamera, palette)
 	g.worldSurface.DrawImage(g.starsSurface, nil)
 
 	ship := fixture.Ships[fixture.SelectedShip]
@@ -165,10 +174,10 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 
 func showcaseBackgroundBiomes() []session.BiomeDefinition {
 	return []session.BiomeDefinition{
-		{ID: "safe_belt", Name: "Safe Belt"},
-		{ID: "crystal_reach", Name: "Crystal Reach"},
-		{ID: "ember_expanse", Name: "Ember Expanse"},
-		{ID: "iron_frontier", Name: "Iron Frontier"},
+		{ID: "safe_belt", Name: "Safe Belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360},
+		{ID: "crystal_reach", Name: "Crystal Reach", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 0, ArcDegrees: 120},
+		{ID: "ember_expanse", Name: "Ember Expanse", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 120, ArcDegrees: 120},
+		{ID: "iron_frontier", Name: "Iron Frontier", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 240, ArcDegrees: 120},
 	}
 }
 
@@ -239,7 +248,7 @@ func (g *game) drawShowcaseLab(screen *ebiten.Image, p uiPalette, ship, asteroid
 		"[6] AUDIO  " + string(g.showcase.Cue) + "    [SPACE] PLAY",
 		fmt.Sprintf("[B] BLOOM  %t    KAGE + AA + OFFSCREEN", g.showcase.Bloom),
 		fmt.Sprintf("[G] SPACE BACKGROUND  %t    [Q] QUALITY  %s", g.settings.SpaceBackground, backgroundQualityLabel(g.settings.BackgroundQuality)),
-		"[N] BIOME  " + biome.Name + "    INFINITE PARALLAX PREVIEW",
+		fmt.Sprintf("[N] BIOME  %s    [T] TRANSITION  %t", biome.Name, g.showcaseTransition),
 		g.assets.status(),
 	}
 	for i, line := range lines {
