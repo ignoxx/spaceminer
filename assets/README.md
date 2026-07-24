@@ -56,6 +56,12 @@ background uses camera-relative infinite noise and star grids at several
 parallax ratios; it never allocates world-sized textures or background
 particles. Cloud banks, filaments, star layers, and fine cosmic dust drift at
 independent rates even while the player is idle; medium and high detail also
-include a restrained procedural shooting star. Reduced Effects freezes this
-autonomous motion while retaining travel-driven parallax. Replacing
-`shaders/space_background.kage` hot reloads the effect.
+include a rare, brief procedural shooting star. Each MVP biome also has its own
+blended procedural grammar and deep-parallax landmark: the Safe Belt has calm
+openings and a blue planet with a moon, Crystal Reach has prismatic facets and
+orbiting shards, Ember Expanse has turbulent hot pockets and a living sun, and
+Iron Frontier has magnetic bands around a dark ringed storm planet. Colors,
+cloud structure, and celestial landmarks crossfade together over the same
+border distance. Reduced Effects freezes autonomous motion while retaining
+travel-driven parallax. Replacing `shaders/space_background.kage` hot reloads
+the effect.

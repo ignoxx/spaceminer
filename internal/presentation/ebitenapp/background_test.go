@@ -38,6 +38,27 @@ func TestMVPBiomesHaveDistinctStableBackgroundPalettes(t *testing.T) {
 	}
 }
 
+func TestMVPBiomesHaveDistinctProceduralFlair(t *testing.T) {
+	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier"}
+	seenStyles := make(map[[4]float32]string)
+	for index, id := range ids {
+		palette := backgroundPaletteFor(session.BiomeDefinition{ID: id})
+		if other := seenStyles[palette.style]; other != "" {
+			t.Fatalf("%s and %s share procedural style %+v", id, other, palette.style)
+		}
+		seenStyles[palette.style] = id
+		for flairIndex, weight := range palette.flair {
+			want := float32(0)
+			if flairIndex == index {
+				want = 1
+			}
+			if weight != want {
+				t.Fatalf("%s flair = %+v", id, palette.flair)
+			}
+		}
+	}
+}
+
 func TestBackgroundQualityCyclesAllDetailLevels(t *testing.T) {
 	value := backgroundQualityLow
 	value = nextBackgroundQuality(value)
@@ -102,6 +123,12 @@ func TestBackgroundPaletteTransitionsSymmetricallyAcrossRadialBiomeBorder(t *tes
 		assertClose(t, border.a[i], (safePalette.a[i]+crystalPalette.a[i])/2, .0001)
 		assertClose(t, before.a[i]+after.a[i], safePalette.a[i]+crystalPalette.a[i], .0001)
 	}
+	for i := range before.style {
+		assertClose(t, border.style[i], (safePalette.style[i]+crystalPalette.style[i])/2, .0001)
+		assertClose(t, before.style[i]+after.style[i], safePalette.style[i]+crystalPalette.style[i], .0001)
+		assertClose(t, border.flair[i], (safePalette.flair[i]+crystalPalette.flair[i])/2, .0001)
+		assertClose(t, before.flair[i]+after.flair[i], safePalette.flair[i]+crystalPalette.flair[i], .0001)
+	}
 }
 
 func TestBackgroundPaletteIsContinuousAtAngularAndThreeBiomeBorders(t *testing.T) {
@@ -126,6 +153,12 @@ func TestBackgroundPaletteIsContinuousAtAngularAndThreeBiomeBorders(t *testing.T
 	for i := range triple.a {
 		want := (safePalette.a[i] + crystalPalette.a[i] + emberPalette.a[i]) / 3
 		assertClose(t, triple.a[i], want, .0001)
+	}
+	for i := range triple.style {
+		wantStyle := (safePalette.style[i] + crystalPalette.style[i] + emberPalette.style[i]) / 3
+		wantFlair := (safePalette.flair[i] + crystalPalette.flair[i] + emberPalette.flair[i]) / 3
+		assertClose(t, triple.style[i], wantStyle, .0001)
+		assertClose(t, triple.flair[i], wantFlair, .0001)
 	}
 }
 
@@ -152,6 +185,9 @@ func TestSpaceBackgroundHasVisibleIndependentAmbientMotion(t *testing.T) {
 	}
 	if motion.stars[2] < 2 || motion.stars[3] <= motion.stars[2] {
 		t.Fatalf("idle star layers lack ordered visible drift: %+v", motion.stars)
+	}
+	if motion.shootingStar[0] < 35 || motion.shootingStar[1]/motion.shootingStar[0] >= 0.05 {
+		t.Fatalf("shooting star is not rare and brief: every %.1fs for %.1fs", motion.shootingStar[0], motion.shootingStar[1])
 	}
 }
 
