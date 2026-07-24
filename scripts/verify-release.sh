@@ -24,6 +24,7 @@ case "$mode" in
     require_file steam_api64.dll
     require_file steamworks-sdk-inputs.json
     require_file assets/shaders/showcase.kage
+    require_file assets/shaders/space_background.kage
     if grep -q 'UNAPPROVED' "$root/steamworks-sdk-inputs.json"; then
       echo 'Steam SDK evidence is not release-owner approved' >&2
       exit 1

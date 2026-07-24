@@ -47,3 +47,10 @@ Decoded images and compiled shaders are replaced only when the source file
 changes. Objects outside the viewport are culled before drawing. Draw batching
 is intentionally deferred until diagnostics identify a repeated-draw hotspot;
 the current fixture does not justify coupling presentation data to ECS handles.
+
+The procedural space background is a single viewport-sized Kage pass. Press
+`N` in the showcase to cycle the four MVP biome palettes, `Q` to cycle low,
+medium, and high detail, and `G` to compare against the flat fallback. The
+background uses camera-relative infinite noise and star grids at several
+parallax ratios; it never allocates world-sized textures or background
+particles. Replacing `shaders/space_background.kage` hot reloads the effect.

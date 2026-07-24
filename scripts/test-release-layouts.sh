@@ -32,6 +32,7 @@ printf exe > "$windows/spaceminer.exe"
 printf bridge > "$windows/spaceminer_steam_bridge.dll"
 printf steam > "$windows/steam_api64.dll"
 printf shader > "$windows/assets/shaders/showcase.kage"
+printf shader > "$windows/assets/shaders/space_background.kage"
 if command -v sha256sum >/dev/null 2>&1; then
   bridge_hash=$(sha256sum "$windows/spaceminer_steam_bridge.dll" | awk '{print $1}')
   steam_hash=$(sha256sum "$windows/steam_api64.dll" | awk '{print $1}')
