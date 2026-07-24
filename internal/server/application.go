@@ -794,11 +794,27 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			ctx.Send(connected.actor, ShipSelectionResult{Reason: "ship is not docked at the station", ShipID: r.shipID})
 			break
 		}
+		definition, authored := w.content.Active().Ship(r.shipID)
+		if !authored {
+			ctx.Send(connected.actor, ShipSelectionResult{Reason: "ship definition is unavailable", ShipID: r.shipID})
+			break
+		}
+		player := w.miners[connected.shipID]
+		if player != nil && player.CargoUsed > definition.CargoCapacity {
+			ctx.Send(connected.actor, ShipSelectionResult{Reason: "sell cargo before selecting a smaller hold", ShipID: r.shipID})
+			break
+		}
 		if err := progression.SelectShip(&a, r.shipID); err != nil {
 			ctx.Send(connected.actor, ShipSelectionResult{Reason: err.Error(), ShipID: r.shipID})
 			break
 		}
 		w.progression[connected.accountID] = a
+		w.shipDefinitions[connected.shipID] = r.shipID
+		if player != nil {
+			w.applyMinerBalance(connected.shipID, player)
+			ctx.Send(connected.actor, playerMiningUpdate(player))
+			ctx.Send(connected.actor, cargoUpdate(player))
+		}
 		ctx.Send(w.persistence, persistAccountFacts{account: a.Clone()})
 		ctx.Send(connected.actor, ShipSelectionResult{Accepted: true, ShipID: r.shipID})
 		w.publishStationState(ctx, connected)
@@ -829,7 +845,7 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 			return
 		}
 		account := w.progression[connected.accountID]
-		saved, exists := account.PersonalMap.Destinations[request.savedDestinationID]
+		saved, exists := account.PersonalMap.SavedCoordinates()[request.savedDestinationID]
 		if !exists || !account.PersonalMap.Knows(saved.Point, w.explorationTileSize) || !validDestination(saved.Point) {
 			return
 		}

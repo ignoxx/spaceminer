@@ -11,8 +11,4 @@ arc_degrees = 360
 
 [[asteroid_family]]
 family_id = "foundation"
-weight = 8
-
-[[asteroid_family]]
-family_id = "crystal"
 weight = 1

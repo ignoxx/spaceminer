@@ -248,6 +248,44 @@ func TestHeldMovementPredictionContinuesAcrossInteractiveRegions(t *testing.T) {
 	}
 }
 
+func TestMovementReleasePublishesAndPredictsCanonicalFinalDestination(t *testing.T) {
+	now := time.Unix(1, 0)
+	g := &game{
+		input:         gameclient.NewDestinationInput(),
+		flights:       map[string]*gameclient.Flight{"me": {State: movement.State{UpdatedAt: now}}},
+		currentShipID: "selected",
+		content:       sessionContent{ships: []session.ShipDefinition{{ID: "selected", Speed: 120}}},
+	}
+	if _, sent := g.updateDestinationInput("me", true, true, movement.Point{X: 1000}, false, now); !sent {
+		t.Fatal("initial world press did not start travel")
+	}
+	final := movement.Point{X: 1200.04, Y: 10.06}
+	g.updateDestinationInput("me", false, true, final, false, now.Add(50*time.Millisecond))
+	point, sent := g.updateDestinationInput("me", false, false, final, false, now.Add(51*time.Millisecond))
+	want := movement.Point{X: 1200, Y: 10.1}
+	if !sent || point != want {
+		t.Fatalf("release publication = %+v, sent=%v; want %+v", point, sent, want)
+	}
+	if destination := g.flights["me"].State.Destination; destination != want {
+		t.Fatalf("release prediction = %+v, want wire-canonical %+v", destination, want)
+	}
+	if g.travel.OrdinaryDestination == nil || *g.travel.OrdinaryDestination != want {
+		t.Fatalf("presented release destination = %+v, want %+v", g.travel.OrdinaryDestination, want)
+	}
+	arrivalAt := now.Add(20 * time.Second)
+	flight := g.flights["me"]
+	before := flight.PresentedAt(arrivalAt).Position
+	if before != want {
+		t.Fatalf("local prediction arrived at %+v, want final published point %+v", before, want)
+	}
+	if !flight.ApplyAuthoritative(movement.State{Position: want, Destination: want, UpdatedAt: arrivalAt}, arrivalAt) {
+		t.Fatal("authoritative arrival was rejected")
+	}
+	if after := flight.PresentedAt(arrivalAt).Position; after != before {
+		t.Fatalf("authoritative arrival visibly corrected %+v to %+v", before, after)
+	}
+}
+
 func TestWorldOwnedHeldGestureDoesNotActivateCrossedPresentationHandlers(t *testing.T) {
 	now := time.Unix(1, 0)
 	g := &game{
@@ -958,10 +996,10 @@ func TestWorldMapSavedRowsSelectAuthoritativePersonalDestination(t *testing.T) {
 }
 
 func TestConnectedDestinationLabelsUseAuthoritativeMeaningInsteadOfPlaceholderTerms(t *testing.T) {
-	if got := destinationWorldLabel("Alpha", false); got != "SAVED DESTINATION · Alpha" {
+	if got := destinationWorldLabel("Alpha", false); got != "SAVED LOCATION · Alpha" {
 		t.Fatalf("saved label = %q", got)
 	}
-	if got := destinationWorldLabel("Alpha", true); got != "SELECTED DESTINATION · Alpha" {
+	if got := destinationWorldLabel("Alpha", true); got != "SELECTED LOCATION · Alpha" {
 		t.Fatalf("selected label = %q", got)
 	}
 }
@@ -1125,11 +1163,12 @@ func TestStationClickTargetsAtMultipleScales(t *testing.T) {
 		for _, scale := range scales {
 			layout := layoutFor(size.width, size.height, scale)
 			r := layout.Station
-			tabWidth := (r.width - 56) / float32(len(stationTabs))
+			u := min(r.width/1120, r.height/780)
+			tabWidth := (r.width - 56*u) / float32(len(stationTabs))
 			for _, tab := range testTabs {
 				g.stationTab = 99
-				tabCenterX := r.x + 28 + float32(tab)*tabWidth + tabWidth/2
-				tabCenterY := r.y + 112
+				tabCenterX := r.x + 28*u + float32(tab)*tabWidth + tabWidth/2
+				tabCenterY := r.y + 112*u
 				if err := g.handleStationClick(tabCenterX, tabCenterY, layout); err != nil {
 					t.Fatalf("%dx%d scale=%.2f tab=%d click returned error: %v", size.width, size.height, scale, tab, err)
 				}

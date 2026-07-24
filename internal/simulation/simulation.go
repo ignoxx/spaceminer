@@ -36,13 +36,14 @@ const (
 var Policies = []Policy{Cautious, Greedy, Explorer, Selective, Opportunist, Progression, Reckless}
 
 type Config struct {
-	ContentRoot           string
-	AssetRoot             string
-	Seed                  uint64
-	Step                  time.Duration
-	MaxExpeditionDuration time.Duration
-	RadiationDamageScale  float64
-	MiningSpeedScale      float64
+	ContentRoot            string
+	AssetRoot              string
+	Seed                   uint64
+	Step                   time.Duration
+	MaxExpeditionDuration  time.Duration
+	RadiationDamageScale   float64
+	MiningSpeedScale       float64
+	StationServiceDuration time.Duration
 }
 
 func DefaultConfig() Config {
@@ -50,6 +51,7 @@ func DefaultConfig() Config {
 		ContentRoot: "content/src", AssetRoot: "content/assets",
 		Seed: 0x53504143454d494e, Step: 100 * time.Millisecond,
 		MaxExpeditionDuration: 30 * time.Minute, RadiationDamageScale: 1, MiningSpeedScale: 1,
+		StationServiceDuration: 15 * time.Second,
 	}
 }
 
@@ -134,9 +136,25 @@ type runState struct {
 	random       *rand.Rand
 	outcome      Outcome
 	extracted    map[string]uint32
+	campaign     *campaignWorld
+}
+
+type campaignAsteroid struct {
+	HP        uint32
+	RespawnAt time.Time
+}
+
+type campaignWorld struct {
+	seed      uint64
+	now       time.Time
+	asteroids map[string]campaignAsteroid
 }
 
 func (e *Engine) RunExpedition(scenario Scenario) (Outcome, error) {
+	return e.runExpedition(scenario, nil)
+}
+
+func (e *Engine) runExpedition(scenario Scenario, campaign *campaignWorld) (Outcome, error) {
 	ship, ok := e.ships[scenario.ShipID]
 	if !ok {
 		return Outcome{}, fmt.Errorf("unknown ship %q", scenario.ShipID)
@@ -154,13 +172,20 @@ func (e *Engine) RunExpedition(scenario Scenario) (Outcome, error) {
 	}
 	serverConfig := server.DefaultConfig()
 	world, biomes := server.SimulationWorldRules(e.public)
+	worldSeed := scenario.Seed
+	if campaign != nil {
+		worldSeed = campaign.seed
+	}
 	cells := worldcells.New(worldcells.Config{
-		Seed: scenario.Seed, CellSize: serverConfig.World.CellSize,
+		Seed: worldSeed, CellSize: serverConfig.World.CellSize,
 		InterestRadius: serverConfig.Interest.FarRadius, PrefetchMargin: serverConfig.World.PrefetchMargin,
 		UnloadCooldown: serverConfig.World.UnloadCooldown,
 	}, server.SimulationWorldTemplates(e.public))
 	cells.SetWorldRules(world, biomes)
 	start := time.Unix(1_700_000_000, 0)
+	if campaign != nil && !campaign.now.IsZero() {
+		start = campaign.now
+	}
 	state := &runState{
 		now: start, started: start, ship: ship, policy: scenario.Policy, world: world, biomes: biomes, cells: cells,
 		movement: movement.State{Position: world.Station, Destination: world.Station, UpdatedAt: start},
@@ -173,12 +198,18 @@ func (e *Engine) RunExpedition(scenario Scenario) (Outcome, error) {
 		},
 		random:    rand.New(rand.NewPCG(scenario.Seed, scenario.Seed^0x9e3779b97f4a7c15)),
 		outcome:   Outcome{Scenario: scenario, MinimumHull: ship.MaxHull, MinimumSafetyMargin: math.Inf(1), Cargo: make(map[string]uint32), Extracted: make(map[string]uint32)},
-		extracted: make(map[string]uint32),
+		extracted: make(map[string]uint32), campaign: campaign,
 	}
-	state.cells.Reconcile([]movement.Point{world.Station}, start)
+	e.reconcile(state)
 	waypoint := biomeWaypoint(world.Station, targetBiome)
-	if !e.travel(state, waypoint) {
-		return e.finishOutcome(state), nil
+	// Human players mine the first useful deposit they can see. The previous
+	// simulator always flew to an arbitrary point 3,500 GU into the safe belt
+	// before target selection, overstating real playtest travel time by roughly
+	// a minute per run. Hazardous biomes still require an explicit crossing.
+	if targetBiome.MinDistance > 0 {
+		if !e.travel(state, waypoint) {
+			return e.completeRun(state), nil
+		}
 	}
 	for !state.outcome.Died && state.miner.CargoUsed < state.miner.CargoCapacity && state.now.Sub(state.started) < e.config.MaxExpeditionDuration {
 		if e.shouldReturn(state) {
@@ -190,7 +221,7 @@ func (e *Engine) RunExpedition(scenario Scenario) (Outcome, error) {
 				break
 			}
 			state.now = state.now.Add(e.config.Step)
-			state.cells.Reconcile([]movement.Point{state.movement.Position}, state.now)
+			e.reconcile(state)
 			e.stepRadiation(state)
 			continue
 		}
@@ -223,6 +254,7 @@ func (e *Engine) RunExpedition(scenario Scenario) (Outcome, error) {
 				loot[i] = mining.LootEntry{ResourceID: entry.ResourceID, Weight: entry.Weight}
 			}
 			result := mining.Step(state.miner, asteroid, loot, e.config.Step, state.now, state.random)
+			e.persistCampaignAsteroid(state, asteroid)
 			if state.miner.MiningActive || len(result.Extracted) > 0 {
 				state.outcome.MiningSeconds += e.config.Step.Seconds()
 			} else if beforeEnergy <= 0 || state.miner.Energy < state.miner.BatteryCapacity {
@@ -234,7 +266,7 @@ func (e *Engine) RunExpedition(scenario Scenario) (Outcome, error) {
 			if result.Depleted {
 				state.outcome.AsteroidsDepleted++
 			}
-			state.cells.Reconcile([]movement.Point{state.movement.Position}, state.now)
+			e.reconcile(state)
 			e.stepRadiation(state)
 			if state.now.Sub(state.started) >= e.config.MaxExpeditionDuration {
 				break
@@ -257,7 +289,7 @@ func (e *Engine) RunExpedition(scenario Scenario) (Outcome, error) {
 	if state.now.Sub(state.started) >= e.config.MaxExpeditionDuration && !state.outcome.Completed && !state.outcome.Died {
 		state.outcome.TimedOut = true
 	}
-	return e.finishOutcome(state), nil
+	return e.completeRun(state), nil
 }
 
 func (e *Engine) travel(state *runState, destination movement.Point) bool {
@@ -275,10 +307,44 @@ func (e *Engine) travel(state *runState, destination movement.Point) bool {
 		state.outcome.Distance += travelled
 		state.outcome.FurthestDistance = max(state.outcome.FurthestDistance, distance(state.world.Station, state.movement.Position))
 		state.outcome.TravelSeconds += e.config.Step.Seconds()
-		state.cells.Reconcile([]movement.Point{state.movement.Position}, state.now)
+		e.reconcile(state)
 		e.stepRadiation(state)
 	}
 	return !state.outcome.Died
+}
+
+func (e *Engine) reconcile(state *runState) {
+	state.cells.Reconcile([]movement.Point{state.movement.Position}, state.now)
+	if state.campaign == nil {
+		return
+	}
+	for id, asteroid := range state.cells.Asteroids() {
+		persisted, ok := state.campaign.asteroids[id]
+		if !ok {
+			continue
+		}
+		if persisted.HP == 0 && !persisted.RespawnAt.IsZero() && !state.now.Before(persisted.RespawnAt) {
+			delete(state.campaign.asteroids, id)
+			continue
+		}
+		asteroid.HP = persisted.HP
+		asteroid.RespawnAt = persisted.RespawnAt
+	}
+}
+
+func (e *Engine) persistCampaignAsteroid(state *runState, asteroid *mining.Asteroid) {
+	if state.campaign == nil {
+		return
+	}
+	state.campaign.asteroids[asteroid.ID] = campaignAsteroid{HP: asteroid.HP, RespawnAt: asteroid.RespawnAt}
+}
+
+func (e *Engine) completeRun(state *runState) Outcome {
+	outcome := e.finishOutcome(state)
+	if state.campaign != nil {
+		state.campaign.now = state.now.Add(e.config.StationServiceDuration)
+	}
+	return outcome
 }
 
 func (e *Engine) approach(state *runState, asteroid *mining.Asteroid) bool {
@@ -439,6 +505,7 @@ type CareerEvent struct {
 	NewAchievements []string `json:"new_achievements"`
 	PurchasedShips  []string `json:"purchased_ships"`
 	GameSeconds     float64  `json:"game_seconds"`
+	StationSeconds  float64  `json:"station_seconds"`
 }
 
 type Career struct {
@@ -452,6 +519,7 @@ type Career struct {
 	Achievements []string      `json:"achievements"`
 	Deaths       uint64        `json:"deaths"`
 	GameSeconds  float64       `json:"game_seconds"`
+	WallSeconds  float64       `json:"wall_seconds"`
 }
 
 func (e *Engine) RunCareer(policy Policy, seed uint64, expeditions int) (Career, error) {
@@ -461,10 +529,11 @@ func (e *Engine) RunCareer(policy Policy, seed uint64, expeditions int) (Career,
 		Discoveries: map[string]struct{}{}, Achievements: map[string]struct{}{}, Titles: map[string]struct{}{},
 	}
 	career := Career{Policy: policy, Seed: seed}
+	campaign := &campaignWorld{seed: seed, now: time.Unix(1_700_000_000, 0), asteroids: make(map[string]campaignAsteroid)}
 	for expedition := 1; expedition <= expeditions; expedition++ {
 		shipID := e.chooseCareerShip(account, policy)
-		biomeID := e.chooseCareerBiome(e.ships[shipID], policy)
-		outcome, err := e.RunExpedition(Scenario{ShipID: shipID, BiomeID: biomeID, Policy: policy, Seed: seed + uint64(expedition)*7919})
+		biomeID := e.chooseCareerBiome(account, e.ships[shipID], policy, expedition)
+		outcome, err := e.runExpedition(Scenario{ShipID: shipID, BiomeID: biomeID, Policy: policy, Seed: seed + uint64(expedition)*7919}, campaign)
 		if err != nil {
 			return Career{}, err
 		}
@@ -493,10 +562,12 @@ func (e *Engine) RunCareer(policy Policy, seed uint64, expeditions int) (Career,
 		purchased := e.purchaseAvailable(&account)
 		newAchievements = append(newAchievements, progression.Evaluate(&account, e.public.Achievements)...)
 		career.GameSeconds += outcome.GameSeconds
+		career.WallSeconds += outcome.GameSeconds + e.config.StationServiceDuration.Seconds()
 		career.Events = append(career.Events, CareerEvent{
 			Expedition: expedition, ShipID: shipID, BiomeID: biomeID, Died: outcome.Died,
 			CreditsEarned: outcome.CreditsReturned, CreditBalance: account.Credits,
 			NewAchievements: uniqueSorted(newAchievements), PurchasedShips: purchased, GameSeconds: outcome.GameSeconds,
+			StationSeconds: e.config.StationServiceDuration.Seconds(),
 		})
 	}
 	career.Credits, career.Lifetime, career.Deaths = account.Credits, account.LifetimeScore, account.Statistics.Deaths
@@ -550,13 +621,36 @@ func (e *Engine) chooseCareerShip(account persistence.Account, policy Policy) st
 	return candidates[0].ID
 }
 
-func (e *Engine) chooseCareerBiome(ship gamecontent.Ship, policy Policy) string {
+func (e *Engine) chooseCareerBiome(account persistence.Account, ship gamecontent.Ship, policy Policy, expedition int) string {
 	biomes := slices.Clone(e.public.Biomes)
 	sort.Slice(biomes, func(i, j int) bool { return biomes[i].Radiation > biomes[j].Radiation })
-	if policy == Reckless || policy == Explorer {
+	if policy == Explorer {
+		outer := make([]gamecontent.Biome, 0, len(biomes))
+		for _, biome := range biomes {
+			if biome.Radiation > 0 {
+				outer = append(outer, biome)
+			}
+		}
+		return outer[(expedition-1)%len(outer)].ID
+	}
+	if policy == Reckless {
 		return biomes[0].ID
 	}
-	if policy == Greedy {
+	if policy == Progression {
+		if _, scout := account.Ships["prototype_scout"]; !scout {
+			return "safe_belt"
+		}
+		if _, hauler := account.Ships["prototype_hauler"]; !hauler {
+			return "crystal_reach"
+		}
+		outer := []string{"crystal_reach", "ember_expanse", "iron_frontier"}
+		return outer[(expedition-1)%len(outer)]
+	}
+	// A greedy pilot stretches a ship into the nearest biome beyond its rated
+	// shielding, but does not treat an entirely unshielded starter as disposable.
+	// This keeps the policy aggressive without turning every new career into the
+	// same guaranteed 90-second death loop.
+	if policy == Greedy && ship.RadiationResistance > 0 {
 		for i := len(biomes) - 1; i >= 0; i-- {
 			if biomes[i].Radiation > ship.RadiationResistance {
 				return biomes[i].ID

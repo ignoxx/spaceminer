@@ -48,6 +48,20 @@ func (m Map) Clone() Map {
 	return clone
 }
 
+// SavedCoordinates returns every player-authored location that can be used as
+// an autopilot target. Destinations win only if legacy data contains the same
+// ID in both collections.
+func (m Map) SavedCoordinates() map[string]SavedCoordinate {
+	result := make(map[string]SavedCoordinate, len(m.Markers)+len(m.Destinations))
+	for id, value := range m.Markers {
+		result[id] = value
+	}
+	for id, value := range m.Destinations {
+		result[id] = value
+	}
+	return result
+}
+
 func (m Map) Knows(point movement.Point, tileSize float64) bool {
 	_, ok := m.Tiles[TileAt(point, tileSize)]
 	return ok

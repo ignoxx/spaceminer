@@ -183,6 +183,30 @@ func (g *game) drawPresentationObject(screen *ebiten.Image, at presentation.Poin
 	drawText(screen, label, float64(at.X-size/2), float64(at.Y+size/2+20), 1.1, p.text)
 }
 
+// drawPresentationIcon renders an object without the world-space label. Modal
+// layouts own their labels and must not inherit the placeholder's fixed label
+// baseline, which previously caused profile and hangar text collisions.
+func (g *game) drawPresentationIcon(screen *ebiten.Image, at presentation.Point, size float32, logicalAsset string, accent color.RGBA, p uiPalette) {
+	image := g.assets.image(logicalAsset)
+	if image == nil {
+		half := size / 2
+		x, y := at.X-half, at.Y-half
+		vector.FillRect(screen, x, y, size, size, p.panel, false)
+		vector.StrokeRect(screen, x, y, size, size, max(2, size*.04), accent, true)
+		inset := max(float32(8), size*.16)
+		vector.StrokeLine(screen, x+inset, y+inset, x+size-inset, y+size-inset, max(2, size*.04), accent, true)
+		vector.StrokeLine(screen, x+size-inset, y+inset, x+inset, y+size-inset, max(2, size*.04), accent, true)
+		return
+	}
+	bounds := image.Bounds()
+	scale := float64(size) / float64(max(bounds.Dx(), bounds.Dy()))
+	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+	op.GeoM.Translate(-float64(bounds.Dx())/2, -float64(bounds.Dy())/2)
+	op.GeoM.Scale(scale, scale)
+	op.GeoM.Translate(float64(at.X), float64(at.Y))
+	screen.DrawImage(image, op)
+}
+
 func (g *game) drawShowcaseLab(screen *ebiten.Image, p uiPalette, ship, asteroid presentation.FixtureObject) {
 	panel := rectangle{x: 54, y: 46, width: 690, height: 330}
 	fillPanel(screen, panel, p.panel, p.cyanSoft)

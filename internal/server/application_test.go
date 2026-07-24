@@ -358,7 +358,7 @@ func TestWorldActorAppliesBalanceByShipDefinition(t *testing.T) {
 	}
 	scout := strings.Replace(string(data), `id = "starter"`, `id = "scout"`, 1)
 	scout = strings.Replace(scout, `name = "Starter Ship"`, `name = "Scout"`, 1)
-	scout = strings.Replace(scout, "\nspeed = 120\n", "\nspeed = 240\n", 1)
+	scout = strings.Replace(scout, "\nspeed = 105\n", "\nspeed = 240\n", 1)
 	if err := os.WriteFile(filepath.Join(source, "public/ships/scout.toml"), []byte(scout), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -381,8 +381,8 @@ func TestWorldActorAppliesBalanceByShipDefinition(t *testing.T) {
 		versions: map[string]uint64{"ship:starter": 1, "ship:scout": 1},
 	}
 	world.applyActiveShipBalance(now)
-	if got := world.ships["ship:starter"].Speed; got != 120 {
-		t.Fatalf("starter speed = %v, want 120", got)
+	if got := world.ships["ship:starter"].Speed; got != 105 {
+		t.Fatalf("starter speed = %v, want 105", got)
 	}
 	if got := world.ships["ship:scout"].Speed; got != 240 {
 		t.Fatalf("scout speed = %v, want 240", got)
@@ -462,10 +462,10 @@ func TestAutopilotValidatesSavedDestinationAndSupportsInterruptionsReplacementAn
 
 	first := exploration.SavedCoordinate{ID: "first", Label: "First", Point: movement.Point{X: 500}}
 	second := exploration.SavedCoordinate{ID: "second", Label: "Second", Point: movement.Point{X: 600}}
-	for _, saved := range []exploration.SavedCoordinate{first, second} {
-		app.engine.Send(app.world, saveCoordinate{sessionID: sessionID, kind: persistence.Destination, value: saved, queuedAt: time.Now()})
-		waitForPersonalMap(t, live.personalMaps, func(value exploration.Map) bool { _, ok := value.Destinations[saved.ID]; return ok })
-	}
+	app.engine.Send(app.world, saveCoordinate{sessionID: sessionID, kind: persistence.Marker, value: first, queuedAt: time.Now()})
+	waitForPersonalMap(t, live.personalMaps, func(value exploration.Map) bool { _, ok := value.Markers[first.ID]; return ok })
+	app.engine.Send(app.world, saveCoordinate{sessionID: sessionID, kind: persistence.Destination, value: second, queuedAt: time.Now()})
+	waitForPersonalMap(t, live.personalMaps, func(value exploration.Map) bool { _, ok := value.Destinations[second.ID]; return ok })
 
 	start := func(id string) MovementUpdate {
 		now := time.Now()
@@ -705,6 +705,7 @@ func TestShipPurchaseSelectionAndSocialQueriesUseAuthoritativeWorldState(t *test
 	scout := strings.ReplaceAll(string(starter), `id = "starter"`, `id = "scout"`)
 	scout = strings.Replace(scout, `name = "Starter Ship"`, `name = "Scout"`, 1)
 	scout = strings.Replace(scout, `credit_cost = 0`, `credit_cost = 50`, 1)
+	scout = strings.Replace(scout, `cargo_capacity = 40`, `cargo_capacity = 12`, 1)
 	if err = os.WriteFile(filepath.Join(source, "public/ships/scout.toml"), []byte(scout), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -768,6 +769,18 @@ func TestShipPurchaseSelectionAndSocialQueriesUseAuthoritativeWorldState(t *test
 	case <-time.After(time.Second):
 		t.Fatal("selection timeout")
 	}
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case got := <-buyer.cargo:
+			if got.Capacity == 12 && got.Used == 0 {
+				goto cargoRefreshed
+			}
+		case <-deadline:
+			t.Fatal("selection cargo refresh timeout")
+		}
+	}
+cargoRefreshed:
 	app.engine.Send(app.world, socialQuery{sessionID: poor.entered.state.Identity.SessionID, profileAccountID: buyer.entered.state.Identity.AccountID})
 	select {
 	case got := <-poor.profiles:
@@ -1133,7 +1146,7 @@ func TestAsteroidMiningCommandsRangeAndPrivacy(t *testing.T) {
 
 func TestDepletionAndConfiguredRespawnReachInterestedClient(t *testing.T) {
 	source := copyContentTree(t, resolveDevelopmentPath("content/src"))
-	rewriteAsteroidMiningWindow(t, source, "3", "0.2")
+	rewriteAsteroidMiningWindow(t, source, "1", "0.2")
 	snapshot, err := gamecontent.Load(source, t.TempDir())
 	if err != nil {
 		t.Fatal(err)

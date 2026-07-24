@@ -4,10 +4,10 @@ package client
 type CorrectionKind string
 
 const (
-	CorrectionTolerated  CorrectionKind = "tolerated"
-	CorrectionGradual    CorrectionKind = "gradual"
-	CorrectionSevereSnap CorrectionKind = "severe snap"
-	CorrectionIdleSnap   CorrectionKind = "idle snap"
+	CorrectionTolerated         CorrectionKind = "tolerated"
+	CorrectionGradual           CorrectionKind = "gradual"
+	CorrectionSevereSnap        CorrectionKind = "severe snap"
+	CorrectionAuthoritativeIdle CorrectionKind = "authoritative idle"
 )
 
 // CorrectionDiagnostics describes the latest local movement reconciliation.

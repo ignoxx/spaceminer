@@ -25,6 +25,7 @@ func main() {
 	flag.Uint64Var(&config.Seed, "seed", config.Seed, "base deterministic seed")
 	flag.DurationVar(&config.Step, "step", config.Step, "virtual simulation step")
 	flag.DurationVar(&config.MaxExpeditionDuration, "max-expedition", config.MaxExpeditionDuration, "maximum virtual expedition duration")
+	flag.DurationVar(&config.StationServiceDuration, "station-service", config.StationServiceDuration, "modeled station turnaround per career expedition")
 	flag.Float64Var(&config.RadiationDamageScale, "radiation-scale", config.RadiationDamageScale, "hypothesis multiplier for authored radiation damage")
 	flag.Float64Var(&config.MiningSpeedScale, "mining-speed-scale", config.MiningSpeedScale, "hypothesis multiplier for authored ship mining speed")
 	flag.StringVar(&config.ContentRoot, "content", config.ContentRoot, "authored content root")
@@ -118,11 +119,11 @@ func runCareers(engine *simulation.Engine, seed uint64, policies []simulation.Po
 		fatalf("unsupported format %q", format)
 	}
 	for _, career := range careers {
-		fmt.Printf("\n%s career — %.1f game minutes, %d credits, %d lifetime, %d deaths\n", strings.ToUpper(string(career.Policy)), career.GameSeconds/60, career.Credits, career.Lifetime, career.Deaths)
+		fmt.Printf("\n%s career — %.1f expedition minutes / %.1f wall minutes, %d credits, %d lifetime, %d deaths\n", strings.ToUpper(string(career.Policy)), career.GameSeconds/60, career.WallSeconds/60, career.Credits, career.Lifetime, career.Deaths)
 		fmt.Printf("ships=%s discoveries=%s achievements=%s\n", strings.Join(career.Ships, ","), strings.Join(career.Discoveries, ","), strings.Join(career.Achievements, ","))
 		for _, event := range career.Events {
-			fmt.Printf("  #%02d %-22s %-16s %6.1fs earned=%-4d balance=%-4d died=%-5v achievements=%s purchases=%s\n",
-				event.Expedition, event.ShipID, event.BiomeID, event.GameSeconds, event.CreditsEarned, event.CreditBalance, event.Died,
+			fmt.Printf("  #%02d %-22s %-16s %6.1fs +%4.0fs station earned=%-4d balance=%-4d died=%-5v achievements=%s purchases=%s\n",
+				event.Expedition, event.ShipID, event.BiomeID, event.GameSeconds, event.StationSeconds, event.CreditsEarned, event.CreditBalance, event.Died,
 				strings.Join(event.NewAchievements, ","), strings.Join(event.PurchasedShips, ","))
 		}
 	}

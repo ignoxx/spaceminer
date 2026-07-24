@@ -19,7 +19,7 @@ type TravelPresentation struct {
 }
 
 func (p *TravelPresentation) SelectSaved(personalMap exploration.Map, id string) bool {
-	saved, ok := personalMap.Destinations[id]
+	saved, ok := personalMap.SavedCoordinates()[id]
 	if !ok {
 		return false
 	}
@@ -77,14 +77,15 @@ func NewAuthoritativeFlight(state movement.State, receivedAt time.Time) *Flight 
 
 // Predict applies a local movement intent immediately.
 func (f *Flight) Predict(destination movement.Point, speed float64, now time.Time) {
-	f.State = f.State.At(now)
+	f.State = f.PresentedAt(now)
 	f.State.Destination, f.State.Speed, f.State.UpdatedAt = destination, speed, now
 }
 
-// RemoteAt returns the frame-time presentation state for another player's ship.
-func (f *Flight) RemoteAt(now time.Time) movement.State {
-	return f.State.At(now)
-}
+// PresentedAt returns the analytically advanced frame-time state.
+func (f *Flight) PresentedAt(now time.Time) movement.State { return f.State.At(now) }
+
+// RemoteAt is retained as the remote-ship presentation API.
+func (f *Flight) RemoteAt(now time.Time) movement.State { return f.PresentedAt(now) }
 
 // ApplyAuthoritative accepts a newer authoritative movement state for the local
 // ship. Local prediction is preserved when drift is small and reconciled
@@ -121,10 +122,12 @@ func (f *Flight) apply(authoritative movement.State, receivedAt time.Time, remot
 
 	switch {
 	case !remote && authoritative.Speed == 0:
-		// The controlled ship must agree with authoritative stationary gameplay
-		// state so camera, targeting, and mining range use the server position.
+		// The controlled ship must use the authoritative stationary position for
+		// gameplay. Normal arrivals should already agree because release publishes
+		// the final predicted destination; this is now a safety assignment rather
+		// than a visible presentation correction.
 		f.State = authoritative
-		f.recordCorrection(drift, drift, CorrectionIdleSnap)
+		f.recordCorrection(drift, drift, CorrectionAuthoritativeIdle)
 	case drift < ToleratedDrift:
 		// Keep the predicted position for a smooth local feel; just update
 		// the destination and speed so the intent stays in sync.
@@ -182,12 +185,18 @@ func (i *DestinationInput) Update(pressed, down bool, world movement.Point, over
 		if !i.held {
 			return movement.Point{}, false
 		}
-		i.last, i.lastSent = world, now
-		return world, true
+		return i.publish(world, now)
 	}
 	if !down {
+		wasHeld := i.held
 		i.held = false
-		return movement.Point{}, false
+		if !wasHeld {
+			return movement.Point{}, false
+		}
+		// Release does not stop the ship. It publishes the final destination
+		// predicted under the cursor so the server and client arrive at the same
+		// point even when release happens between rate-limited drag updates.
+		return i.sendFinal(world, now)
 	}
 	if !i.held || now.Sub(i.lastSent) < i.MinimumInterval {
 		return movement.Point{}, false
@@ -196,9 +205,28 @@ func (i *DestinationInput) Update(pressed, down bool, world movement.Point, over
 }
 
 func (i *DestinationInput) send(world movement.Point, now time.Time) (movement.Point, bool) {
+	world = canonicalDestination(world)
 	if !i.lastSent.IsZero() && math.Hypot(world.X-i.last.X, world.Y-i.last.Y) < i.MinimumChange {
 		return movement.Point{}, false
 	}
+	return i.publish(world, now)
+}
+
+func (i *DestinationInput) sendFinal(world movement.Point, now time.Time) (movement.Point, bool) {
+	world = canonicalDestination(world)
+	if !i.lastSent.IsZero() && world == i.last {
+		return movement.Point{}, false
+	}
+	return i.publish(world, now)
+}
+
+func (i *DestinationInput) publish(world movement.Point, now time.Time) (movement.Point, bool) {
+	world = canonicalDestination(world)
 	i.last, i.lastSent = world, now
 	return world, true
+}
+
+func canonicalDestination(point movement.Point) movement.Point {
+	x, y := movement.Quantize(point)
+	return movement.Dequantize(x, y)
 }

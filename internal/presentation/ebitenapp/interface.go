@@ -283,4 +283,13 @@ func diagnosticLines(fps float64, update, draw, ping time.Duration, inboundMessa
 		"CORRECTION " + correction,
 	}
 }
+
+func diagnosticLineStep(height float32, count int) float32 {
+	if count <= 1 {
+		return 0
+	}
+	// Reserve enough bottom room for the font's descent even when the panel is
+	// height-capped on short windows.
+	return min(28, max(16, (height-34)/float32(count-1)))
+}
 func durationMillis(v time.Duration) float64 { return float64(v) / float64(time.Millisecond) }

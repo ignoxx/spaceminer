@@ -833,7 +833,7 @@ func TestCompatibleConnectedAndNewClientsReceiveActivatedPublicRevision(t *testi
 		t.Fatal(err)
 	}
 	edited := strings.Replace(string(data), "name = \"Prototype Starter\"", "name = \"Prototype Starter Revised\"", 1)
-	edited = strings.Replace(edited, "\nspeed = 120\n", "\nspeed = 60\n", 1)
+	edited = strings.Replace(edited, "\nspeed = 105\n", "\nspeed = 60\n", 1)
 	if err := os.WriteFile(shipPath, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1036,7 +1036,7 @@ func snapshotWithStarterSpeedAndStation(t *testing.T, speed int, stationX, stati
 	if err != nil {
 		t.Fatal(err)
 	}
-	ship = []byte(strings.Replace(string(ship), "\nspeed = 120\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
+	ship = []byte(strings.Replace(string(ship), "\nspeed = 105\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
 	if err := os.WriteFile(shipPath, ship, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1065,7 +1065,7 @@ func snapshotWithFastDepletion(t *testing.T, speed int, respawnSeconds float64) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = []byte(strings.Replace(string(data), "\nspeed = 120\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
+	data = []byte(strings.Replace(string(data), "\nspeed = 105\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
 	if err := os.WriteFile(shipPath, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1118,7 +1118,7 @@ func snapshotWithGeneratedFieldOptions(t *testing.T, speed int, staticOnly bool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = []byte(strings.Replace(string(data), "\nspeed = 120\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
+	data = []byte(strings.Replace(string(data), "\nspeed = 105\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
 	if err := os.WriteFile(shipPath, data, 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,7 @@ func loadAuthoredContent(t *testing.T) *Snapshot {
 	return snapshot
 }
 
-func TestAuthoredAsteroidRespawnCooldownIsProvisionalFiveMinutes(t *testing.T) {
+func TestAuthoredAsteroidRespawnCooldownDiscouragesStationLoops(t *testing.T) {
 	snapshot := loadAuthoredContent(t)
 	want := map[string]bool{"foundation-static": false, "foundation-orbital": false}
 	for _, asteroid := range snapshot.Public().Asteroids {
@@ -28,8 +28,8 @@ func TestAuthoredAsteroidRespawnCooldownIsProvisionalFiveMinutes(t *testing.T) {
 			continue
 		}
 		want[asteroid.ID] = true
-		if asteroid.RespawnSeconds != 300 {
-			t.Errorf("asteroid %q respawn_seconds = %g, want provisional 300", asteroid.ID, asteroid.RespawnSeconds)
+		if asteroid.RespawnSeconds < 1200 {
+			t.Errorf("asteroid %q respawn_seconds = %g, want at least 1200", asteroid.ID, asteroid.RespawnSeconds)
 		}
 	}
 	for id, found := range want {
@@ -59,7 +59,7 @@ func TestAuthoredPlaceholderTrancheExercisesHorizontalProgression(t *testing.T) 
 	if hauler.CargoCapacity <= starter.CargoCapacity || hauler.Speed >= starter.Speed {
 		t.Fatalf("hauler tradeoff is not visible: starter=%+v hauler=%+v", starter, hauler)
 	}
-	if deepMiner.DrillStrength <= starter.DrillStrength || deepMiner.RadiationResistance <= starter.RadiationResistance || deepMiner.CargoCapacity >= starter.CargoCapacity {
+	if deepMiner.DrillStrength <= starter.DrillStrength || deepMiner.RadiationResistance <= starter.RadiationResistance || deepMiner.CargoCapacity >= hauler.CargoCapacity {
 		t.Fatalf("deep miner tradeoff is not visible: starter=%+v deepMiner=%+v", starter, deepMiner)
 	}
 	for _, ship := range []Ship{scout, hauler, deepMiner} {
