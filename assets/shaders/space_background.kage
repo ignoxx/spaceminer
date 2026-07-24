@@ -10,6 +10,8 @@ var Camera vec2
 var Time float
 var Quality float
 var Seed float
+var CloudParallax vec2
+var StarParallax vec4
 var NebulaColorA vec3
 var NebulaColorB vec3
 var AccentColor vec3
@@ -65,7 +67,7 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	// Very distant clouds barely follow the ship. A second, closer layer moves
 	// more noticeably and drifts slowly on its own to keep otherwise-idle
 	// travel scenes alive.
-	farP := aspectUV*2.35 + Camera*0.000012 + vec2(Seed*7.1, Seed*3.7)
+	farP := aspectUV*2.35 + Camera*CloudParallax.x + vec2(Seed*7.1, Seed*3.7)
 	warp := vec2(
 		valueNoise(farP*1.15+vec2(Time*0.0022, 4.3)),
 		valueNoise(farP*1.09+vec2(-2.7, -Time*0.0017)),
@@ -74,7 +76,7 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	farRidge := smoothstep(0.42, 0.74, farCloud)
 	farFilament := (1.0-smoothstep(0.035, 0.15, abs(farCloud-0.57))) * farRidge
 
-	nearP := aspectUV*4.10 + Camera*0.000035 + vec2(-Time*0.0035, Time*0.0022) + vec2(Seed*2.9)
+	nearP := aspectUV*4.10 + Camera*CloudParallax.y + vec2(-Time*0.0035, Time*0.0022) + vec2(Seed*2.9)
 	nearCloud := nebulaNoise(nearP+warp*0.38)
 	nearRidge := smoothstep(0.47, 0.78, nearCloud)
 	nearFilament := (1.0-smoothstep(0.018, 0.095, abs(nearCloud-0.60))) * nearRidge
@@ -91,13 +93,13 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	space *= 1.0-dustLane*0.34
 
 	pixel := dstPos.xy
-	stars := starField(pixel, Camera, 78.0, 0.965, 0.018, Seed+3.0)
-	stars += starField(pixel+vec2(Time*0.7, 0.0), Camera, 132.0, 0.945, 0.008, Seed+17.0) * 0.72
+	stars := starField(pixel, Camera, 78.0, 0.965, StarParallax.y, Seed+3.0)
+	stars += starField(pixel+vec2(Time*0.7, 0.0), Camera, 132.0, 0.945, StarParallax.x, Seed+17.0) * 0.72
 	if Quality > 0.5 {
-		stars += starField(pixel, Camera, 46.0, 0.978, 0.036, Seed+29.0) * 0.52
+		stars += starField(pixel, Camera, 46.0, 0.978, StarParallax.z, Seed+29.0) * 0.52
 	}
 	if Quality > 1.5 {
-		stars += starField(pixel+vec2(0.0, -Time*0.35), Camera, 31.0, 0.987, 0.055, Seed+47.0) * 0.34
+		stars += starField(pixel+vec2(0.0, -Time*0.35), Camera, 31.0, 0.987, StarParallax.w, Seed+47.0) * 0.34
 	}
 	space += stars
 

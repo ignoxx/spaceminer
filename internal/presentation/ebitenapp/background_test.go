@@ -58,3 +58,23 @@ func TestUnknownBiomePaletteUsesBackgroundReferenceAsStableSeed(t *testing.T) {
 		t.Fatalf("different authored background references produced the same palette: %+v", a)
 	}
 }
+
+func TestSpaceBackgroundDepthRatiosCreateVisibleTravelParallax(t *testing.T) {
+	depth := spaceBackgroundDepthRatios()
+	if !(depth.cloud[0] > 0 && depth.cloud[0] < depth.cloud[1] &&
+		depth.cloud[1] < depth.stars[0] &&
+		depth.stars[0] < depth.stars[1] &&
+		depth.stars[1] < depth.stars[2] &&
+		depth.stars[2] < depth.stars[3]) {
+		t.Fatalf("depth layers are not ordered far-to-near: %+v", depth)
+	}
+	const starterShipSpeed = float32(105)
+	if pixelsPerSecond := starterShipSpeed * depth.stars[2]; pixelsPerSecond < 12 {
+		t.Fatalf("medium-detail foreground stars move only %.1f px/s at starter speed", pixelsPerSecond)
+	}
+	const referenceHeight = float32(720)
+	const nearCloudUVScale = float32(4.10)
+	if pixelsPerSecond := starterShipSpeed * depth.cloud[1] * referenceHeight / nearCloudUVScale; pixelsPerSecond < 5 {
+		t.Fatalf("near cloud bank moves only %.1f px/s at starter speed", pixelsPerSecond)
+	}
+}

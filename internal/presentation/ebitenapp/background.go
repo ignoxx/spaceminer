@@ -23,6 +23,22 @@ type backgroundPalette struct {
 	seed         float32
 }
 
+type backgroundDepthRatios struct {
+	cloud [2]float32
+	stars [4]float32
+}
+
+func spaceBackgroundDepthRatios() backgroundDepthRatios {
+	// One game unit is one screen pixel at the connected camera's MVP scale.
+	// At starter-ship speed these ratios move medium-detail foreground stars
+	// about 17 px/s, the closer cloud bank about 7 px/s, and the far cloud bank
+	// about 1 px/s.
+	return backgroundDepthRatios{
+		cloud: [2]float32{0.00004, 0.00038},
+		stars: [4]float32{0.025, 0.075, 0.16, 0.26},
+	}
+}
+
 func backgroundQualityLevel(value string) float32 {
 	switch value {
 	case backgroundQualityLow:
@@ -78,20 +94,23 @@ func (g *game) drawSpaceBackground(screen *ebiten.Image, camera movement.Point, 
 		return
 	}
 	palette := backgroundPaletteFor(biome)
+	depth := spaceBackgroundDepthRatios()
 	elapsed := float32(g.effectTime)
 	if g.settings.ReducedEffects {
 		elapsed = 0
 	}
 	op := &ebiten.DrawRectShaderOptions{}
 	op.Uniforms = map[string]any{
-		"Resolution":   []float32{float32(g.width), float32(g.height)},
-		"Camera":       []float32{float32(camera.X), float32(camera.Y)},
-		"Time":         elapsed,
-		"Quality":      backgroundQualityLevel(g.settings.BackgroundQuality),
-		"Seed":         palette.seed,
-		"NebulaColorA": palette.a[:],
-		"NebulaColorB": palette.b[:],
-		"AccentColor":  palette.accent[:],
+		"Resolution":    []float32{float32(g.width), float32(g.height)},
+		"Camera":        []float32{float32(camera.X), float32(camera.Y)},
+		"Time":          elapsed,
+		"Quality":       backgroundQualityLevel(g.settings.BackgroundQuality),
+		"Seed":          palette.seed,
+		"CloudParallax": depth.cloud[:],
+		"StarParallax":  depth.stars[:],
+		"NebulaColorA":  palette.a[:],
+		"NebulaColorB":  palette.b[:],
+		"AccentColor":   palette.accent[:],
 	}
 	screen.DrawRectShader(g.width, g.height, shader, op)
 }
