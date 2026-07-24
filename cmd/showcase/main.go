@@ -21,7 +21,7 @@ func main() {
 	flag.Parse()
 
 	scene := presentation.NewPlaceholderScene(presentation.ShowcaseMode)
-	references := append(scene.RequiredAssets(), ebitenapp.UIFontAssetPath)
+	references := append(scene.RequiredAssets(), ebitenapp.UIFontAssetPath, ebitenapp.SpaceBackgroundShaderPath)
 	for _, path := range assets.Validate(*assetRoot, references).Missing {
 		slog.Warn(ebitenapp.MissingAssetMessage(path))
 	}

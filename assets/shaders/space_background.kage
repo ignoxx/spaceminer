@@ -1,0 +1,296 @@
+//kage:unit pixels
+
+package main
+
+// This shader deliberately uses one full-screen pass and no textures. Camera
+// position is sampled at several ratios so every layer is infinite and moves
+// at a different apparent depth.
+var Resolution vec2
+var Camera vec2
+var Time float
+var Quality float
+var Seed float
+var CloudParallax vec2
+var StarParallax vec4
+var CloudDrift vec4
+var StarDrift vec4
+var ShootingStarTiming vec2
+var NebulaColorA vec3
+var NebulaColorB vec3
+var AccentColor vec3
+// BiomeStyle: far scale, near scale, cloud density bias, dust strength.
+var BiomeStyle vec4
+// BiomeFlair: Safe Belt, Crystal Reach, Ember Expanse, Iron Frontier.
+var BiomeFlair vec4
+
+func hash21(p vec2) float {
+	p = fract(p * vec2(123.34, 456.21))
+	p += dot(p, p+45.32)
+	return fract(p.x * p.y)
+}
+
+func valueNoise(p vec2) float {
+	cell := floor(p)
+	local := fract(p)
+	local = local * local * (3.0-2.0*local)
+	a := hash21(cell)
+	b := hash21(cell+vec2(1.0, 0.0))
+	c := hash21(cell+vec2(0.0, 1.0))
+	d := hash21(cell+vec2(1.0, 1.0))
+	return mix(mix(a, b, local.x), mix(c, d, local.x), local.y)
+}
+
+func nebulaNoise(p vec2) float {
+	value := valueNoise(p) * 0.52
+	value += valueNoise(p*2.03+17.1) * 0.27
+	value += valueNoise(p*4.07-9.4) * 0.13
+	if Quality > 0.5 {
+		value += valueNoise(p*8.11+31.7) * 0.06
+	}
+	if Quality > 1.5 {
+		value += valueNoise(p*16.23-4.6) * 0.03
+	}
+	return value
+}
+
+func starField(pixel vec2, camera vec2, cellSize float, threshold float, parallax float, seed float) vec3 {
+	grid := (pixel+camera*parallax) / cellSize
+	cell := floor(grid)
+	local := fract(grid)-vec2(0.5)
+	random := hash21(cell+vec2(seed, seed*1.73))
+	exists := smoothstep(threshold, 1.0, random)
+	radius := mix(0.010, 0.036, hash21(cell+vec2(seed*2.7, 8.4)))
+	glow := 1.0-smoothstep(radius, radius+0.024, length(local))
+	halo := (1.0-smoothstep(radius+0.02, radius+0.22, length(local))) * 0.14
+	twinkle := 0.78 + 0.22*sin(Time*(0.65+random*2.1)+random*31.0)
+	temperature := hash21(cell+vec2(19.2, seed))
+	color := mix(vec3(0.55, 0.72, 1.0), vec3(1.0, 0.86, 0.62), temperature)
+	return color * exists * (glow+halo) * twinkle
+}
+
+func dustField(pixel vec2, camera vec2, cellSize float, parallax float, seed float, drift vec2) float {
+	grid := (pixel+camera*parallax+Time*drift) / cellSize
+	cell := floor(grid)
+	local := fract(grid)-vec2(0.5)
+	random := hash21(cell+vec2(seed, seed*2.13))
+	exists := smoothstep(0.91, 1.0, random)
+	distance := length(local*vec2(1.0, 1.55))
+	speck := 1.0-smoothstep(0.012, 0.040, distance)
+	shimmer := 0.72 + 0.28*sin(Time*(0.38+random)+random*19.0)
+	return exists * speck * shimmer
+}
+
+func rotatePoint(p vec2, angle float) vec2 {
+	s := sin(angle)
+	c := cos(angle)
+	return vec2(c*p.x-s*p.y, s*p.x+c*p.y)
+}
+
+func celestialCoordinates(uv vec2) vec2 {
+	const tileSize = 3.6
+	center := vec2(0.38, -0.22)
+	sky := uv + Camera*0.000018 - center
+	return fract((sky+vec2(tileSize*0.5))/tileSize)*tileSize-vec2(tileSize*0.5)
+}
+
+func safeBeltWorld(p vec2) vec3 {
+	const radius = 0.175
+	distance := length(p)
+	disc := 1.0-smoothstep(radius, radius+0.004, distance)
+	z := sqrt(max(radius*radius-dot(p, p), 0.0)) / radius
+	normal := normalize(vec3(p/radius, z))
+	light := clamp(dot(normal, normalize(vec3(-0.62, -0.42, 0.90))), 0.0, 1.0)
+	bands := 0.84 + 0.16*sin(p.y*58.0+valueNoise(p*13.0+Time*0.006)*4.0)
+	surface := mix(vec3(0.018, 0.10, 0.20), vec3(0.16, 0.72, 0.92), light) * bands * disc
+	atmosphere := (1.0-smoothstep(radius, radius+0.055, distance)) * (1.0-disc)
+	moonP := p-vec2(0.255, -0.115)
+	moon := 1.0-smoothstep(0.034, 0.040, length(moonP))
+	moonLight := smoothstep(-0.02, 0.025, moonP.x)
+	return surface + vec3(0.18, 0.66, 0.92)*atmosphere*0.42 +
+		mix(vec3(0.03, 0.08, 0.13), vec3(0.68, 0.88, 1.0), moonLight)*moon*0.72
+}
+
+func crystalWorld(p vec2) vec3 {
+	const radius = 0.165
+	distance := length(p)
+	disc := 1.0-smoothstep(radius, radius+0.004, distance)
+	z := sqrt(max(radius*radius-dot(p, p), 0.0)) / radius
+	light := clamp(dot(normalize(vec3(p/radius, z)), normalize(vec3(-0.48, -0.56, 0.86))), 0.0, 1.0)
+	facets := floor(clamp(light+valueNoise(p*18.0)*0.32, 0.0, 1.0)*5.0)/5.0
+	veinA := abs(fract((p.x+p.y*0.62)*31.0)-0.5)
+	veinB := abs(fract((p.y-p.x*0.43)*27.0)-0.5)
+	veins := (1.0-smoothstep(0.035, 0.12, min(veinA, veinB))) * disc
+	body := mix(vec3(0.035, 0.06, 0.24), vec3(0.27, 0.52, 1.0), facets) * disc
+	body += vec3(0.72, 0.38, 1.0) * veins * 0.62
+	halo := (1.0-smoothstep(radius, radius+0.048, distance)) * (1.0-disc)
+
+	shardA := rotatePoint(p-vec2(0.245, 0.015), 0.48)
+	shardB := rotatePoint(p-vec2(-0.225, -0.13), -0.72)
+	shardC := rotatePoint(p-vec2(0.075, 0.255), 0.19)
+	maskA := 1.0-smoothstep(0.0, 0.010, max(abs(shardA.x)-0.018, abs(shardA.y)-0.060))
+	maskB := 1.0-smoothstep(0.0, 0.010, max(abs(shardB.x)-0.014, abs(shardB.y)-0.047))
+	maskC := 1.0-smoothstep(0.0, 0.010, max(abs(shardC.x)-0.012, abs(shardC.y)-0.039))
+	shards := maskA+maskB+maskC
+	return body + vec3(0.38, 0.40, 1.0)*halo*0.44 + vec3(0.54, 0.70, 1.0)*shards*0.74
+}
+
+func emberSun(p vec2) vec3 {
+	const radius = 0.145
+	distance := length(p)
+	disc := 1.0-smoothstep(radius, radius+0.005, distance)
+	surfaceNoise := valueNoise(p*19.0+vec2(Time*0.025, -Time*0.018))
+	surface := mix(vec3(1.0, 0.16, 0.015), vec3(1.0, 0.88, 0.32), surfaceNoise) * disc
+	coronaNoise := valueNoise(p*12.0+vec2(-Time*0.012, Time*0.016))
+	corona := (1.0-smoothstep(radius, radius+0.22, distance)) * (1.0-disc)
+	corona *= 0.45 + coronaNoise*0.55
+	innerGlow := (1.0-smoothstep(radius*0.72, radius, distance)) * disc
+	return surface + vec3(1.0, 0.31, 0.035)*corona*0.72 + vec3(1.0, 0.92, 0.52)*innerGlow*0.34
+}
+
+func ironFrontierWorld(p vec2) vec3 {
+	const radius = 0.175
+	distance := length(p)
+	ringDistance := length(p*vec2(0.72, 2.25))
+	rings := 1.0-smoothstep(0.012, 0.026, abs(ringDistance-0.285))
+	ringBands := 0.58 + 0.42*sin(ringDistance*185.0)
+	ringColor := mix(vec3(0.12, 0.22, 0.10), vec3(0.58, 0.82, 0.22), ringBands) * rings
+
+	disc := 1.0-smoothstep(radius, radius+0.004, distance)
+	z := sqrt(max(radius*radius-dot(p, p), 0.0)) / radius
+	light := clamp(dot(normalize(vec3(p/radius, z)), normalize(vec3(-0.65, -0.30, 0.74))), 0.0, 1.0)
+	stormBands := 0.76 + 0.24*sin(p.y*73.0+p.x*14.0+Time*0.08)
+	body := mix(vec3(0.006, 0.022, 0.017), vec3(0.12, 0.39, 0.14), light) * stormBands * disc
+	rim := (1.0-smoothstep(radius, radius+0.037, distance)) * (1.0-disc)
+	return ringColor*0.66 + body + vec3(0.32, 0.75, 0.20)*rim*0.30
+}
+
+func shootingStar(pixel vec2) vec3 {
+	interval := ShootingStarTiming.x
+	duration := ShootingStarTiming.y
+	event := floor(Time/interval)
+	localTime := mod(Time, interval)
+	phase := clamp(localTime/duration, 0.0, 1.0)
+	randomA := hash21(vec2(event+71.0, event*2.7+3.0))
+	randomB := hash21(vec2(event*1.3+19.0, event+47.0))
+	start := vec2(
+		mix(-Resolution.x*0.15, Resolution.x*0.82, randomA),
+		mix(Resolution.y*0.05, Resolution.y*0.62, randomB),
+	)
+	direction := normalize(vec2(mix(0.72, 1.0, randomB), mix(0.18, 0.52, randomA)))
+	head := start + direction * phase * Resolution.x * 1.55
+	relative := pixel-head
+	along := dot(relative, direction)
+	across := abs(relative.x*direction.y-relative.y*direction.x)
+	body := (1.0-smoothstep(0.7, 2.2, across)) *
+		smoothstep(-190.0, -145.0, along) *
+		(1.0-smoothstep(-15.0, 2.0, along))
+	headGlow := (1.0-smoothstep(0.0, 8.0, length(relative))) * 0.62
+	envelope := smoothstep(0.015, 0.07, phase) * (1.0-smoothstep(0.76, 0.98, phase))
+	color := mix(vec3(0.45, 0.76, 1.0), vec3(1.0, 0.78, 0.46), randomA)
+	return color * (body+headGlow) * envelope * 0.72
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	uv := (dstPos.xy-Resolution*0.5) / max(Resolution.y, 1.0)
+	aspectUV := uv
+
+	// Very distant clouds barely follow the ship. A second, closer layer moves
+	// more noticeably and drifts slowly on its own to keep otherwise-idle
+	// travel scenes alive.
+	farP := aspectUV*BiomeStyle.x + Camera*CloudParallax.x +
+		vec2(Seed*7.1, Seed*3.7) + Time*CloudDrift.xy
+	warp := vec2(
+		valueNoise(farP*1.15+vec2(Time*CloudDrift.y*0.7, 4.3)),
+		valueNoise(farP*1.09+vec2(-2.7, Time*CloudDrift.x*0.55)),
+	)-vec2(0.5)
+	farCloud := nebulaNoise(farP+warp*0.72)
+	farRidge := smoothstep(0.42-BiomeStyle.z, 0.74-BiomeStyle.z, farCloud)
+	farFilament := (1.0-smoothstep(0.035, 0.15, abs(farCloud-0.57))) * farRidge
+
+	nearP := aspectUV*BiomeStyle.y + Camera*CloudParallax.y +
+		vec2(Seed*2.9) + Time*CloudDrift.zw
+	nearCloud := nebulaNoise(nearP+warp*0.38)
+	nearRidge := smoothstep(0.47-BiomeStyle.z, 0.78-BiomeStyle.z, nearCloud)
+	nearFilament := (1.0-smoothstep(0.018, 0.095, abs(nearCloud-0.60))) * nearRidge
+	dustLane := smoothstep(0.48, 0.69, nebulaNoise(nearP*0.72+vec2(13.7, -8.2)))
+
+	base := vec3(0.006, 0.012, 0.030)
+	verticalTint := clamp(uv.y+0.55, 0.0, 1.0)
+	base += mix(NebulaColorB, NebulaColorA, verticalTint) * 0.035
+	space := base
+	space += NebulaColorA * farRidge * 0.43
+	space += NebulaColorB * nearRidge * 0.48
+	space += AccentColor * (farFilament*0.18+nearFilament*0.25)
+	space += AccentColor * farRidge * nearRidge * 0.15
+	space *= 1.0-dustLane*(0.22+BiomeStyle.w*0.12)
+	breathing := 0.965 + 0.035*sin(Time*0.17+farCloud*5.0)
+	space *= breathing
+
+	if Quality > 0.5 {
+		veilNoise := valueNoise(nearP*2.35+vec2(Time*CloudDrift.w*1.7, -Time*CloudDrift.z*1.3))
+		veil := (1.0-smoothstep(0.025, 0.115, abs(veilNoise-0.56))) * nearRidge
+		space += AccentColor * veil * (0.055+BiomeStyle.w*0.055)
+	}
+
+	// Each biome owns a different procedural visual grammar. Flair weights are
+	// spatially blended by the client, so these identities naturally coexist
+	// near borders instead of switching on a single frame.
+	if BiomeFlair.x > 0.001 {
+		calmOpening := farRidge * (1.0-nearRidge)
+		space += NebulaColorB * calmOpening * BiomeFlair.x * 0.075
+	}
+	if BiomeFlair.y > 0.001 {
+		facetP := nearP*1.17 + vec2(Time*0.004, -Time*0.003)
+		facetA := abs(fract(facetP.x+facetP.y*0.57)-0.5)
+		facetB := abs(fract(facetP.y-facetP.x*0.39)-0.5)
+		prismVein := (1.0-smoothstep(0.018, 0.075, min(facetA, facetB))) * nearRidge
+		space += mix(NebulaColorB, AccentColor, 0.72) * prismVein * BiomeFlair.y * 0.16
+	}
+	if BiomeFlair.z > 0.001 {
+		emberNoise := valueNoise(nearP*2.75+vec2(Time*0.018, -Time*0.011))
+		hotPocket := smoothstep(0.66, 0.88, nearCloud+emberNoise*0.19)
+		space += AccentColor * hotPocket * nearRidge * BiomeFlair.z * 0.24
+		space *= 1.0-hotPocket*BiomeFlair.z*0.07
+	}
+	if BiomeFlair.w > 0.001 {
+		current := sin((nearP.x*0.72+nearP.y)*8.5+nearCloud*5.0+Time*0.11)
+		magneticBand := smoothstep(0.72, 0.97, current) * nearRidge
+		space += AccentColor * magneticBand * BiomeFlair.w * 0.14
+		space *= 1.0-(1.0-magneticBand)*dustLane*BiomeFlair.w*0.055
+	}
+
+	celestialP := celestialCoordinates(uv)
+	if BiomeFlair.x > 0.001 {
+		space += safeBeltWorld(celestialP) * BiomeFlair.x
+	}
+	if BiomeFlair.y > 0.001 {
+		space += crystalWorld(celestialP) * BiomeFlair.y
+	}
+	if BiomeFlair.z > 0.001 {
+		space += emberSun(celestialP) * BiomeFlair.z
+	}
+	if BiomeFlair.w > 0.001 {
+		space += ironFrontierWorld(celestialP) * BiomeFlair.w
+	}
+
+	pixel := dstPos.xy
+	stars := starField(pixel+vec2(Time*StarDrift.y, -Time*StarDrift.y*0.23), Camera, 78.0, 0.965, StarParallax.y, Seed+3.0)
+	stars += starField(pixel+vec2(-Time*StarDrift.x, Time*StarDrift.x*0.16), Camera, 132.0, 0.945, StarParallax.x, Seed+17.0) * 0.72
+	if Quality > 0.5 {
+		stars += starField(pixel+vec2(Time*StarDrift.z, Time*StarDrift.z*0.31), Camera, 46.0, 0.978, StarParallax.z, Seed+29.0) * 0.52
+		dust := dustField(pixel, Camera, 34.0, StarParallax.z*0.72, Seed+83.0, vec2(StarDrift.w, -StarDrift.z))
+		space += mix(NebulaColorB, AccentColor, 0.55) * dust * (0.13+BiomeStyle.w*0.11)
+		space += shootingStar(pixel)
+	}
+	if Quality > 1.5 {
+		stars += starField(pixel+vec2(-Time*StarDrift.w, Time*StarDrift.w*0.38), Camera, 31.0, 0.987, StarParallax.w, Seed+47.0) * 0.34
+		dust := dustField(pixel, Camera, 23.0, StarParallax.w*0.82, Seed+109.0, vec2(-StarDrift.w*0.72, StarDrift.w))
+		space += AccentColor * dust * 0.15
+	}
+	space += stars
+
+	// Keep edges subtly dark so the HUD remains readable without flattening
+	// cloud detail in the center of the viewport.
+	vignette := 1.0-smoothstep(0.48, 1.02, length(uv*vec2(0.82, 1.12)))*0.38
+	return vec4(space*vignette, 1.0)
+}

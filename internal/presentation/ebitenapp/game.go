@@ -98,7 +98,9 @@ type game struct {
 	currentShipID        string
 	cueSink              func(assets.Cue)
 	effectTime           float64
-	lastShowcaseUpdate   time.Time
+	lastEffectUpdate     time.Time
+	showcaseBiomeIndex   int
+	showcaseTransition   bool
 	settings             Settings
 	settingsPath         string
 	worldMapOpen         bool
@@ -247,10 +249,15 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 func (g *game) Update() error {
 	g.updateStarted = time.Now()
 	defer func() { g.frame.Update = time.Since(g.updateStarted) }()
+	now := time.Now()
+	if g.lastEffectUpdate.IsZero() {
+		g.lastEffectUpdate = now
+	}
+	g.effectTime = advanceEffectTime(g.effectTime, now.Sub(g.lastEffectUpdate).Seconds())
+	g.lastEffectUpdate = now
 	if g.session == nil {
 		return g.updateShowcase()
 	}
-	now := time.Now()
 	for {
 		select {
 		case event, ok := <-g.session.Events:
@@ -1104,24 +1111,28 @@ func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
 	case 4:
 		g.settings.ReducedEffects = !g.settings.ReducedEffects
 	case 5:
-		g.settings.ColorblindIndicators = !g.settings.ColorblindIndicators
+		g.settings.SpaceBackground = !g.settings.SpaceBackground
 	case 6:
-		g.settings.Panels["chat"] = !g.settings.Panels["chat"]
+		g.settings.BackgroundQuality = nextBackgroundQuality(g.settings.BackgroundQuality)
 	case 7:
-		g.settings.Panels["minimap"] = !g.settings.Panels["minimap"]
+		g.settings.ColorblindIndicators = !g.settings.ColorblindIndicators
 	case 8:
-		g.beginRebind("station")
+		g.settings.Panels["chat"] = !g.settings.Panels["chat"]
 	case 9:
-		g.beginRebind("world_map")
+		g.settings.Panels["minimap"] = !g.settings.Panels["minimap"]
 	case 10:
-		g.beginRebind("diagnostics")
+		g.beginRebind("station")
 	case 11:
-		g.beginRebind("mine")
+		g.beginRebind("world_map")
 	case 12:
-		g.beginRebind("cancel_autopilot")
+		g.beginRebind("diagnostics")
 	case 13:
-		g.beginRebind("settings")
+		g.beginRebind("mine")
 	case 14:
+		g.beginRebind("cancel_autopilot")
+	case 15:
+		g.beginRebind("settings")
+	case 16:
 		g.beginRebind("controls")
 	}
 	_ = SaveSettings(g.settingsPath, g.settings)
@@ -1287,6 +1298,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 		return
 	}
 	camera := g.camera(now)
+	position := camera.Center
+	biome := biomeAt(position, g.content.world, g.content.biomes)
+	g.drawSpaceBackground(screen, position, backgroundPaletteAt(position, g.content.world, g.content.biomes))
 	worldStarted := time.Now()
 	g.render = renderFrameStats{TotalObjects: 1 + len(g.flights) + len(g.asteroids), TotalPlayerShips: len(g.flights)}
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
@@ -1367,11 +1381,6 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 	}
 
-	position := movement.Point{}
-	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
-		position = flight.State.At(now).Position
-	}
-	biome := biomeAt(position, g.content.world, g.content.biomes)
 	g.render.World = time.Since(worldStarted)
 	uiStarted := time.Now()
 	g.drawInterface(screen, palette, now, position, biome)

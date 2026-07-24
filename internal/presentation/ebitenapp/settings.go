@@ -26,6 +26,8 @@ type Settings struct {
 	TextScale            float64           `json:"text_scale"`
 	ReducedEffects       bool              `json:"reduced_effects"`
 	ColorblindIndicators bool              `json:"colorblind_indicators"`
+	SpaceBackground      bool              `json:"space_background"`
+	BackgroundQuality    string            `json:"background_quality"`
 	Panels               map[string]bool   `json:"panels"`
 	Bindings             map[string]string `json:"bindings"`
 }
@@ -34,6 +36,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		Version: settingsVersion, WindowWidth: 1280, WindowHeight: 720, VSync: true,
 		MasterVolume: 0.8, UIScale: 1, TextScale: 1,
+		SpaceBackground: true, BackgroundQuality: backgroundQualityMedium,
 		Panels:   map[string]bool{"chat": true, "minimap": true, "status": true},
 		Bindings: map[string]string{"controls": "F4", "station": "H", "world_map": "Tab", "diagnostics": "F3", "mine": "Space", "cancel_autopilot": "Escape", "settings": "F10"},
 	}
@@ -58,6 +61,11 @@ func (s *Settings) normalize() {
 	}
 	if s.MasterVolume > 1 {
 		s.MasterVolume = 1
+	}
+	switch s.BackgroundQuality {
+	case backgroundQualityLow, backgroundQualityMedium, backgroundQualityHigh:
+	default:
+		s.BackgroundQuality = defaults.BackgroundQuality
 	}
 	if s.Panels == nil {
 		s.Panels = defaults.Panels

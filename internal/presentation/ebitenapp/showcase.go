@@ -4,14 +4,15 @@ import (
 	"fmt"
 	"image/color"
 	"math"
-	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"github.com/ignoxx/spaceminer/internal/assets"
+	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/presentation"
+	"github.com/ignoxx/spaceminer/internal/session"
 )
 
 var showcaseUIStates = []string{"EXPEDITION HUD", "CARGO FULL", "DISCOVERY", "ACHIEVEMENT"}
@@ -43,13 +44,6 @@ func (g *game) updateShowcase() error {
 	if fixture == nil {
 		return nil
 	}
-	now := time.Now()
-	if g.lastShowcaseUpdate.IsZero() {
-		g.lastShowcaseUpdate = now
-	}
-	delta := now.Sub(g.lastShowcaseUpdate).Seconds()
-	g.lastShowcaseUpdate = now
-	g.effectTime = advanceEffectTime(g.effectTime, delta)
 	if inpututil.IsKeyJustPressed(ebiten.Key1) {
 		fixture.SelectedShip = (fixture.SelectedShip + 1) % len(fixture.Ships)
 		fixture.Cue = assets.CueShipSelection
@@ -90,6 +84,18 @@ func (g *game) updateShowcase() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyB) {
 		fixture.Bloom = !fixture.Bloom
 	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyG) {
+		g.settings.SpaceBackground = !g.settings.SpaceBackground
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyQ) {
+		g.settings.BackgroundQuality = nextBackgroundQuality(g.settings.BackgroundQuality)
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyN) {
+		g.showcaseBiomeIndex = (g.showcaseBiomeIndex + 1) % len(showcaseBackgroundBiomes())
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyT) {
+		g.showcaseTransition = !g.showcaseTransition
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeySpace) {
 		g.triggerCue(fixture.Cue)
 	}
@@ -110,6 +116,19 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 	}
 	g.ensureShowcaseSurfaces()
 	g.worldSurface.Clear()
+	biomes := showcaseBackgroundBiomes()
+	biome := biomes[g.showcaseBiomeIndex%len(biomes)]
+	backgroundCamera := movement.Point{
+		X: math.Sin(g.effectTime*.11) * 18000,
+		Y: math.Cos(g.effectTime*.08) * 12000,
+	}
+	palette := backgroundPaletteFor(biome)
+	if g.showcaseTransition {
+		backgroundCamera = movement.Point{X: 6000 + math.Sin(g.effectTime*.35)*1100}
+		palette = backgroundPaletteAt(backgroundCamera, session.WorldDefinition{}, biomes)
+		biome.Name = "Safe Belt ↔ Crystal Reach"
+	}
+	g.drawSpaceBackground(g.worldSurface, backgroundCamera, palette)
 	g.worldSurface.DrawImage(g.starsSurface, nil)
 
 	ship := fixture.Ships[fixture.SelectedShip]
@@ -150,7 +169,16 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		op.GeoM.Translate(2, 1)
 		screen.DrawImage(g.worldSurface, op)
 	}
-	g.drawShowcaseLab(screen, p, ship, asteroid)
+	g.drawShowcaseLab(screen, p, ship, asteroid, biome)
+}
+
+func showcaseBackgroundBiomes() []session.BiomeDefinition {
+	return []session.BiomeDefinition{
+		{ID: "safe_belt", Name: "Safe Belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360},
+		{ID: "crystal_reach", Name: "Crystal Reach", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 0, ArcDegrees: 120},
+		{ID: "ember_expanse", Name: "Ember Expanse", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 120, ArcDegrees: 120},
+		{ID: "iron_frontier", Name: "Iron Frontier", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 240, ArcDegrees: 120},
+	}
 }
 
 func (g *game) ensureShowcaseSurfaces() {
@@ -207,8 +235,8 @@ func (g *game) drawPresentationIcon(screen *ebiten.Image, at presentation.Point,
 	screen.DrawImage(image, op)
 }
 
-func (g *game) drawShowcaseLab(screen *ebiten.Image, p uiPalette, ship, asteroid presentation.FixtureObject) {
-	panel := rectangle{x: 54, y: 46, width: 690, height: 330}
+func (g *game) drawShowcaseLab(screen *ebiten.Image, p uiPalette, ship, asteroid presentation.FixtureObject, biome session.BiomeDefinition) {
+	panel := rectangle{x: 54, y: 46, width: 760, height: 390}
 	fillPanel(screen, panel, p.panel, p.cyanSoft)
 	drawText(screen, "PRESENTATION LAB", 84, 72, 2.0, p.text)
 	drawText(screen, "OFFLINE · DETERMINISTIC · NO SERVER STATE", 84, 116, 1.0, p.cyan)
@@ -219,6 +247,8 @@ func (g *game) drawShowcaseLab(screen *ebiten.Image, p uiPalette, ship, asteroid
 		"[5] UI  " + g.showcase.UIState,
 		"[6] AUDIO  " + string(g.showcase.Cue) + "    [SPACE] PLAY",
 		fmt.Sprintf("[B] BLOOM  %t    KAGE + AA + OFFSCREEN", g.showcase.Bloom),
+		fmt.Sprintf("[G] SPACE BACKGROUND  %t    [Q] QUALITY  %s", g.settings.SpaceBackground, backgroundQualityLabel(g.settings.BackgroundQuality)),
+		fmt.Sprintf("[N] BIOME  %s    [T] TRANSITION  %t", biome.Name, g.showcaseTransition),
 		g.assets.status(),
 	}
 	for i, line := range lines {

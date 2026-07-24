@@ -29,6 +29,18 @@ func TestSettingsRoundTripAndNormalize(t *testing.T) {
 	}
 }
 
+func TestBackgroundSettingsDefaultAndNormalize(t *testing.T) {
+	settings := DefaultSettings()
+	if !settings.SpaceBackground || settings.BackgroundQuality != backgroundQualityMedium {
+		t.Fatalf("background defaults = enabled %t quality %q", settings.SpaceBackground, settings.BackgroundQuality)
+	}
+	settings.BackgroundQuality = "ultra"
+	settings.normalize()
+	if settings.BackgroundQuality != backgroundQualityMedium {
+		t.Fatalf("invalid quality normalized to %q", settings.BackgroundQuality)
+	}
+}
+
 func TestBindingRejectsConflictAndPersistsUniqueAssignment(t *testing.T) {
 	s := DefaultSettings()
 	if s.Bindings["station"] != "H" {

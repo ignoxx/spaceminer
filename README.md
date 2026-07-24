@@ -46,13 +46,16 @@ clear programmatic placeholders so unfinished art never prevents visual work.
 Useful options:
 
 ```sh
-make run-client CLIENT_ARGS="-server ws://127.0.0.1:8080 -assets assets"
+make run-client CLIENT_ARGS="-server ws://127.0.0.1:8080"
 make run-two-clients
 make run-client CLIENT_ARGS="-identity another-player -window-width 640 -window-height 720 -window-x 640 -window-y 0"
 make run-showcase SHOWCASE_ARGS="-assets assets"
 make run-bot BOT_ARGS="-server ws://127.0.0.1:8080 -metrics http://127.0.0.1:8081/debug/load-metrics -clients 100 -duration 15s"
 make run-server SERVER_ARGS="-listen 127.0.0.1:8080 -metrics-listen 127.0.0.1:8081 -compatibility-version 1 -shutdown-timeout 5s"
 ```
+
+The ordinary development client targets load `./assets` automatically. Use
+`CLIENT_ASSETS=/path/to/assets` to select a different loose bundle.
 
 On macOS, `make run-two-clients-macos` builds the current development client,
 wraps it in two temporary minimal application bundles, and launches both through
