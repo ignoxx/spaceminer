@@ -192,9 +192,10 @@ func (g *game) drawSpaceBackground(screen *ebiten.Image, camera movement.Point, 
 	if g.settings.ReducedEffects {
 		elapsed = 0
 	}
+	w, h := screen.Bounds().Dx(), screen.Bounds().Dy()
 	op := &ebiten.DrawRectShaderOptions{}
 	op.Uniforms = map[string]any{
-		"Resolution":         []float32{float32(g.width), float32(g.height)},
+		"Resolution":         []float32{float32(w), float32(h)},
 		"Camera":             []float32{float32(camera.X), float32(camera.Y)},
 		"Time":               elapsed,
 		"Quality":            backgroundQualityLevel(g.settings.BackgroundQuality),
@@ -210,7 +211,7 @@ func (g *game) drawSpaceBackground(screen *ebiten.Image, camera movement.Point, 
 		"BiomeStyle":         palette.style[:],
 		"BiomeFlair":         palette.flair[:],
 	}
-	screen.DrawRectShader(g.width, g.height, shader, op)
+	screen.DrawRectShader(w, h, shader, op)
 }
 
 func backgroundQualityLabel(value string) string {

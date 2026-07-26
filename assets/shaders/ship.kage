@@ -1,0 +1,240 @@
+//kage:unit pixels
+
+package main
+
+var RecolorOn float
+
+var Time float
+
+var MainHueStart float
+var MainHueEnd float
+var MainHueNew float
+var MainBrightNew float
+var MainValNew float
+var MainOn float
+
+var SecondHueStart float
+var SecondHueEnd float
+var SecondHueNew float
+var SecondBrightNew float
+var SecondValNew float
+var SecondOn float
+
+var ThirdHueStart float
+var ThirdHueEnd float
+var ThirdHueNew float
+var ThirdBrightNew float
+var ThirdValNew float
+var ThirdOn float
+
+var EngineHueStart float
+var EngineHueEnd float
+var EngineHueNew float
+var EngineBrightNew float
+var EngineValNew float
+var EngineOn float
+
+var LightHueStart float
+var LightHueEnd float
+var LightHueNew float
+var LightBrightNew float
+var LightValNew float
+var LightOn float
+
+var OutlineOn float
+
+var NormalMapOn float
+var LightAngle float
+var LightZ float
+var ShadowDarkness float
+
+var RimStrength float
+var RimColorR float
+var RimColorG float
+var RimColorB float
+
+var GlowStrength float
+var GlowRadius float
+
+// Throttle scales engine emissive output: 1 = full thrust, 0 = cold engine
+// with a faint ember. Smoothed on the CPU so transitions are soft.
+var Throttle float
+
+func rgb_to_hsb(c vec3) vec3 {
+	maxc := max(max(c.r, c.g), c.b)
+	minc := min(min(c.r, c.g), c.b)
+	delta := maxc - minc
+	h := 0.0
+	if delta != 0.0 {
+		if maxc == c.r {
+			h = 60.0 * mod((c.g-c.b)/delta, 6.0)
+		} else if maxc == c.g {
+			h = 60.0 * ((c.b-c.r)/delta + 2.0)
+		} else {
+			h = 60.0 * ((c.r-c.g)/delta + 4.0)
+		}
+	}
+	h = h / 360.0
+	s := 0.0
+	if maxc != 0.0 {
+		s = delta / maxc
+	}
+	b := maxc
+	return vec3(h, s, b)
+}
+
+func hsb_to_rgb(hsb vec3) vec3 {
+	h := hsb.x * 6.0
+	s := hsb.y
+	b := hsb.z
+	c := b * s
+	x := c * (1.0 - abs(mod(h, 2.0)-1.0))
+	m := b - c
+	var result vec3
+	if h < 1.0 {
+		result = vec3(c, x, 0)
+	} else if h < 2.0 {
+		result = vec3(x, c, 0)
+	} else if h < 3.0 {
+		result = vec3(0, c, x)
+	} else if h < 4.0 {
+		result = vec3(0, x, c)
+	} else if h < 5.0 {
+		result = vec3(x, 0, c)
+	} else {
+		result = vec3(c, 0, x)
+	}
+	return result + vec3(m)
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	origColor := imageSrc0At(srcPos)
+	if origColor.a < 0.01 {
+		return origColor
+	}
+
+	hsbInit := rgb_to_hsb(origColor.rgb)
+	hsb := hsbInit
+
+	if RecolorOn > 0.5 {
+		if hsb.x >= MainHueStart && hsb.x <= MainHueEnd {
+			hsb.x = MainHueNew
+			if hsb.z > 0.35 {
+				hsb.z = mix(hsb.z, MainBrightNew, 0.93)
+				hsb.y = mix(hsb.y, MainValNew, 0.95)
+			} else if hsb.z > MainBrightNew {
+				hsb.z = mix(hsb.z, MainBrightNew, 0.93)
+				hsb.y = mix(hsb.y, MainValNew, 0.95)
+			}
+			origColor.rgb = hsb_to_rgb(hsb)
+			if MainOn < 0.5 {
+				origColor.a = 0.0
+			}
+		} else if hsb.x >= SecondHueStart && hsb.x <= SecondHueEnd {
+			hsb.x = SecondHueNew
+			if hsb.z > 0.25 {
+				hsb.y = mix(hsb.y, SecondValNew, 0.95)
+				hsb.z = mix(hsb.z, SecondBrightNew, 0.93)
+			}
+			origColor.rgb = hsb_to_rgb(hsb)
+			if SecondOn < 0.5 {
+				origColor.a = 0.0
+			}
+		} else if hsb.x >= ThirdHueStart && hsb.x <= ThirdHueEnd {
+			hsb.x = ThirdHueNew
+			if hsb.z > 0.25 {
+				hsb.y = mix(hsb.y, ThirdValNew, 0.95)
+				hsb.z = mix(hsb.z, ThirdBrightNew, 0.93)
+			}
+			origColor.rgb = hsb_to_rgb(hsb)
+			if ThirdOn < 0.5 {
+				origColor.a = 0.0
+			}
+		} else if hsb.x >= EngineHueStart && hsb.x <= EngineHueEnd {
+			// Cold engine nozzles read as dark warm metal; the emissive pass
+			// below blends the hot glow back in proportion to Throttle.
+			hsb.x = EngineHueNew
+			if hsb.z > 0.25 {
+				hsb.y = mix(hsb.y, EngineValNew*0.35, 0.8)
+				hsb.z = mix(hsb.z, 0.16, 0.9)
+			}
+			origColor.rgb = hsb_to_rgb(hsb)
+			if EngineOn < 0.5 {
+				origColor.a = 0.0
+			}
+		} else if OutlineOn < 0.5 {
+			origColor.a = 0.0
+		}
+	}
+
+	if NormalMapOn > 0.5 {
+		normalTex := imageSrc1At(srcPos)
+		normal := normalize(normalTex.rgb*2.0 - 1.0)
+		normal.r = normal.r * -1.0
+		lightDir := normalize(vec3(cos(LightAngle), sin(LightAngle), LightZ))
+		lambert := max(dot(normal, lightDir), 0.0)
+		lighting := smoothstep(0.15, 0.90, lambert)
+		shadowMin := mix(1.0, 0.2, ShadowDarkness)
+		finalLight := mix(shadowMin, 1.0, lighting)
+		origColor.rgb = origColor.rgb * finalLight
+
+		// Rim light: lifts curved hull edges so the dark silhouette reads
+		// against dark space backgrounds.
+		facing := max(normal.z, 0.0)
+		rim := (1.0 - facing) * (1.0 - facing) * RimStrength * normalTex.a
+		origColor.rgb += vec3(RimColorR, RimColorG, RimColorB) * rim
+	}
+
+	pulse := 0.7 + 0.3*sin(Time*1.5)
+	// Idle engines keep a faint ember instead of going fully dark.
+	ember := mix(0.10, 1.0, Throttle)
+
+	if RecolorOn > 0.5 {
+		if hsbInit.x >= EngineHueStart && hsbInit.x <= EngineHueEnd {
+			hsb.x = EngineHueNew
+			if hsbInit.z > 0.3 {
+				hsb.y = mix(hsbInit.y, EngineValNew, 0.9)
+				hsb.z = mix(hsbInit.z, EngineBrightNew*pulse, 0.9)
+			}
+			emissive := hsb_to_rgb(hsb)
+			origColor.rgb = mix(origColor.rgb, emissive, ember)
+			if EngineOn < 0.5 {
+				origColor.a = 0.0
+			}
+		} else if hsbInit.x >= LightHueStart && hsbInit.x <= LightHueEnd {
+			hsb.x = LightHueNew
+			if hsbInit.z > 0.3 {
+				hsb.y = mix(hsbInit.y, LightValNew, 1.0)
+				hsb.z = mix(hsbInit.z, LightBrightNew, 0.9)
+			}
+			origColor.rgb = hsb_to_rgb(hsb)
+			if LightOn < 0.5 {
+				origColor.a = 0.0
+			}
+		}
+	}
+
+	// Neon halo: bleed engine/light glow onto neighbouring hull pixels so
+	// emissive areas read as light sources. Engine halo pulses with Time.
+	if GlowStrength > 0.0 {
+		engineGlow := 0.0
+		lightGlow := 0.0
+		for i := 0; i < 8; i++ {
+			a := float(i) * (3.14159265 / 4.0)
+			tap := imageSrc0At(srcPos + vec2(cos(a), sin(a))*GlowRadius)
+			if tap.a > 0.01 {
+				tapHue := rgb_to_hsb(tap.rgb)
+				if tapHue.x >= EngineHueStart && tapHue.x <= EngineHueEnd {
+					engineGlow += 1.0
+				} else if tapHue.x >= LightHueStart && tapHue.x <= LightHueEnd {
+					lightGlow += 1.0
+				}
+			}
+		}
+		glowColor := hsb_to_rgb(vec3(EngineHueNew, EngineValNew, 1.0)) * (engineGlow / 8.0 * pulse * ember)
+		glowColor += hsb_to_rgb(vec3(LightHueNew, LightValNew, 1.0)) * (lightGlow / 8.0)
+		origColor.rgb += glowColor * GlowStrength
+	}
+
+	return origColor
+}

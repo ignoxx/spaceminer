@@ -27,6 +27,7 @@ type ShowcaseFixture struct {
 	Ships            []FixtureObject
 	Asteroids        []FixtureObject
 	Mining           bool
+	HeroFlying       bool
 	CrowdSize        int
 	UIState          string
 	Cue              assets.Cue
@@ -39,14 +40,14 @@ type ShowcaseFixture struct {
 func NewShowcaseFixture() *ShowcaseFixture {
 	return &ShowcaseFixture{
 		Ships: []FixtureObject{
-			{ID: "starter", Label: "STARTER SHIP", Asset: "images/ships/starter.png", Kind: "ship", At: Point{X: 1280, Y: 790}, Size: 88, HP: 82, MaxHP: 100},
+			{ID: "starter", Label: "STARTER SHIP", Asset: "images/ships/starter.png", Kind: "ship", At: Point{X: 1280, Y: 790}, Size: 240, HP: 82, MaxHP: 100},
 			{ID: "missing-ship", Label: "MISSING SHIP", Asset: "images/ships/missing-showcase.png", Kind: "ship", At: Point{X: 1280, Y: 790}, Size: 88, HP: 35, MaxHP: 100},
 		},
 		Asteroids: []FixtureObject{
 			{ID: "static", Label: "STATIC ASTEROID", Asset: "images/asteroids/foundation.png", Kind: "asteroid", At: Point{X: 1670, Y: 680}, Size: 138, HP: 12, MaxHP: 20},
 			{ID: "orbital", Label: "ORBITAL ASTEROID", Asset: "images/asteroids/crystal.png", Kind: "asteroid", At: Point{X: 1650, Y: 730}, Size: 124, HP: 5, MaxHP: 20, Orbital: true, OrbitX: 190, OrbitY: 90, PeriodSec: 8},
 		},
-		Mining: true, CrowdSize: 8, UIState: "EXPEDITION HUD", Cue: assets.CueMining,
+		Mining: true, HeroFlying: true, CrowdSize: 8, UIState: "EXPEDITION HUD", Cue: assets.CueMining,
 		Bloom: true, Shader: "shaders/showcase.kage",
 	}
 }

@@ -47,7 +47,7 @@ func NewPlaceholderScene(mode string) Scene {
 		Mode:  mode,
 		Stars: stars,
 		Placeholders: []PlaceholderObject{
-			{Label: "STARTER SHIP", Asset: "images/ships/starter.png", At: Point{X: 1310, Y: 760}, Size: 96},
+			{Label: "STARTER SHIP", Asset: "images/ships/starter.png", At: Point{X: 1310, Y: 760}, Size: 240},
 			{Label: "ASTEROID FAMILY", Asset: "images/asteroids/foundation.png", At: Point{X: 1770, Y: 590}, Size: 150},
 			{Label: "ASTEROID FAMILY", Asset: "images/asteroids/foundation.png", At: Point{X: 1970, Y: 930}, Size: 112},
 		},
@@ -62,7 +62,7 @@ func NewContentScene(mode string, content session.PublicContent) Scene {
 	scene := NewPlaceholderScene(mode)
 	objects := make([]PlaceholderObject, 0, 1+len(content.AsteroidFamilies))
 	if len(content.Ships) > 0 {
-		objects = append(objects, PlaceholderObject{Label: content.Ships[0].Name, Asset: content.Ships[0].Visual, At: Point{X: 1310, Y: 760}, Size: 96})
+		objects = append(objects, PlaceholderObject{Label: content.Ships[0].Name, Asset: content.Ships[0].Visual, At: Point{X: 1310, Y: 760}, Size: 240})
 	}
 	positions := []Point{{X: 1770, Y: 590}, {X: 1970, Y: 930}}
 	for i, family := range content.AsteroidFamilies {

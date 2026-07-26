@@ -22,6 +22,16 @@ func TestSpaceBackgroundShaderCompiles(t *testing.T) {
 	}
 }
 
+func TestShipShaderCompiles(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "..", "assets", filepath.FromSlash(ShipShaderPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ebiten.NewShader(source); err != nil {
+		t.Fatalf("compile ship shader: %v", err)
+	}
+}
+
 func TestMVPBiomesHaveDistinctStableBackgroundPalettes(t *testing.T) {
 	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier"}
 	seen := make(map[backgroundPalette]string)

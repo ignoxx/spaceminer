@@ -86,18 +86,19 @@ func (r *fontRuntime) face(scale float64) text.Face {
 }
 
 type assetRuntime struct {
-	root     string
-	images   map[string]*imageResource
-	shaders  map[string]*shaderResource
-	audio    map[assets.Cue]*assets.CachedFile[io.ReadSeeker]
-	fonts    *fontRuntime
-	context  *audio.Context
-	player   *audio.Player
-	reported map[string]string
+	root            string
+	images          map[string]*imageResource
+	shaders         map[string]*shaderResource
+	audio           map[assets.Cue]*assets.CachedFile[io.ReadSeeker]
+	fonts           *fontRuntime
+	context         *audio.Context
+	player          *audio.Player
+	reported        map[string]string
+	rotatingSprites map[string]*rotatingSprite
 }
 
 func newAssetRuntime(root string) *assetRuntime {
-	r := &assetRuntime{root: root, images: map[string]*imageResource{}, shaders: map[string]*shaderResource{}, audio: map[assets.Cue]*assets.CachedFile[io.ReadSeeker]{}, reported: map[string]string{}}
+	r := &assetRuntime{root: root, images: map[string]*imageResource{}, shaders: map[string]*shaderResource{}, audio: map[assets.Cue]*assets.CachedFile[io.ReadSeeker]{}, reported: map[string]string{}, rotatingSprites: map[string]*rotatingSprite{}}
 	r.fonts = newFontRuntime(root)
 	r.fonts.report = r.report
 	return r
@@ -137,6 +138,22 @@ func (r *assetRuntime) image(logicalPath string) *ebiten.Image {
 		resource.image = ebiten.NewImageFromImage(decoded)
 	}
 	return resource.image
+}
+
+func (r *assetRuntime) rotatingSprite(logicalPath string) *rotatingSprite {
+	if logicalPath == "" {
+		return nil
+	}
+	if sprite, ok := r.rotatingSprites[logicalPath]; ok {
+		return sprite
+	}
+	img := r.image(logicalPath)
+	if img == nil {
+		return nil
+	}
+	sprite := newRotatingSprite(img)
+	r.rotatingSprites[logicalPath] = sprite
+	return sprite
 }
 
 func (r *assetRuntime) shader(logicalPath string) *ebiten.Shader {
