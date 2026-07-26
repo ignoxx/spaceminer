@@ -15,13 +15,46 @@ type interfaceLayout struct {
 	Scale                                                              float32
 	Console, Status, Chat, Minimap, Map, Diagnostics, Station, Profile rectangle
 	Controls, Notifications                                            rectangle
-	ChatToggle, MinimapToggle, MapButton, SettingsButton               rectangle
+	ChatToggle, MapButton, SettingsButton                              rectangle
 	DiagnosticsButton                                                  rectangle
 }
 
 type worldMapLayout struct {
-	Panel, Close, AddMarker, AddDestination, MapArea, Biomes, Destinations, Legend rectangle
-	Rename, Delete, ZoomIn, ZoomOut                                                rectangle
+	Panel, Close, SaveLocation, MapArea, Biomes, Destinations, Legend rectangle
+	Rename, Delete, ZoomIn, ZoomOut, ResetView                        rectangle
+}
+
+type settingsLayout struct {
+	Panel, Close                 rectangle
+	Display, Interface, Controls rectangle
+	Rows                         map[string]rectangle
+}
+
+func settingsPanelLayout(panel rectangle) settingsLayout {
+	width := min(1040, panel.width*.82)
+	height := min(680, panel.height*.82)
+	r := rectangle{x: panel.x + (panel.width-width)/2, y: panel.y + (panel.height-height)/2, width: width, height: height}
+	gap := float32(18)
+	inset := float32(26)
+	columnWidth := (r.width - inset*2 - gap*2) / 3
+	columns := [3]rectangle{
+		{x: r.x + inset, y: r.y + 104, width: columnWidth, height: r.height - 132},
+		{x: r.x + inset + columnWidth + gap, y: r.y + 104, width: columnWidth, height: r.height - 132},
+		{x: r.x + inset + (columnWidth+gap)*2, y: r.y + 104, width: columnWidth, height: r.height - 132},
+	}
+	rows := map[string]rectangle{}
+	addRows := func(column rectangle, names []string) {
+		for i, name := range names {
+			rows[name] = rectangle{x: column.x + 12, y: column.y + 48 + float32(i)*48, width: column.width - 24, height: 36}
+		}
+	}
+	addRows(columns[0], []string{"vsync", "volume", "background", "quality", "reduced"})
+	addRows(columns[1], []string{"ui_scale", "text_scale", "indicators", "chat"})
+	addRows(columns[2], []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"})
+	return settingsLayout{
+		Panel: r, Close: rectangle{x: r.x + r.width - 126, y: r.y + 24, width: 94, height: 34},
+		Display: columns[0], Interface: columns[1], Controls: columns[2], Rows: rows,
+	}
 }
 
 const (
@@ -35,21 +68,21 @@ func worldMapPanelLayout(panel rectangle) worldMapLayout {
 	padding := float32(30)
 	headerHeight := float32(80)
 	footerHeight := float32(42)
-	sidebarX := panel.x + panel.width*.71
+	sidebarX := panel.x + panel.width*.735
 	sidebarWidth := panel.x + panel.width - padding - sidebarX
 	return worldMapLayout{
-		Panel:          panel,
-		Close:          rectangle{x: panel.x + panel.width - 150, y: panel.y + 20, width: 120, height: 34},
-		AddMarker:      rectangle{x: panel.x + panel.width - 290, y: panel.y + 20, width: 120, height: 34},
-		AddDestination: rectangle{x: panel.x + panel.width - 450, y: panel.y + 20, width: 140, height: 34},
-		MapArea:        rectangle{x: panel.x + padding, y: panel.y + headerHeight, width: panel.width * .66, height: panel.height - headerHeight - footerHeight},
-		Biomes:         rectangle{x: sidebarX, y: panel.y + headerHeight, width: sidebarWidth, height: 112},
-		Destinations:   rectangle{x: sidebarX, y: panel.y + 210, width: sidebarWidth, height: panel.height - 252},
-		Legend:         rectangle{x: panel.x + padding, y: panel.y + panel.height - 30, width: panel.width - 2*padding, height: 20},
-		Rename:         rectangle{x: sidebarX, y: panel.y + 168, width: (sidebarWidth - 8) / 2, height: 28},
-		Delete:         rectangle{x: sidebarX + (sidebarWidth-8)/2 + 8, y: panel.y + 168, width: (sidebarWidth - 8) / 2, height: 28},
-		ZoomIn:         rectangle{x: panel.x + padding + 10, y: panel.y + headerHeight + 10, width: 34, height: 34},
-		ZoomOut:        rectangle{x: panel.x + padding + 50, y: panel.y + headerHeight + 10, width: 34, height: 34},
+		Panel:        panel,
+		Close:        rectangle{x: panel.x + panel.width - 150, y: panel.y + 20, width: 120, height: 34},
+		SaveLocation: rectangle{x: panel.x + panel.width - 330, y: panel.y + 20, width: 160, height: 34},
+		MapArea:      rectangle{x: panel.x + padding, y: panel.y + headerHeight, width: panel.width * .685, height: panel.height - headerHeight - footerHeight},
+		Biomes:       rectangle{x: sidebarX, y: panel.y + headerHeight, width: sidebarWidth, height: 112},
+		Destinations: rectangle{x: sidebarX, y: panel.y + 294, width: sidebarWidth, height: panel.height - 336},
+		Legend:       rectangle{x: panel.x + padding, y: panel.y + panel.height - 30, width: panel.width - 2*padding, height: 20},
+		Rename:       rectangle{x: sidebarX, y: panel.y + 246, width: (sidebarWidth - 8) / 2, height: 30},
+		Delete:       rectangle{x: sidebarX + (sidebarWidth-8)/2 + 8, y: panel.y + 246, width: (sidebarWidth - 8) / 2, height: 30},
+		ZoomIn:       rectangle{x: panel.x + padding + 10, y: panel.y + headerHeight + 10, width: 34, height: 34},
+		ZoomOut:      rectangle{x: panel.x + padding + 50, y: panel.y + headerHeight + 10, width: 34, height: 34},
+		ResetView:    rectangle{x: panel.x + padding + 90, y: panel.y + headerHeight + 10, width: 82, height: 34},
 	}
 }
 
@@ -96,15 +129,15 @@ func togglePanelExpanded(settings *Settings, panel string) bool {
 	return next
 }
 
-func hudControlRects(width, height int, margin float32) (chat, radar, worldMap, settings, diagnostics rectangle) {
+func hudControlRects(width, height int, margin float32) (chat, worldMap, settings, diagnostics rectangle) {
 	size := hudControlSize
 	x := float32(width) - margin - size
-	totalHeight := 5*size + 4*hudControlGap
+	totalHeight := 4*size + 3*hudControlGap
 	y := max(margin, (float32(height)-totalHeight)/2)
 	at := func(index int) rectangle {
 		return rectangle{x: x, y: y + float32(index)*(size+hudControlGap), width: size, height: size}
 	}
-	return at(0), at(1), at(2), at(3), at(4)
+	return at(0), at(1), at(2), at(3)
 }
 
 func controlsCloseRect(controls rectangle) rectangle {
@@ -155,7 +188,7 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	console := rectangle{x: consoleX, y: consoleY, width: consoleWidth, height: consoleHeight}
 	minimap := rectangle{x: w/2 - minimapSize/2, y: consoleY + 8, width: minimapSize, height: minimapSize}
 	diagnostics := rectangle{x: w - margin - diagnosticsWidth, y: margin, width: diagnosticsWidth, height: diagnosticsHeight}
-	chatToggle, minimapToggle, mapButton, settingsButton, diagnosticsButton := hudControlRects(width, height, margin)
+	chatToggle, mapButton, settingsButton, diagnosticsButton := hudControlRects(width, height, margin)
 	notificationWidth := min(470, w*.37)
 	notificationTop := diagnostics.y + diagnostics.height + 12
 	notificationBottom := consoleY - 12
@@ -175,7 +208,6 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 			width: notificationWidth, height: max(0, notificationBottom-notificationTop),
 		},
 		ChatToggle:        chatToggle,
-		MinimapToggle:     minimapToggle,
 		MapButton:         mapButton,
 		SettingsButton:    settingsButton,
 		DiagnosticsButton: diagnosticsButton,
@@ -211,7 +243,7 @@ func controlReference(settings Settings) []controlReferenceLine {
 		{Input: settings.Bindings["world_map"], Action: "Open / close world map outside station"},
 		{Input: "LMB saved map destination", Action: "Start autopilot"},
 		{Input: settings.Bindings["cancel_autopilot"], Action: "Cancel active autopilot"},
-		{Input: settings.Bindings["settings"] + " → Minimap panel", Action: "Show / hide nearby minimap context"},
+		{Input: settings.Bindings["lock_heading"], Action: "Lock the held flight heading"},
 		{Input: "Enter", Action: "Open chat / send message"},
 		{Input: "LMB player or chat identity", Action: "Open player profile"},
 		{Input: settings.Bindings["settings"], Action: "Open / close local settings"},

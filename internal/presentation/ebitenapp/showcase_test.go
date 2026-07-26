@@ -21,6 +21,28 @@ func TestShowcaseMotionUsesElapsedSeconds(t *testing.T) {
 	}
 }
 
+func TestShowcaseBiomeRingsGrowProgressivelyOutward(t *testing.T) {
+	biomes := showcaseBackgroundBiomes()
+	if len(biomes) < 3 {
+		t.Fatalf("showcase biome count = %d", len(biomes))
+	}
+	previousWidth := biomes[0].MaxDistance - biomes[0].MinDistance
+	for index := 1; index < len(biomes)-1; index++ {
+		biome := biomes[index]
+		width := biome.MaxDistance - biome.MinDistance
+		if biome.MinDistance != biomes[index-1].MaxDistance {
+			t.Fatalf("ring %q leaves a radial gap after %q", biome.ID, biomes[index-1].ID)
+		}
+		if width <= previousWidth {
+			t.Fatalf("ring %q width %.0f is not larger than previous width %.0f", biome.ID, width, previousWidth)
+		}
+		previousWidth = width
+	}
+	if biomes[len(biomes)-1].MinDistance != biomes[len(biomes)-2].MaxDistance {
+		t.Fatalf("outer ring leaves a radial gap: %+v", biomes[len(biomes)-1])
+	}
+}
+
 func TestViewportCullingKeepsEveryVisiblePlayer(t *testing.T) {
 	players := []presentation.Point{{X: 0, Y: 0}, {X: 1280, Y: 720}, {X: 2560, Y: 1440}, {X: -101, Y: 200}, {X: 2700, Y: 200}}
 	visible := 0

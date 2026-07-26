@@ -133,43 +133,54 @@ func (g *game) backgroundTransitionFor(position, velocity movement.Point, now ti
 	dy := position.Y - g.content.world.StationY
 	radius := math.Hypot(dx, dy)
 	if radius < 1 || base.ftlIntensity <= 0 {
-		g.backgroundMotion.flow = approach(g.backgroundMotion.flow, 0, now, &g.backgroundMotion.lastUpdate)
+		g.backgroundMotion.flow = approachRate(g.backgroundMotion.flow, 0, now, &g.backgroundMotion.lastUpdate, 2.2)
 		return base
 	}
 	radialX, radialY := dx/radius, dy/radius
 	radialSpeed := velocity.X*radialX + velocity.Y*radialY
 	totalSpeed := math.Hypot(velocity.X, velocity.Y)
-	alignment := 0.0
-	if totalSpeed > .01 {
+	stopped := totalSpeed <= .01
+	alignment := 1.0
+	if !stopped {
 		alignment = math.Abs(radialSpeed) / totalSpeed
 	}
 	// Tangential corridor travel is not an FTL crossing. Fade the travel
 	// tunnel back into the currently authoritative biome instead of rotating
-	// streaks with every cursor change.
-	crossing := smoothUnit(float32((alignment - .35) / .45))
-	speedWeight := smoothUnit(float32((math.Abs(radialSpeed) - 12) / 55))
+	// streaks with every cursor change. An idle ship is different: it remains
+	// suspended in the dark seam while the streaks coast to a stop.
+	crossing := smoothUnit(float32((alignment - .28) / .52))
+	speedWeight := smoothUnit(float32((math.Abs(radialSpeed) - 18) / 105))
 	desiredFlow := float32(0)
 	if radialSpeed > 0 {
 		desiredFlow = crossing * speedWeight
 	} else if radialSpeed < 0 {
 		desiredFlow = -crossing * speedWeight
 	}
-	g.backgroundMotion.flow = approach(g.backgroundMotion.flow, desiredFlow, now, &g.backgroundMotion.lastUpdate)
-	base.ftlIntensity *= float32(math.Abs(float64(g.backgroundMotion.flow)))
-	base.environmentAlpha = 1 - (1-base.environmentAlpha)*crossing
+	g.backgroundMotion.flow = approachRate(g.backgroundMotion.flow, desiredFlow, now, &g.backgroundMotion.lastUpdate, 2.2)
+	// The old full-strength tunnel dominated the calm travel rhythm. Keep its
+	// contrast below the surrounding biome while retaining a readable sense
+	// of acceleration.
+	base.ftlIntensity *= float32(math.Abs(float64(g.backgroundMotion.flow))) * .58
+	if !stopped {
+		base.environmentAlpha = 1 - (1-base.environmentAlpha)*crossing
+	}
 	base.travelDirection = [2]float32{float32(radialX), float32(radialY)}
 	base.flow = g.backgroundMotion.flow
 	return base
 }
 
 func approach(current, target float32, now time.Time, previous *time.Time) float32 {
+	return approachRate(current, target, now, previous, 3.2)
+}
+
+func approachRate(current, target float32, now time.Time, previous *time.Time, rate float64) float32 {
 	if previous.IsZero() {
 		*previous = now
 		return target
 	}
 	dt := min(now.Sub(*previous).Seconds(), .1)
 	*previous = now
-	weight := float32(1 - math.Exp(-dt*3.2))
+	weight := float32(1 - math.Exp(-dt*rate))
 	return current + (target-current)*weight
 }
 

@@ -64,7 +64,7 @@ func TestAuthoritativeAsteroidLifecycleSelectsWorldAndMinimapPresentation(t *tes
 
 	state.RemainingHp = 0
 	state.Depleted = true
-	if got := worldPresentationForAsteroid(state); got != asteroidWorldDepletedPlaceholder {
+	if got := worldPresentationForAsteroid(state); got != asteroidWorldDepletedCore {
 		t.Fatalf("depleted world presentation = %v", got)
 	}
 	if got := minimapMarkerForAsteroid(state); got != asteroidMinimapDepleted {
@@ -81,12 +81,24 @@ func TestAuthoritativeAsteroidLifecycleSelectsWorldAndMinimapPresentation(t *tes
 	}
 }
 
-func TestDepletedWorldPlaceholderAndMinimapMarkerHaveDistinctStyles(t *testing.T) {
+func TestDepletedWorldCoreAndMinimapMarkerHaveDistinctStyles(t *testing.T) {
 	if depletedAsteroidPlaceholderLabel == "" {
-		t.Fatal("depleted world placeholder has no visible label")
+		t.Fatal("depleted world core fallback has no visible label")
 	}
 	if asteroidMinimapAvailable == asteroidMinimapDepleted {
 		t.Fatal("depleted minimap marker does not select a distinct rendering branch")
+	}
+}
+
+func TestShipWorldLabelUsesLocalDisplayNameAndReadableRemoteIdentity(t *testing.T) {
+	if got := shipWorldLabel("ship:local", "ship:local", "  Star Miner  "); got != "Star Miner" {
+		t.Fatalf("local label = %q", got)
+	}
+	if got := shipWorldLabel("ship:local", "ship:local", " "); got != "PILOT" {
+		t.Fatalf("local fallback = %q", got)
+	}
+	if got := shipWorldLabel("ship:dev:neighbour", "ship:local", "Local"); got != "neighbour" {
+		t.Fatalf("remote label = %q", got)
 	}
 }
 
@@ -775,10 +787,18 @@ func TestRenderedStationHasWorldHitAreaWithoutHUDAffordance(t *testing.T) {
 	if !g.uiAt(layout.Console.x+1, layout.Console.y+1, layout) {
 		t.Fatal("flight console leaked its composed input surface")
 	}
-	if !screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 130, Y: 100}, stationHitRadius) {
+	if !screenPointAt(
+		presentation.Point{X: 100, Y: 100},
+		presentation.Point{X: 100 + stationHitRadius - 1, Y: 100},
+		stationHitRadius,
+	) {
 		t.Fatal("rendered station hit area omitted a visible station point")
 	}
-	if screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 141, Y: 100}, stationHitRadius) {
+	if screenPointAt(
+		presentation.Point{X: 100, Y: 100},
+		presentation.Point{X: 100 + stationHitRadius + 1, Y: 100},
+		stationHitRadius,
+	) {
 		t.Fatal("rendered station hit area captured unrelated world input")
 	}
 }
@@ -849,7 +869,7 @@ func TestControlReferenceProjectsCurrentBindingsAndActualActions(t *testing.T) {
 	if len(want) != 0 {
 		t.Fatalf("control reference omitted binding-backed actions: %v", want)
 	}
-	for _, action := range []string{"Travel / retarget destination", "Select asteroid target", "Show / hide nearby minimap context", "Open chat / send message", "Close controls, station, or profile", "Open next station tab"} {
+	for _, action := range []string{"Travel / retarget destination", "Select asteroid target", "Lock the held flight heading", "Open chat / send message", "Close controls, station, or profile", "Open next station tab"} {
 		found := false
 		for _, line := range lines {
 			found = found || line.Action == action

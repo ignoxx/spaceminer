@@ -14,7 +14,6 @@ type hudControlIcon uint8
 
 const (
 	hudControlChat hudControlIcon = iota
-	hudControlRadar
 	hudControlMap
 	hudControlSettings
 	hudControlDiagnostics
@@ -22,7 +21,6 @@ const (
 
 func (g *game) drawHUDControls(screen *ebiten.Image, l interfaceLayout, p uiPalette) {
 	drawHUDControl(screen, l.ChatToggle, hudControlChat, panelExpanded(g.settings, "chat"), p)
-	drawHUDControl(screen, l.MinimapToggle, hudControlRadar, panelExpanded(g.settings, "minimap"), p)
 	drawHUDControl(screen, l.MapButton, hudControlMap, g.worldMapOpen, p)
 	drawHUDControl(screen, l.SettingsButton, hudControlSettings, g.settingsOpen, p)
 	drawHUDControl(screen, l.DiagnosticsButton, hudControlDiagnostics, g.settings.Diagnostics, p)
@@ -58,10 +56,6 @@ func drawHUDControl(screen *ebiten.Image, r rectangle, icon hudControlIcon, acti
 		for i := float32(-5); i <= 5; i += 5 {
 			vector.FillCircle(screen, cx+i, cy-1, 1.1, stroke, true)
 		}
-	case hudControlRadar:
-		vector.StrokeCircle(screen, cx, cy, 11, 1.5, stroke, true)
-		vector.StrokeCircle(screen, cx, cy, 3, 1.2, stroke, true)
-		vector.StrokeLine(screen, cx, cy, cx+8, cy-7, 1.5, stroke, true)
 	case hudControlMap:
 		vector.StrokeLine(screen, cx-12, cy-9, cx-4, cy-12, 1.5, stroke, true)
 		vector.StrokeLine(screen, cx-4, cy-12, cx+5, cy-8, 1.5, stroke, true)

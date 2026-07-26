@@ -21,9 +21,7 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	l := layoutFor(g.width, g.height, g.settings.UIScale)
 	// The console is one composed flight instrument: the radar is its visual
 	// centre and the essential ship state wraps around it.
-	if panelExpanded(g.settings, "minimap") {
-		g.drawMinimap(screen, l.Minimap, p, position)
-	}
+	g.drawMinimap(screen, l.Minimap, p, position)
 	g.drawStatus(screen, l.Console, p, position, biome)
 	if panelExpanded(g.settings, "chat") {
 		g.drawChatPanel(screen, l.Chat, p)
@@ -31,9 +29,6 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	g.drawHUDControls(screen, l, p)
 	if g.worldMapOpen {
 		g.drawWorldMap(screen, l.Map, p, position)
-	}
-	if g.settings.Diagnostics {
-		g.drawDiagnostics(screen, l.Diagnostics, p)
 	}
 	if g.settingsOpen {
 		g.drawSettings(screen, l.Map, p)
@@ -191,7 +186,7 @@ func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, play
 
 func (g *game) drawMapMarkerInput(screen *ebiten.Image, l worldMapLayout, p uiPalette, s float64) {
 	prompt := "LABEL: " + g.mapMarkerInput + "_"
-	drawText(screen, prompt, float64(l.AddDestination.x), float64(l.AddDestination.y+l.AddDestination.height+10), s, p.text)
+	drawTextRight(screen, prompt, float64(l.Close.x-16), float64(l.SaveLocation.y+l.SaveLocation.height+9), s, p.text)
 }
 
 // drawReferenceCanvas composes a panel in local reference coordinates, clips
@@ -213,16 +208,16 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 	l := worldMapPanelLayout(r)
 	fillPanel(screen, r, p.panel, p.cyan)
 	s := responsiveTextScale(g.settings.TextScale, r.width, 1440)
-	drawText(screen, "PERSONAL MAP", float64(r.x+30), float64(r.y+22), 1.6*s, p.text)
-	drawText(screen, "Explored space, saved locations, and straight-line autopilot", float64(r.x+30), float64(r.y+52), .9*s, p.muted)
+	drawText(screen, "NAVIGATION ARCHIVE", float64(r.x+30), float64(r.y+20), 1.55*s, p.text)
+	drawText(screen, "PERSONAL MAP  /  EXPLORED SPACE", float64(r.x+30), float64(r.y+52), .78*s, p.cyan)
 	button(screen, l.Close, g.settings.Bindings["world_map"]+"  ·  CLOSE", true, p, s)
-	button(screen, l.AddMarker, "ADD MARKER", !g.mapMarkerTyping, p, s)
-	button(screen, l.AddDestination, "SAVE LOCATION", !g.mapMarkerTyping, p, s)
+	button(screen, l.SaveLocation, "SAVE CURRENT", !g.mapMarkerTyping, p, s)
 	_, _, hasSelection := g.selectedMapCoordinate()
 	button(screen, l.Rename, "RENAME", hasSelection && !g.mapMarkerTyping, p, .78*s)
 	button(screen, l.Delete, "DELETE", hasSelection && !g.mapMarkerTyping, p, .78*s)
 	button(screen, l.ZoomIn, "+", true, p, 1.15*s)
 	button(screen, l.ZoomOut, "−", true, p, 1.15*s)
+	button(screen, l.ResetView, "FIT MAP", true, p, .72*s)
 	if g.mapMarkerTyping {
 		g.drawMapMarkerInput(screen, l, p, s)
 	}
@@ -244,9 +239,8 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 	if x, y, ok := projectMapPoint(station, center, radius, mapArea); ok {
 		vector.StrokeRect(screen, x-7, y-7, 14, 14, 2, p.cyan, true)
 	}
-	if x, y, ok := projectMapPoint(player, center, radius, mapArea); ok {
-		vector.FillCircle(screen, x, y, 7, p.text, true)
-	}
+	// Locations and travel intent render first so the player craft is always
+	// the topmost navigation reference when symbols overlap.
 	for _, v := range g.personalMap.Destinations {
 		if x, y, ok := projectMapPoint(v.Point, center, radius, mapArea); ok {
 			drawWaypointIcon(screen, presentation.Point{X: x, Y: y}, 8, p.amber, g.mapSelectedID == v.ID)
@@ -261,6 +255,10 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 			drawSavedLocationIcon(screen, x, y, 7, accent, g.mapSelectedID == v.ID)
 		}
 	}
+	if x, y, ok := projectMapPoint(player, center, radius, mapArea); ok {
+		vector.FillCircle(screen, x, y, 7, p.text, true)
+		vector.StrokeCircle(screen, x, y, 11, 1, p.cyan, true)
+	}
 	x := l.Biomes.x
 	drawText(screen, "DISCOVERED BIOMES", float64(x), float64(l.Biomes.y), 1.0*s, p.cyan)
 	biomeY := l.Biomes.y + 26
@@ -273,19 +271,20 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 			biomeRows++
 		}
 	}
-	drawText(screen, "SAVED LOCATIONS", float64(x), float64(l.Destinations.y-30), 1.05*s, p.cyan)
+	drawText(screen, "SAVED LOCATIONS", float64(x), float64(l.Rename.y-40), 1.05*s, p.cyan)
+	drawText(screen, "Click a map pin to engage autopilot", float64(x), float64(l.Rename.y-20), .66*s, p.muted)
 	destinations := sortedCoordinates(g.personalMap.SavedCoordinates())
 	maxDestinationRows := max(0, int(l.Destinations.height/34))
 	for i, v := range destinations[:min(len(destinations), maxDestinationRows)] {
 		accent := p.text
-		prefix := "◇"
+		prefix := "⌖"
 		if v.ID == g.mapSelectedID {
 			accent = p.amber
-			prefix = "◆"
+			prefix = "◉"
 		}
 		drawText(screen, elide(fmt.Sprintf("%s %s  [%.0f, %.0f]", prefix, v.Label, v.Point.X, v.Point.Y), 31), float64(x), float64(l.Destinations.y+float32(i)*34), s, accent)
 	}
-	drawText(screen, "◇ saved location  ⊕ marker  □ station · select twice to navigate · wheel zooms", float64(l.Legend.x), float64(l.Legend.y), s, p.muted)
+	drawText(screen, "⌖ saved location   □ station   ● you   ·   click location to navigate   ·   wheel or +/− to zoom", float64(l.Legend.x), float64(l.Legend.y), .76*s, p.muted)
 }
 
 func drawSavedLocationIcon(screen *ebiten.Image, x, y, size float32, accent color.RGBA, selected bool) {
@@ -361,17 +360,89 @@ func drawNotificationCard(screen *ebiten.Image, r rectangle, kind notificationKi
 }
 
 func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {
-	r = rectangle{x: r.x + r.width*.25, y: r.y + 80, width: r.width * .5, height: r.height - 160}
-	fillPanel(screen, r, p.panel, p.cyan)
-	drawText(screen, "LOCAL SETTINGS", float64(r.x+28), float64(r.y+24), 1.5*g.settings.TextScale, p.text)
-	lines := []string{fmt.Sprintf("VSync: %t", g.settings.VSync), fmt.Sprintf("Audio: %.0f%%", g.settings.MasterVolume*100), fmt.Sprintf("UI scale: %.0f%%", g.settings.UIScale*100), fmt.Sprintf("Text size: %.0f%%", g.settings.TextScale*100), fmt.Sprintf("Reduced effects: %t", g.settings.ReducedEffects), fmt.Sprintf("Space background: %t", g.settings.SpaceBackground), "Background detail: " + backgroundQualityLabel(g.settings.BackgroundQuality), fmt.Sprintf("Shape indicators: %t", g.settings.ColorblindIndicators), fmt.Sprintf("Chat panel: %t", g.settings.Panels["chat"]), fmt.Sprintf("Minimap panel: %t", g.settings.Panels["minimap"]), "Station binding: " + g.settings.Bindings["station"] + "  (click)", "Map binding: " + g.settings.Bindings["world_map"] + "  (click)", "Diagnostics binding: " + g.settings.Bindings["diagnostics"] + "  (click)", "Mine binding: " + g.settings.Bindings["mine"] + "  (click)", "Cancel binding: " + g.settings.Bindings["cancel_autopilot"] + "  (click)", "Settings binding: " + g.settings.Bindings["settings"] + "  (click)", "Controls binding: " + g.settings.Bindings["controls"] + "  (click)", g.bindingFeedback, "Window position and size save on exit."}
-	step := settingsRowStep(r)
-	for i, line := range lines {
-		drawText(screen, line, float64(r.x+28), float64(r.y+82+float32(i)*step), 1.05*g.settings.TextScale, p.text)
+	l := settingsPanelLayout(r)
+	veil := color.RGBA{R: 1, G: 7, B: 13, A: 185}
+	vector.FillRect(screen, r.x, r.y, r.width, r.height, veil, false)
+	fillPanel(screen, l.Panel, p.panel, p.cyan)
+	vector.FillRect(screen, l.Panel.x, l.Panel.y, 5, l.Panel.height, p.cyan, false)
+	s := responsiveTextScale(g.settings.TextScale, l.Panel.width, 1040)
+	drawText(screen, "FLIGHT SYSTEMS", float64(l.Panel.x+30), float64(l.Panel.y+22), 1.55*s, p.text)
+	drawText(screen, "LOCAL CONFIGURATION  /  CHANGES SAVE AUTOMATICALLY", float64(l.Panel.x+30), float64(l.Panel.y+54), .68*s, p.muted)
+	button(screen, l.Close, "CLOSE", true, p, .8*s)
+	drawSettingsColumn(screen, l.Display, "DISPLAY + AUDIO", "Rendering and atmosphere", p, s)
+	drawSettingsColumn(screen, l.Interface, "INTERFACE", "Readability and access", p, s)
+	drawSettingsColumn(screen, l.Controls, "FLIGHT CONTROLS", "Click a keycap to rebind", p, s)
+
+	drawSettingChoice(screen, l.Rows["vsync"], "VERTICAL SYNC", onOff(g.settings.VSync), p, s)
+	drawSettingMeter(screen, l.Rows["volume"], "MASTER AUDIO", g.settings.MasterVolume, fmt.Sprintf("%.0f%%", g.settings.MasterVolume*100), p, s)
+	drawSettingChoice(screen, l.Rows["background"], "SPACE BACKGROUND", onOff(g.settings.SpaceBackground), p, s)
+	drawSettingChoice(screen, l.Rows["quality"], "BACKGROUND DETAIL", strings.ToUpper(backgroundQualityLabel(g.settings.BackgroundQuality)), p, s)
+	drawSettingChoice(screen, l.Rows["reduced"], "REDUCED EFFECTS", onOff(g.settings.ReducedEffects), p, s)
+
+	drawSettingChoice(screen, l.Rows["ui_scale"], "HUD SCALE", fmt.Sprintf("%.0f%%", g.settings.UIScale*100), p, s)
+	drawSettingChoice(screen, l.Rows["text_scale"], "TEXT SCALE", fmt.Sprintf("%.0f%%", g.settings.TextScale*100), p, s)
+	drawSettingChoice(screen, l.Rows["indicators"], "SHAPE INDICATORS", onOff(g.settings.ColorblindIndicators), p, s)
+	drawSettingChoice(screen, l.Rows["chat"], "COMMS PANEL", onOff(panelExpanded(g.settings, "chat")), p, s)
+
+	for _, action := range []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"} {
+		drawBindingChoice(screen, l.Rows[action], settingActionLabel(action), g.settings.Bindings[action], g.rebindingAction == action, p, s)
 	}
+	feedback := g.bindingFeedback
+	if feedback == "" {
+		feedback = "Select any setting to cycle it"
+	}
+	drawText(screen, elide(feedback, 86), float64(l.Panel.x+30), float64(l.Panel.y+l.Panel.height-24), .68*s, p.muted)
 }
 
-func settingsRowStep(r rectangle) float32 { return max(22, min(44, (r.height-100)/19)) }
+func onOff(value bool) string {
+	if value {
+		return "ON"
+	}
+	return "OFF"
+}
+
+func settingActionLabel(action string) string {
+	return map[string]string{
+		"lock_heading": "LOCK FLIGHT HEADING", "mine": "MINING LASERS", "world_map": "PERSONAL MAP",
+		"cancel_autopilot": "CANCEL AUTOPILOT", "station": "STATION LINK", "diagnostics": "DIAGNOSTICS",
+		"settings": "SETTINGS", "controls": "CONTROL REFERENCE",
+	}[action]
+}
+
+func drawSettingsColumn(screen *ebiten.Image, r rectangle, title, subtitle string, p uiPalette, scale float64) {
+	fill := p.panel
+	fill.A = 152
+	vector.FillRect(screen, r.x, r.y, r.width, r.height, fill, false)
+	vector.StrokeRect(screen, r.x, r.y, r.width, r.height, 1, p.cyanSoft, false)
+	drawText(screen, title, float64(r.x+12), float64(r.y+12), .82*scale, p.cyan)
+	drawText(screen, subtitle, float64(r.x+12), float64(r.y+31), .58*scale, p.muted)
+}
+
+func drawSettingChoice(screen *ebiten.Image, r rectangle, label, value string, p uiPalette, scale float64) {
+	fill := p.space
+	fill.A = 178
+	vector.FillRect(screen, r.x, r.y, r.width, r.height, fill, false)
+	vector.FillRect(screen, r.x, r.y, 2, r.height, p.cyanSoft, false)
+	drawText(screen, label, float64(r.x+10), float64(r.y+7), .61*scale, p.muted)
+	drawTextRight(screen, value, float64(r.x+r.width-10), float64(r.y+7), .74*scale, p.text)
+}
+
+func drawSettingMeter(screen *ebiten.Image, r rectangle, label string, fraction float64, value string, p uiPalette, scale float64) {
+	drawSettingChoice(screen, r, label, value, p, scale)
+	fraction = max(0, min(1, fraction))
+	vector.FillRect(screen, r.x+10, r.y+r.height-7, r.width-20, 2, p.cyanSoft, false)
+	vector.FillRect(screen, r.x+10, r.y+r.height-7, float32(fraction)*(r.width-20), 2, p.cyan, false)
+}
+
+func drawBindingChoice(screen *ebiten.Image, r rectangle, label, binding string, listening bool, p uiPalette, scale float64) {
+	if listening {
+		binding = "PRESS KEY"
+	}
+	drawSettingChoice(screen, r, label, binding, p, scale)
+	if listening {
+		vector.StrokeRect(screen, r.x, r.y, r.width, r.height, 2, p.amber, false)
+	}
+}
 
 func (g *game) drawControls(screen *ebiten.Image, r rectangle, p uiPalette) {
 	fillPanel(screen, r, p.panel, p.cyan)

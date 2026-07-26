@@ -25,11 +25,10 @@ func TestOrbitalConsoleCentersRadarAndStaysBottomAnchored(t *testing.T) {
 	}
 }
 
-func TestUtilityRailHasFiveStableToggleTargets(t *testing.T) {
+func TestUtilityRailHasFourStableToggleTargetsWithoutRadarToggle(t *testing.T) {
 	layout := layoutFor(1280, 720, 1)
 	rects := []rectangle{
 		layout.ChatToggle,
-		layout.MinimapToggle,
 		layout.MapButton,
 		layout.SettingsButton,
 		layout.DiagnosticsButton,

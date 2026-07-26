@@ -85,6 +85,48 @@ func TestFTLControllerLocksToRadialAxisAndFadesTangentialDiversion(t *testing.T)
 	}
 }
 
+func TestFTLControllerKeepsIdleCorridorDarkAndCoastsStreaksDown(t *testing.T) {
+	world := session.WorldDefinition{}
+	biomes := []session.BiomeDefinition{
+		{ID: "safe_belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360},
+		{ID: "crystal_reach", MinDistance: 6000, MaxDistance: 1e9, ArcDegrees: 360},
+	}
+	g := &game{content: sessionContent{world: world, biomes: biomes}}
+	now := time.Unix(200, 0)
+	moving := g.backgroundTransitionFor(movement.Point{X: 6000}, movement.Point{X: 180}, now)
+	if moving.environmentAlpha != 0 || moving.ftlIntensity <= 0 || moving.ftlIntensity >= .7 {
+		t.Fatalf("moving corridor transition = %+v", moving)
+	}
+	stopped := g.backgroundTransitionFor(movement.Point{X: 6000}, movement.Point{}, now.Add(100*time.Millisecond))
+	if stopped.environmentAlpha != 0 {
+		t.Fatalf("stopping exposed a biome in the corridor: %+v", stopped)
+	}
+	if stopped.ftlIntensity <= 0 || stopped.ftlIntensity >= moving.ftlIntensity {
+		t.Fatalf("streaks did not begin a smooth coast: moving=%+v stopped=%+v", moving, stopped)
+	}
+	for step := 2; step <= 20; step++ {
+		stopped = g.backgroundTransitionFor(movement.Point{X: 6000}, movement.Point{}, now.Add(time.Duration(step)*100*time.Millisecond))
+	}
+	if stopped.environmentAlpha != 0 || stopped.ftlIntensity >= moving.ftlIntensity*.08 {
+		t.Fatalf("idle corridor did not settle into restrained dark space: moving=%+v stopped=%+v", moving, stopped)
+	}
+}
+
+func TestFTLControllerReversalPassesSmoothlyThroughZero(t *testing.T) {
+	world := session.WorldDefinition{}
+	biomes := []session.BiomeDefinition{
+		{ID: "safe_belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360},
+		{ID: "crystal_reach", MinDistance: 6000, MaxDistance: 1e9, ArcDegrees: 360},
+	}
+	g := &game{content: sessionContent{world: world, biomes: biomes}}
+	now := time.Unix(300, 0)
+	outward := g.backgroundTransitionFor(movement.Point{X: 6000}, movement.Point{X: 180}, now)
+	reversing := g.backgroundTransitionFor(movement.Point{X: 6000}, movement.Point{X: -180}, now.Add(100*time.Millisecond))
+	if outward.flow <= 0 || reversing.flow <= -1 || reversing.flow >= outward.flow {
+		t.Fatalf("reversal snapped instead of decelerating: outward=%+v reversing=%+v", outward, reversing)
+	}
+}
+
 func TestHeadingLockDestinationPreservesDirection(t *testing.T) {
 	got, ok := headingLockDestination(movement.Point{X: 10, Y: 20}, movement.Point{X: 13, Y: 24}, 100)
 	if !ok || math.Abs(got.X-70) > 1e-9 || math.Abs(got.Y-100) > 1e-9 {

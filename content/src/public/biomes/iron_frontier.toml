@@ -4,8 +4,8 @@ background = "images/biomes/iron_frontier.png"
 exploration_significance = "The remote frontier at the edge of charted space"
 radiation = 3
 radiation_damage_per_second = 2.5
-min_distance = 12000
-max_distance = 17000
+min_distance = 21000
+max_distance = 30000
 direction_degrees = 0
 arc_degrees = 360
 

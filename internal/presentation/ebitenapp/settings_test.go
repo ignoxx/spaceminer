@@ -48,6 +48,9 @@ func TestBindingRejectsConflictAndPersistsUniqueAssignment(t *testing.T) {
 	if s.Bindings["controls"] != "F4" {
 		t.Fatalf("controls binding = %q, want F4", s.Bindings["controls"])
 	}
+	if s.Bindings["lock_heading"] != "Shift" {
+		t.Fatalf("heading lock binding = %q, want Shift", s.Bindings["lock_heading"])
+	}
 	if err := assignBinding(&s, "mine", "Tab"); err == nil {
 		t.Fatal("accepted duplicate binding")
 	}
@@ -107,7 +110,7 @@ func TestFlightConsoleIsBottomCenteredAndUtilityControlsAreFortyFourPixels(t *te
 			t.Fatalf("%dx%d radar escaped composed console: console=%+v radar=%+v", size[0], size[1], layout.Console, layout.Minimap)
 		}
 		for name, control := range map[string]rectangle{
-			"chat": layout.ChatToggle, "radar": layout.MinimapToggle, "map": layout.MapButton,
+			"chat": layout.ChatToggle, "map": layout.MapButton,
 			"settings": layout.SettingsButton, "diagnostics": layout.DiagnosticsButton,
 		} {
 			if control.width != 44 || control.height != 44 {
@@ -126,10 +129,19 @@ func TestPanelModesNormalizeAndToggleWithoutLosingPersistedChoice(t *testing.T) 
 	if !togglePanelExpanded(&settings, "chat") || !panelExpanded(settings, "chat") {
 		t.Fatal("chat did not return to expanded mode")
 	}
-	delete(settings.Panels, "minimap")
 	settings.normalize()
-	if !panelExpanded(settings, "minimap") {
-		t.Fatal("older settings did not acquire the default radar mode")
+	if _, configurable := settings.Panels["minimap"]; configurable {
+		t.Fatal("always-visible flight scope remained a configurable panel")
+	}
+}
+
+func TestSettingsLayoutExposesGameCategoriesAndHeadingBinding(t *testing.T) {
+	layout := settingsPanelLayout(layoutFor(1280, 720, 1).Map)
+	for _, action := range []string{"vsync", "volume", "ui_scale", "chat", "lock_heading", "mine", "world_map"} {
+		row, ok := layout.Rows[action]
+		if !ok || !layout.Panel.contains(row.x, row.y) || !layout.Panel.contains(row.x+row.width, row.y+row.height) {
+			t.Fatalf("%s row missing or outside settings panel: %+v", action, row)
+		}
 	}
 }
 

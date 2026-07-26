@@ -142,6 +142,52 @@ func miningBeamCount(miningSpeed, drillStrength float64) int {
 	}
 }
 
+// miningLaserHardpoints returns fixed socket positions in screen-local space
+// for the exact directional frame being drawn. Frame zero faces right; the
+// authored sheet then turns counter-clockwise in image coordinates.
+//
+// Socket layouts communicate provisional ship identity while all classes
+// share the starter silhouette: scouts and starters use the nose cutter,
+// haulers use broad shoulder mounts, and deep miners add a heavy center bore.
+func miningLaserHardpoints(shipDefinitionID string, frame int, size float32, count int) ([maxMiningBeams][2]float32, int) {
+	count = max(1, min(maxMiningBeams, count))
+	type socket struct{ forward, lateral float32 }
+	var local [maxMiningBeams]socket
+	switch count {
+	case 1:
+		local[0] = socket{forward: .38}
+	case 2:
+		spread, forward := float32(.22), float32(.20)
+		if shipDefinitionID == "prototype_hauler" {
+			spread, forward = .30, .12
+		} else if shipDefinitionID == "prototype_deep_miner" {
+			spread, forward = .235, .23
+		}
+		local[0], local[1] = socket{forward, -spread}, socket{forward, spread}
+	default:
+		center, sideForward, spread := float32(.39), float32(.19), float32(.245)
+		if shipDefinitionID == "prototype_deep_miner" {
+			center, sideForward, spread = .43, .24, .25
+		} else if shipDefinitionID == "prototype_hauler" {
+			center, sideForward, spread = .30, .11, .31
+		}
+		local[0] = socket{forward: center}
+		local[1], local[2] = socket{sideForward, -spread}, socket{sideForward, spread}
+	}
+
+	angle := float64(((frame%spriteSheetFrames)+spriteSheetFrames)%spriteSheetFrames) * 2 * math.Pi / spriteSheetFrames
+	fx, fy := float32(math.Cos(angle)), -float32(math.Sin(angle))
+	lx, ly := -fy, fx
+	var result [maxMiningBeams][2]float32
+	for i := 0; i < count; i++ {
+		result[i] = [2]float32{
+			(fx*local[i].forward + lx*local[i].lateral) * size,
+			(fy*local[i].forward + ly*local[i].lateral) * size,
+		}
+	}
+	return result, count
+}
+
 // miningFX is the per ship→asteroid pair effect state. Positions are stored
 // so the effect can finish its animations (debris homing, chunks, ring) after
 // mining stops — it dies only once fully drained.
@@ -544,19 +590,26 @@ func (f *miningFX) depleted() bool {
 
 var softDotImage *ebiten.Image
 
+func newSoftDotSource() *image.RGBA {
+	const n = 64
+	img := image.NewRGBA(image.Rect(0, 0, n, n))
+	for y := 0; y < n; y++ {
+		for x := 0; x < n; x++ {
+			d := math.Hypot(float64(x-n/2)+0.5, float64(y-n/2)+0.5) / (n / 2)
+			// Reach zero well before the texture border. Linear filtering can
+			// no longer expose a faint square around large blasts.
+			a := math.Max(0, math.Min(1, (0.91-d)/0.91))
+			a = a * a * (3 - 2*a)
+			img.SetRGBA(x, y, color.RGBA{R: 255, G: 255, B: 255, A: uint8(255 * a * a)})
+		}
+	}
+	return img
+}
+
 // softDot is a small radial-gradient sprite used for all additive glows.
 func softDot() *ebiten.Image {
 	if softDotImage == nil {
-		const n = 32
-		img := image.NewRGBA(image.Rect(0, 0, n, n))
-		for y := 0; y < n; y++ {
-			for x := 0; x < n; x++ {
-				d := math.Hypot(float64(x-n/2)+0.5, float64(y-n/2)+0.5) / (n / 2)
-				a := math.Max(0, 1-d)
-				img.SetRGBA(x, y, color.RGBA{R: 255, G: 255, B: 255, A: uint8(255 * a * a)})
-			}
-		}
-		softDotImage = ebiten.NewImageFromImage(img)
+		softDotImage = ebiten.NewImageFromImage(newSoftDotSource())
 	}
 	return softDotImage
 }
@@ -568,7 +621,7 @@ func drawGlow(dst *ebiten.Image, x, y, diameter float32, r, g, b, alpha float32)
 	}
 	op := &ebiten.DrawImageOptions{Blend: ebiten.BlendLighter, Filter: ebiten.FilterLinear}
 	op.ColorScale.Scale(alpha*r, alpha*g, alpha*b, alpha)
-	op.GeoM.Scale(float64(diameter)/32, float64(diameter)/32)
+	op.GeoM.Scale(float64(diameter)/64, float64(diameter)/64)
 	op.GeoM.Translate(float64(x-diameter/2), float64(y-diameter/2))
 	dst.DrawImage(softDot(), op)
 }
@@ -619,22 +672,27 @@ func (f *miningFX) drawSurfaceHeat(dst *ebiten.Image, ax, ay, radius float32, st
 // drawDebris renders molten pebbles, stage-burst chunks, the expanding stage
 // ring, and the ship-side intake blink.
 func (f *miningFX) drawDebris(dst *ebiten.Image, mapPoint func(x, y float32) (float32, float32), shipX, shipY float32) {
-	var vertexStore [3 * (maxPebbles + maxChunks)]ebiten.Vertex
-	var indexStore [3 * (maxPebbles + maxChunks)]uint16
+	const polygonVertices = 5
+	const polygonIndices = (polygonVertices - 2) * 3
+	var vertexStore [polygonVertices * (maxPebbles + maxChunks)]ebiten.Vertex
+	var indexStore [polygonIndices * (maxPebbles + maxChunks)]uint16
 	verts := vertexStore[:0]
 	indices := indexStore[:0]
 	push := func(x, y, size, rot, r, g, b, a float32) {
-		// Irregular triangle shard.
+		// Five-sided radial debris avoids the conspicuous square pixels of the
+		// previous burst while still batching the entire fragment cloud.
 		base := uint16(len(verts))
-		for k := 0; k < 3; k++ {
-			ang := float64(rot) + float64(k)*2.094 + float64(base%7)*0.35
-			rad := float64(size) * (0.8 + 0.45*math.Sin(float64(base)*3.7+float64(k)*1.3))
+		for k := 0; k < polygonVertices; k++ {
+			ang := float64(rot) + float64(k)*2*math.Pi/polygonVertices + float64(base%7)*0.19
+			rad := float64(size) * (0.72 + 0.31*math.Sin(float64(base)*3.7+float64(k)*1.7))
 			verts = append(verts, ebiten.Vertex{
 				DstX: x + float32(math.Cos(ang)*rad), DstY: y + float32(math.Sin(ang)*rad),
 				SrcX: 0, SrcY: 0, ColorR: r, ColorG: g, ColorB: b, ColorA: a,
 			})
 		}
-		indices = append(indices, base, base+1, base+2)
+		for k := 1; k < polygonVertices-1; k++ {
+			indices = append(indices, base, base+uint16(k), base+uint16(k+1))
+		}
 	}
 	for i := range f.pebbles {
 		p := &f.pebbles[i]
@@ -693,6 +751,12 @@ func (f *miningFX) drawDebris(dst *ebiten.Image, mapPoint func(x, y float32) (fl
 		x, y := mapPoint(f.ringX, f.ringY)
 		if u < 1 {
 			scale := f.depletionScale
+			coronaVertices, coronaIndices := buildDepletionCoronaMesh(x, y, scale, u, uint32(f.pathSeed))
+			dst.DrawTriangles(coronaVertices, coronaIndices, whitePixel(), &ebiten.DrawTrianglesOptions{
+				Blend:          ebiten.BlendLighter,
+				ColorScaleMode: ebiten.ColorScaleModePremultipliedAlpha,
+				AntiAlias:      true,
+			})
 			vector.StrokeCircle(dst, x, y, (10+u*78)*scale, 3.0*(1-u), color.RGBA{R: 90, G: 225, B: 255, A: uint8(170 * (1 - u))}, true)
 			delayed := max(float32(0), (u-.16)/.84)
 			vector.StrokeCircle(dst, x, y, (8+delayed*112)*scale, 2.2*(1-delayed), color.RGBA{R: 255, G: 143, B: 42, A: uint8(190 * (1 - delayed))}, true)
@@ -702,6 +766,41 @@ func (f *miningFX) drawDebris(dst *ebiten.Image, mapPoint func(x, y float32) (fl
 	if f.intake > 0 {
 		drawGlow(dst, shipX, shipY, 26*float32((0.22-f.intake)/0.22)+10, 0.4, 0.95, 1.0, float32(f.intake)*2.2)
 	}
+}
+
+// buildDepletionCoronaMesh creates an irregular radial flash with no textured
+// rectangle, so even a huge asteroid burst has an organic silhouette and
+// cannot reveal sprite corners.
+func buildDepletionCoronaMesh(x, y, scale, progress float32, seed uint32) ([]ebiten.Vertex, []uint16) {
+	const rays = 14
+	alpha := max(float32(0), 1-progress)
+	if alpha <= 0 {
+		return nil, nil
+	}
+	vertices := make([]ebiten.Vertex, 1, rays+1)
+	centerAlpha := alpha * .24
+	vertices[0] = ebiten.Vertex{
+		DstX: x, DstY: y, ColorR: 1 * centerAlpha, ColorG: .28 * centerAlpha,
+		ColorB: .035 * centerAlpha, ColorA: centerAlpha,
+	}
+	radius := (18 + progress*92) * scale
+	for i := 0; i < rays; i++ {
+		h := mixHash(seed ^ uint32(i+1)*0x9e3779b9)
+		angle := float64(i)*2*math.Pi/rays + float64(int(h%101)-50)/900
+		r := radius * (.72 + float32((h/101)%37)/100)
+		edgeAlpha := alpha * (.018 + float32((h/71)%5)/100)
+		vertices = append(vertices, ebiten.Vertex{
+			DstX:   x + float32(math.Cos(angle))*r,
+			DstY:   y + float32(math.Sin(angle))*r,
+			ColorR: 1 * edgeAlpha, ColorG: .36 * edgeAlpha,
+			ColorB: .055 * edgeAlpha, ColorA: edgeAlpha,
+		})
+	}
+	indices := make([]uint16, 0, rays*3)
+	for i := 0; i < rays; i++ {
+		indices = append(indices, 0, uint16(i+1), uint16((i+1)%rays+1))
+	}
+	return vertices, indices
 }
 
 // buildBeamMesh builds the three-layer laser: wide cyan glow, mid beam, and a

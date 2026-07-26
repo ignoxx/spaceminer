@@ -43,7 +43,7 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	uv := (dstPos.xy-Resolution*.5)/max(Resolution.y, 1.0)
 	// This pass is genuinely closer than the ship: it follows the camera much
 	// faster than background clouds and is composited over world objects.
-	p := uv*2.65 + Camera*ForegroundParallax/Resolution.y +
+	p := uv*1.58 + Camera*ForegroundParallax/Resolution.y +
 		vec2(Seed*8.7, Seed*3.9) + vec2(Time*.006, -Time*.004)
 	cloud := foregroundCloud(p)
 	// Keep the large cloud mask continuous. Quantizing this coordinate with
@@ -53,16 +53,18 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 		valueNoise(p*.19+vec2(Seed*7.1, 13.4)),
 		valueNoise(p*.17+vec2(-9.2, Seed*5.3)),
 	) - vec2(.5)
-	islandNoise := valueNoise(p*.36+warp*1.7+vec2(Seed*19.0))
-	island := smoothstep(.55, .76, islandNoise)
-	body := smoothstep(.57, .78, cloud)*island
-	filament := (1.0-smoothstep(.025, .12, abs(cloud-.64)))*island
+	islandNoise := valueNoise(p*.29+warp*1.45+vec2(Seed*19.0))
+	densityNoise := valueNoise(p*.115+vec2(Seed*31.0, -Seed*17.0))
+	density := mix(.72, 1.24, densityNoise)
+	island := smoothstep(.43, .72, islandNoise)
+	body := smoothstep(.51, .78, cloud)*island*density
+	filament := (1.0-smoothstep(.020, .145, abs(cloud-.63)))*island
 	// Dense cores darken the world enough that a ship reads as a silhouette;
 	// colored fringes keep the veil native to its biome.
-	core := smoothstep(.70, .88, cloud)*island
+	core := smoothstep(.69, .89, cloud)*island*density
 	tint := mix(NebulaColorA, NebulaColorB, valueNoise(p*.71+4.2))
 	rgb := tint*(body*.34+filament*.20) + AccentColor*filament*.10
 	rgb = mix(rgb, vec3(.002, .004, .008), core*.62)
-	alpha := clamp(body*.25+filament*.10+core*.18, 0.0, .43)
+	alpha := clamp(body*.27+filament*.11+core*.18, 0.0, .48)
 	return vec4(rgb, alpha*EnvironmentAlpha);
 }

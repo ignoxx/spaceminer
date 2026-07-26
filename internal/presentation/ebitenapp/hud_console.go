@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -20,23 +21,17 @@ type hudReadout struct {
 	hull, maxHull, energy, maxEnergy float64
 	cargo, maxCargo                  uint32
 	radiation                        float64
-	target, targetHP, miningState    string
+	miningState                      string
 }
 
 func (g *game) flightHUDReadout() hudReadout {
-	value := hudReadout{target: "NO TARGET", miningState: "DRIFT"}
+	value := hudReadout{miningState: "DRIFT"}
 	if g.mining != nil {
 		value.hull, value.maxHull = g.mining.Hull, g.mining.MaxHull
 		value.energy, value.maxEnergy = g.mining.Energy, g.mining.MaxEnergy
 		value.radiation = g.mining.RadiationExposure
-		if g.mining.TargetAsteroidId != "" {
-			value.target = g.mining.TargetAsteroidId
-			if asteroid, ok := g.asteroids[value.target]; ok {
-				value.targetHP = fmt.Sprintf("%d/%d", asteroid.state.RemainingHp, asteroid.state.MaxHp)
-			}
-		}
 		if g.mining.MiningIntent {
-			value.miningState = "MINING ARMED"
+			value.miningState = "LASERS ARMED"
 		}
 		if g.mining.MiningActive {
 			value.miningState = "CUTTING"
@@ -55,66 +50,60 @@ func hudFraction(value, maximum float64) float32 {
 	return float32(max(0, min(1, value/maximum)))
 }
 
-// drawStatus composes the essential flight state around the central radar.
-// It deliberately has no rectangular outer panel: the silhouette reads as
-// one ship instrument while leaving space visible between its parts.
+// drawStatus is a compact cockpit instrument rather than a set of dashboard
+// cards. Two articulated system vanes embrace the always-present navigation
+// scope; empty space between them keeps the world visible.
 func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, position movement.Point, biome session.BiomeDefinition) {
 	readout := g.flightHUDReadout()
 	radarDiameter := min(r.height-24, r.width*.36)
 	cx := r.x + r.width/2
 	cy := r.y + 8 + radarDiameter/2
 	radarRadius := radarDiameter / 2
-	innerGap := radarRadius * .77
+	innerGap := radarRadius * .91
 	s := responsiveTextScale(g.settings.TextScale, r.width, 900)
 
 	glass := p.panel
-	glass.A = 205
+	glass.A = 186
+	outer := radarRadius + 178
 	left := []presentation.Point{
-		{X: r.x + 5, Y: cy - 72},
-		{X: cx - innerGap - 28, Y: cy - 103},
-		{X: cx - innerGap + 2, Y: cy + 90},
-		{X: r.x + 36, Y: cy + 70},
+		{X: cx - outer, Y: cy - 55},
+		{X: cx - innerGap - 18, Y: cy - 88},
+		{X: cx - innerGap + 2, Y: cy + 68},
+		{X: cx - outer + 34, Y: cy + 44},
 	}
 	right := []presentation.Point{
-		{X: r.x + r.width - 5, Y: cy - 72},
-		{X: cx + innerGap + 28, Y: cy - 103},
-		{X: cx + innerGap - 2, Y: cy + 90},
-		{X: r.x + r.width - 36, Y: cy + 70},
+		{X: cx + outer, Y: cy - 55},
+		{X: cx + innerGap + 18, Y: cy - 88},
+		{X: cx + innerGap - 2, Y: cy + 68},
+		{X: cx + outer - 34, Y: cy + 44},
 	}
 	fillHUDPolygon(screen, left, glass, p.cyanSoft)
 	fillHUDPolygon(screen, right, glass, p.cyanSoft)
 
-	// A thin eyebrow ties biome, target, and radar into one silhouette without
-	// obscuring the world above it.
-	eyebrow := rectangle{x: cx - radarRadius*.72, y: r.y, width: radarRadius * 1.44, height: 34}
-	vector.FillRect(screen, eyebrow.x, eyebrow.y, eyebrow.width, eyebrow.height, glass, false)
-	vector.StrokeLine(screen, eyebrow.x+8, eyebrow.y+eyebrow.height, eyebrow.x+eyebrow.width-8, eyebrow.y+eyebrow.height, 1, p.cyanSoft, true)
-	drawTextCentered(screen, biome.Name, float64(cx), float64(eyebrow.y+4), .82*s, p.cyan)
+	// The biome reads like etched scope telemetry, not a title card.
+	vector.StrokeLine(screen, cx-48, r.y+6, cx-18, r.y+6, 1, p.cyanSoft, true)
+	vector.StrokeLine(screen, cx+18, r.y+6, cx+48, r.y+6, 1, p.cyanSoft, true)
+	drawTextCentered(screen, strings.ToUpper(biome.Name), float64(cx), float64(r.y), .52*s, p.cyan)
 
 	hullFraction := hudFraction(readout.hull, readout.maxHull)
 	energyFraction := hudFraction(readout.energy, readout.maxEnergy)
 	cargoFraction := hudFraction(float64(readout.cargo), float64(readout.maxCargo))
-	drawSegmentedArc(screen, cx, cy, radarRadius+6, 2.33, 3.95, 13, 7, hullFraction, p.amber, p.cyanSoft)
-	drawSegmentedArc(screen, cx, cy, radarRadius+6, -0.81, 0.81, 13, 7, energyFraction, p.cyan, p.cyanSoft)
+	drawSegmentedArc(screen, cx, cy, radarRadius+8, 2.28, 4.00, 17, 5, hullFraction, p.amber, p.cyanSoft)
+	drawSegmentedArc(screen, cx, cy, radarRadius+8, -0.86, 0.86, 17, 5, energyFraction, p.cyan, p.cyanSoft)
 
-	leftX := r.x + 28
-	rightX := r.x + r.width - 28
-	drawReadout(screen, leftX, cy-50, "HULL", readout.hull, readout.maxHull, p.amber, false, s)
-	drawReadout(screen, rightX, cy-50, "ENERGY", readout.energy, readout.maxEnergy, p.cyan, true, s)
-	drawText(screen, radiationStatus(position, g.content.world, readout.radiation, g.shipRadiationResistance()), float64(leftX), float64(cy+23), .58*s, p.muted)
-	drawTextRight(screen, fmt.Sprintf("%d CR", g.credits), float64(rightX), float64(cy+23), .68*s, p.text)
+	leftX := cx - outer + 22
+	rightX := cx + outer - 22
+	drawReadout(screen, leftX, cy-42, "HULL", readout.hull, readout.maxHull, p.amber, false, s)
+	drawReadout(screen, rightX, cy-42, "ENERGY", readout.energy, readout.maxEnergy, p.cyan, true, s)
+	radiation := radiationStatus(position, g.content.world, readout.radiation, g.shipRadiationResistance())
+	drawText(screen, elide(radiation, 26), float64(leftX), float64(cy+28), .51*s, p.muted)
+	drawTextRight(screen, fmt.Sprintf("%d  CREDITS", g.credits), float64(rightX), float64(cy+28), .56*s, p.text)
 
-	bridgeWidth := radarDiameter * .78
-	bridge := rectangle{x: cx - bridgeWidth/2, y: r.y + r.height - 41, width: bridgeWidth, height: 33}
+	bridgeWidth := radarDiameter * .72
+	bridge := rectangle{x: cx - bridgeWidth/2, y: r.y + r.height - 37, width: bridgeWidth, height: 29}
 	drawCargoBridge(screen, bridge, cargoFraction, readout.cargo, readout.maxCargo, p, s)
 
-	target := readout.target
-	if readout.targetHP != "" {
-		target += "  " + readout.targetHP
-	}
-	targetY := bridge.y - 24
-	drawTextCentered(screen, target, float64(cx), float64(targetY), .72*s, p.text)
-	drawTextCentered(screen, readout.miningState, float64(cx), float64(targetY+17), .58*s, p.cyan)
+	drawTextCentered(screen, readout.miningState, float64(cx), float64(bridge.y-18), .5*s, p.cyan)
 	if g.miningRejection != "" {
 		drawTextCentered(screen, "BLOCKED  "+g.miningRejection, float64(cx), float64(r.y+r.height-7), .56*s, p.amber)
 	}

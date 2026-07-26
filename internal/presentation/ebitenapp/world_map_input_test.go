@@ -11,25 +11,18 @@ import (
 	"github.com/ignoxx/spaceminer/internal/session"
 )
 
-func TestWorldMapCoordinateButtonsStartTheCorrectTextInput(t *testing.T) {
+func TestWorldMapUsesOneSavedLocationAction(t *testing.T) {
 	g := &game{
 		session:      &gameclient.GameSession{Initial: session.InitialState{World: session.WorldSnapshot{PlayerShipID: "me"}}},
 		playerShipID: "me", width: 1280, height: 720, settings: DefaultSettings(), worldMapOpen: true,
 		personalMap: exploration.NewMap(), content: sessionContent{world: session.WorldDefinition{}},
 	}
 	mapLayout := worldMapPanelLayout(layoutFor(g.width, g.height, g.settings.UIScale).Map)
-	if err := g.handleWorldMapClick(int(mapLayout.AddMarker.x+2), int(mapLayout.AddMarker.y+2)); err != nil {
-		t.Fatal(err)
-	}
-	if !g.mapMarkerTyping || g.mapMarkerKind != mapCoordinateMarker {
-		t.Fatalf("marker action state typing=%v kind=%v", g.mapMarkerTyping, g.mapMarkerKind)
-	}
-	g.cancelMapMarkerInput()
-	if err := g.handleWorldMapClick(int(mapLayout.AddDestination.x+2), int(mapLayout.AddDestination.y+2)); err != nil {
+	if err := g.handleWorldMapClick(int(mapLayout.SaveLocation.x+2), int(mapLayout.SaveLocation.y+2)); err != nil {
 		t.Fatal(err)
 	}
 	if !g.mapMarkerTyping || g.mapMarkerKind != mapCoordinateDestination {
-		t.Fatalf("destination action state typing=%v kind=%v", g.mapMarkerTyping, g.mapMarkerKind)
+		t.Fatalf("saved-location action state typing=%v kind=%v", g.mapMarkerTyping, g.mapMarkerKind)
 	}
 }
 
@@ -139,5 +132,31 @@ func TestSortedCoordinatesUseStableIdentityTieBreak(t *testing.T) {
 	got := sortedCoordinates(values)
 	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "z" {
 		t.Fatalf("unstable duplicate-label ordering: %+v", got)
+	}
+}
+
+func TestWorldMapIconHitAndResetView(t *testing.T) {
+	point := movement.Point{X: 400, Y: -200}
+	g := &game{
+		width: 1280, height: 720, settings: DefaultSettings(),
+		personalMap: exploration.Map{
+			Markers:      map[string]exploration.SavedCoordinate{"camp": {ID: "camp", Label: "Camp", Point: point}},
+			Destinations: map[string]exploration.SavedCoordinate{},
+		},
+		content: sessionContent{world: session.WorldDefinition{}},
+	}
+	panel := worldMapPanelLayout(layoutFor(g.width, g.height, 1).Map)
+	g.resetWorldMapView()
+	x, y, visible := projectMapPoint(point, g.mapViewCenter, g.mapViewRadius, panel.MapArea)
+	if !visible {
+		t.Fatal("saved location not visible in reset fit")
+	}
+	if id, hit := g.worldMapCoordinateIconAt(x, y, panel); !hit || id != "camp" {
+		t.Fatalf("icon hit = %q, %v", id, hit)
+	}
+	g.mapViewRadius = 999999
+	g.resetWorldMapView()
+	if g.mapViewRadius >= 999999 {
+		t.Fatal("fit reset did not restore explored bounds")
 	}
 }

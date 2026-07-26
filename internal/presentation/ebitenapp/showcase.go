@@ -185,29 +185,31 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 	}
 	for _, fx := range g.miningFXs {
 		stage := fx.stage
-		from := presentation.Point{X: fx.shipX, Y: fx.shipY}
+		fromCenter := presentation.Point{X: fx.shipX, Y: fx.shipY}
 		if shipFX := g.shipFXs[fx.shipID]; shipFX != nil {
-			from.Y += shipFX.bobOffset(ship.Size)
+			fromCenter.Y += shipFX.bobOffset(ship.Size)
 		}
+		hardpoints, hardpointCount := miningLaserHardpoints(ship.ID, 0, ship.Size, fx.beamCount)
 		to := presentation.Point{X: fx.astX, Y: fx.astY}
 		if !g.settings.ReducedEffects && fx.mining {
 			sx, sy := fx.shakeOffset(g.effectTime, fx.stage)
 			to.X += sx
 			to.Y += sy
 		}
-		dx, dy := to.X-from.X, to.Y-from.Y
-		if l := float32(math.Hypot(float64(dx), float64(dy))); l > 1 {
-			from.X += dx / l * ship.Size * 0.34
-			from.Y += dy / l * ship.Size * 0.34
-		}
 		if !g.settings.ReducedEffects {
 			fx.drawSurfaceHeat(g.worldSurface, to.X, to.Y, fx.radius, stage, fxTime)
 		}
 		if fx.beamAlpha > 0.02 {
-			ix, iy := fx.impactAt(fxTime, fx.radius)
-			fx.drawBeam(g.worldSurface, from.X, from.Y, to.X+ix, to.Y+iy, fx.radius, fxTime, float32(fx.beamAlpha))
+			for head := 0; head < hardpointCount; head++ {
+				ix, iy := fx.impactAtHead(fxTime, fx.radius, head)
+				from := presentation.Point{
+					X: fromCenter.X + hardpoints[head][0],
+					Y: fromCenter.Y + hardpoints[head][1],
+				}
+				fx.drawBeam(g.worldSurface, from.X, from.Y, to.X+ix, to.Y+iy, fx.radius, fxTime+float64(head)*.17, float32(fx.beamAlpha))
+			}
 		}
-		fx.drawDebris(g.worldSurface, identity, from.X, from.Y)
+		fx.drawDebris(g.worldSurface, identity, fromCenter.X, fromCenter.Y)
 	}
 	for i := 0; i < fixture.CrowdSize; i++ {
 		at, shipAngle := showcaseCrowdShip(i, fixture.CrowdSize)
@@ -251,13 +253,13 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 func showcaseBackgroundBiomes() []session.BiomeDefinition {
 	return []session.BiomeDefinition{
 		{ID: "safe_belt", Name: "Safe Belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360},
-		{ID: "crystal_reach", Name: "Crystal Reach", MinDistance: 6000, MaxDistance: 9000, ArcDegrees: 360},
-		{ID: "ember_expanse", Name: "Ember Expanse", MinDistance: 9000, MaxDistance: 12000, ArcDegrees: 360},
-		{ID: "iron_frontier", Name: "Iron Frontier", MinDistance: 12000, MaxDistance: 17000, ArcDegrees: 360},
-		{ID: "ion_bloom", Name: "Ion Bloom", MinDistance: 17000, MaxDistance: 23000, ArcDegrees: 360},
-		{ID: "ashfall_verge", Name: "Ashfall Verge", MinDistance: 23000, MaxDistance: 30000, ArcDegrees: 360},
-		{ID: "verdigris_shoals", Name: "Verdigris Shoals", MinDistance: 30000, MaxDistance: 38000, ArcDegrees: 360},
-		{ID: "eventide_halo", Name: "Eventide Halo", MinDistance: 38000, MaxDistance: 1e9, ArcDegrees: 360},
+		{ID: "crystal_reach", Name: "Crystal Reach", MinDistance: 6000, MaxDistance: 13000, ArcDegrees: 360},
+		{ID: "ember_expanse", Name: "Ember Expanse", MinDistance: 13000, MaxDistance: 21000, ArcDegrees: 360},
+		{ID: "iron_frontier", Name: "Iron Frontier", MinDistance: 21000, MaxDistance: 30000, ArcDegrees: 360},
+		{ID: "ion_bloom", Name: "Ion Bloom", MinDistance: 30000, MaxDistance: 40000, ArcDegrees: 360},
+		{ID: "ashfall_verge", Name: "Ashfall Verge", MinDistance: 40000, MaxDistance: 51000, ArcDegrees: 360},
+		{ID: "verdigris_shoals", Name: "Verdigris Shoals", MinDistance: 51000, MaxDistance: 63000, ArcDegrees: 360},
+		{ID: "eventide_halo", Name: "Eventide Halo", MinDistance: 63000, MaxDistance: 1e9, ArcDegrees: 360},
 	}
 }
 

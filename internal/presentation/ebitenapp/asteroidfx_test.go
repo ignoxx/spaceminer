@@ -135,9 +135,9 @@ func TestDecorativeBeltStonesAreStableSmallAndPresentationOnly(t *testing.T) {
 	if !reflect.DeepEqual(first, second) {
 		t.Fatalf("belt stones changed: %+v != %+v", first, second)
 	}
-	seenFar, seenNear, seenCheap, seenSprite := false, false, false, false
+	seenFar, seenNear := false, false
 	for _, stone := range first[:firstCount] {
-		if stone.size > 82 || stone.size <= 0 {
+		if stone.size > 76 || stone.size < 7 {
 			t.Fatalf("decorative stone size %.1f is outside the authored belt range", stone.size)
 		}
 		if stone.offsetX == 0 && stone.offsetY == 0 {
@@ -145,14 +145,12 @@ func TestDecorativeBeltStonesAreStableSmallAndPresentationOnly(t *testing.T) {
 		}
 		seenFar = seenFar || stone.depth < 1
 		seenNear = seenNear || stone.depth > 1
-		seenCheap = seenCheap || stone.kind != beltStoneSprite
-		seenSprite = seenSprite || stone.kind == beltStoneSprite
+		if stone.kind != beltStoneSprite {
+			t.Fatalf("decorative body is a primitive rather than an asteroid sprite: %+v", stone)
+		}
 	}
 	if !seenFar || !seenNear {
 		t.Fatalf("stones do not span depth bands: %+v", first[:firstCount])
-	}
-	if !seenCheap || !seenSprite {
-		t.Fatalf("belt lacks a cheap-shard/sprite mix: %+v", first[:firstCount])
 	}
 	if got, count := decorativeBeltStones(&spaceminerpb.AsteroidState{AsteroidId: "no-field"}); count != 0 {
 		t.Fatalf("asteroid without an authoritative field created belt stones: %+v", got)
@@ -191,21 +189,26 @@ func TestAsteroidDamageChipsTrackDamagePersistAndResetOnRespawn(t *testing.T) {
 	}
 }
 
-func TestDepletedAsteroidHuskIsFragmentedStableAndOnlyForZeroHP(t *testing.T) {
+func TestDepletedAsteroidStudsAreVariedStableAndOnlyForZeroHP(t *testing.T) {
 	state := &spaceminerpb.AsteroidState{AsteroidId: "husk-rock", MaxHp: 100, RemainingHp: 0}
-	first, count := depletedAsteroidHusk(state)
-	second, secondCount := depletedAsteroidHusk(state)
-	if count < 7 || count > 9 || count != secondCount || !reflect.DeepEqual(first, second) {
-		t.Fatalf("invalid deterministic husk count=%d/%d first=%+v second=%+v", count, secondCount, first, second)
+	first, count := depletedAsteroidStuds(state)
+	second, secondCount := depletedAsteroidStuds(state)
+	if count < 8 || count > 12 || count != secondCount || !reflect.DeepEqual(first, second) {
+		t.Fatalf("invalid deterministic stud count=%d/%d first=%+v second=%+v", count, secondCount, first, second)
 	}
+	sizes := map[float32]bool{}
 	for _, fragment := range first[:count] {
 		if fragment.kind != beltStoneSprite || fragment.offsetX == 0 && fragment.offsetY == 0 {
-			t.Fatalf("husk fragment does not leave a hollow center: %+v", fragment)
+			t.Fatalf("depletion stud is not an offset asteroid sprite: %+v", fragment)
 		}
+		sizes[fragment.size] = true
+	}
+	if len(sizes) < 2 {
+		t.Fatalf("depletion studs do not vary in size: %+v", first[:count])
 	}
 	state.RemainingHp = 1
-	if _, count := depletedAsteroidHusk(state); count != 0 {
-		t.Fatalf("live asteroid produced %d husk fragments", count)
+	if _, count := depletedAsteroidStuds(state); count != 0 {
+		t.Fatalf("live asteroid produced %d depletion studs", count)
 	}
 }
 

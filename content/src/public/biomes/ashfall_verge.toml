@@ -4,8 +4,8 @@ background = "images/biomes/ashfall_verge.png"
 exploration_significance = "A lightless outer ring crossed by slow rivers of stellar ash"
 radiation = 3
 radiation_damage_per_second = 2.5
-min_distance = 23000
-max_distance = 30000
+min_distance = 40000
+max_distance = 51000
 direction_degrees = 0
 arc_degrees = 360
 

@@ -58,6 +58,32 @@ func TestMiningBeamCountReflectsAuthoredMiningCapability(t *testing.T) {
 	}
 }
 
+func TestMiningLaserHardpointsStayFixedToDirectionalShipFrames(t *testing.T) {
+	right, count := miningLaserHardpoints("starter", 0, 160, 1)
+	if count != 1 || right[0][0] < 50 || math.Abs(float64(right[0][1])) > .001 {
+		t.Fatalf("right-facing nose socket = %+v count=%d", right[0], count)
+	}
+	up, _ := miningLaserHardpoints("starter", spriteSheetFrames/4, 160, 1)
+	if up[0][1] > -50 || math.Abs(float64(up[0][0])) > .001 {
+		t.Fatalf("up-facing nose socket = %+v", up[0])
+	}
+	again, _ := miningLaserHardpoints("starter", 0, 160, 1)
+	if right != again {
+		t.Fatalf("fixed hardpoint moved between calls: %+v != %+v", right, again)
+	}
+}
+
+func TestMiningLaserHardpointsExpressShipProfilesAndBeamCount(t *testing.T) {
+	hauler, count := miningLaserHardpoints("prototype_hauler", 0, 190, 2)
+	if count != 2 || hauler[0][1] >= 0 || hauler[1][1] <= 0 || hauler[0][0] != hauler[1][0] {
+		t.Fatalf("hauler shoulder sockets = %+v count=%d", hauler, count)
+	}
+	miner, count := miningLaserHardpoints("prototype_deep_miner", 0, 174, 3)
+	if count != 3 || miner[0][0] <= miner[1][0] || miner[1][1] >= 0 || miner[2][1] <= 0 {
+		t.Fatalf("deep miner cutter sockets = %+v count=%d", miner, count)
+	}
+}
+
 func TestBiomeMiningStylesAreDistinct(t *testing.T) {
 	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier", "ion_bloom", "ashfall_verge", "verdigris_shoals", "eventide_halo"}
 	seen := map[miningVisualStyle]string{}
@@ -253,6 +279,45 @@ func TestMiningFXDepletionBurstScalesWithAsteroidSizeAndClearsCuts(t *testing.T)
 	}
 	if large.chunks[0].size <= small.chunks[0].size {
 		t.Fatalf("large asteroid chunk %.2f <= small %.2f", large.chunks[0].size, small.chunks[0].size)
+	}
+}
+
+func TestDepletionCoronaIsRadialIrregularAndFadesWithoutAQuad(t *testing.T) {
+	vertices, indices := buildDepletionCoronaMesh(50, 60, 1.4, .25, 42)
+	if len(vertices) != 15 || len(indices) != 42 {
+		t.Fatalf("corona geometry vertices=%d indices=%d", len(vertices), len(indices))
+	}
+	radii := map[int]bool{}
+	for _, vertex := range vertices[1:] {
+		radius := int(math.Round(math.Hypot(float64(vertex.DstX-50), float64(vertex.DstY-60))))
+		radii[radius] = true
+		if vertex.ColorA >= vertices[0].ColorA {
+			t.Fatal("corona edge is not softer than its center")
+		}
+	}
+	if len(radii) < 4 {
+		t.Fatalf("corona perimeter is too regular: %v", radii)
+	}
+	if vertices, indices := buildDepletionCoronaMesh(0, 0, 1, 1, 1); vertices != nil || indices != nil {
+		t.Fatal("finished corona retained geometry")
+	}
+}
+
+func TestMiningGlowTextureHasFullyTransparentBorder(t *testing.T) {
+	source := newSoftDotSource()
+	bounds := source.Bounds()
+	for x := bounds.Min.X; x < bounds.Max.X; x++ {
+		if source.RGBAAt(x, bounds.Min.Y).A != 0 || source.RGBAAt(x, bounds.Max.Y-1).A != 0 {
+			t.Fatalf("glow has visible horizontal border at x=%d", x)
+		}
+	}
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		if source.RGBAAt(bounds.Min.X, y).A != 0 || source.RGBAAt(bounds.Max.X-1, y).A != 0 {
+			t.Fatalf("glow has visible vertical border at y=%d", y)
+		}
+	}
+	if source.RGBAAt(bounds.Dx()/2, bounds.Dy()/2).A < 240 {
+		t.Fatal("glow center lost its bright core")
 	}
 }
 

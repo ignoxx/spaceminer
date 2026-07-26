@@ -445,6 +445,10 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	}
 	space += stars
 	space *= EnvironmentAlpha
+	// The seam between radial biomes is a real stretch of dark travel space,
+	// not an effect that disappears with the throttle. When the ship coasts,
+	// retain a restrained pinprick field while the long streaks decelerate.
+	space += stars * (1.0-EnvironmentAlpha) * 0.085
 	space += ftlStars(pixel)
 
 	// Keep edges subtly dark so the HUD remains readable without flattening

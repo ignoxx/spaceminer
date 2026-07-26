@@ -38,6 +38,13 @@ type asteroidUniformKey struct {
 	appearance        uint8
 }
 
+type asteroidSurfaceKey struct {
+	logicalAsset, familyID, biomeID string
+	appearance                      uint8
+	base, normal                    *ebiten.Image
+	shader                          *ebiten.Shader
+}
+
 type beltStone struct {
 	offsetX, offsetY float32
 	size             float32
@@ -49,9 +56,7 @@ type beltStone struct {
 type beltStoneKind uint8
 
 const (
-	beltStoneTriangle beltStoneKind = iota
-	beltStoneQuad
-	beltStoneSprite
+	beltStoneSprite beltStoneKind = iota
 )
 
 func stableVisualHash(value string) uint32 {
@@ -176,20 +181,15 @@ func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([30]beltStone, int
 		if (mixSeed/11)%5 == 0 {
 			depth = 1.05 + float32((mixSeed/41)%20)/100
 		}
-		// Most visual mass is made from cheap batchable shards. Only the rare
-		// medium and large bodies need the full normal-mapped asteroid shader.
-		kind := beltStoneTriangle
-		size := float32(3 + (mixSeed/13)%14)
-		switch mixSeed % 10 {
-		case 7, 8:
-			kind = beltStoneQuad
-			size = float32(10 + (mixSeed/17)%17)
-		case 9:
-			kind = beltStoneSprite
-			size = float32(24 + (mixSeed/17)%35)
-			if mixSeed%29 == 0 {
-				size = float32(59 + (mixSeed/23)%24)
-			}
+		// Every belt body uses the authored asteroid silhouette. The old
+		// triangles and quads read as abstract HUD debris rather than a belt.
+		// Most remain tiny; occasional medium bodies give the belt rhythm.
+		size := float32(7 + (mixSeed/13)%15)
+		switch mixSeed % 12 {
+		case 9, 10:
+			size = float32(22 + (mixSeed/17)%25)
+		case 11:
+			size = float32(42 + (mixSeed/23)%35)
 		}
 		stones[i] = beltStone{
 			offsetX:    c*along + nx*across,
@@ -197,7 +197,7 @@ func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([30]beltStone, int
 			size:       size,
 			visualHash: mixSeed ^ seed,
 			depth:      depth,
-			kind:       kind,
+			kind:       beltStoneSprite,
 		}
 	}
 	return stones, count
@@ -219,43 +219,40 @@ func asteroidDamageChips(state *spaceminerpb.AsteroidState) ([10]beltStone, int)
 		h := seed ^ uint32(i+1)*0x85ebca6b
 		angle := float64(h%6283) / 1000
 		distance := size * (.54 + float32((h/17)%45)/100)
-		kind := beltStoneTriangle
-		if h%4 == 0 {
-			kind = beltStoneQuad
-		}
 		chips[i] = beltStone{
 			offsetX:    float32(math.Cos(angle)) * distance,
 			offsetY:    float32(math.Sin(angle)) * distance,
-			size:       3 + float32((h/29)%12),
+			size:       7 + float32((h/29)%16),
 			visualHash: h,
 			depth:      .92 + float32((h/47)%17)/100,
-			kind:       kind,
+			kind:       beltStoneSprite,
 		}
 	}
 	return chips, count
 }
 
-// depletedAsteroidHusk is a deterministic, hollow cluster rather than an
-// intact dead node. It keeps depletion readable while respecting the GDC's
-// requirement that a zero-HP asteroid disintegrates.
-func depletedAsteroidHusk(state *spaceminerpb.AsteroidState) ([9]beltStone, int) {
+// depletedAsteroidStuds are the material thrown free around the coal-black
+// residual core. The core itself remains intact and unmistakably exhausted;
+// these deterministic bodies persist until the authoritative respawn restores
+// full HP, at which point they disappear without extra replicated state.
+func depletedAsteroidStuds(state *spaceminerpb.AsteroidState) ([12]beltStone, int) {
 	if state == nil || state.GetRemainingHp() != 0 {
-		return [9]beltStone{}, 0
+		return [12]beltStone{}, 0
 	}
 	seed := stableVisualHash(state.GetAsteroidId() + "\x00husk")
 	size := asteroidDisplaySize(state)
-	count := 7 + int(seed%3)
-	var fragments [9]beltStone
+	count := 8 + int(seed%5)
+	var fragments [12]beltStone
 	for i := 0; i < count; i++ {
 		h := seed ^ uint32(i+1)*0xc2b2ae35
 		angle := float64(h%6283) / 1000
-		distance := size * (.20 + float32((h/19)%17)/100)
+		distance := size * (.57 + float32((h/19)%42)/100)
 		fragments[i] = beltStone{
 			offsetX:    float32(math.Cos(angle)) * distance,
 			offsetY:    float32(math.Sin(angle)) * distance,
-			size:       size * (.16 + float32((h/31)%10)/100),
+			size:       max(8, size*(.055+float32((h/31)%12)/100)),
 			visualHash: h,
-			depth:      1,
+			depth:      .90 + float32((h/43)%21)/100,
 			kind:       beltStoneSprite,
 		}
 	}
@@ -289,17 +286,29 @@ func (g *game) drawAsteroidSpriteHashed(screen *ebiten.Image, at presentation.Po
 	if base == nil || normal == nil || shader == nil {
 		return false
 	}
-	bounds := base.Bounds()
+	key := asteroidSurfaceKey{
+		logicalAsset: logicalAsset, familyID: familyID, biomeID: biomeID,
+		appearance: uint8(appearance + .5), base: base, normal: normal, shader: shader,
+	}
+	surface := g.assets.asteroidSurfaces[key]
+	if surface == nil {
+		bounds := base.Bounds()
+		surface = ebiten.NewImage(bounds.Dx(), bounds.Dy())
+		op := &ebiten.DrawRectShaderOptions{}
+		op.Images[0], op.Images[1] = base, normal
+		op.Uniforms = g.assets.asteroidShaderUniforms(familyID, biomeID, appearance)
+		surface.DrawRectShader(bounds.Dx(), bounds.Dy(), shader, op)
+		g.assets.asteroidSurfaces[key] = surface
+	}
+	bounds := surface.Bounds()
 	scale := float64(size) / float64(max(bounds.Dx(), bounds.Dy()))
 	angle := float64(visualHash%6283) / 1000
-	op := &ebiten.DrawRectShaderOptions{}
-	op.Images[0], op.Images[1] = base, normal
-	op.Uniforms = g.assets.asteroidShaderUniforms(familyID, biomeID, appearance)
+	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 	op.GeoM.Translate(-float64(bounds.Dx())/2, -float64(bounds.Dy())/2)
 	op.GeoM.Rotate(angle)
 	op.GeoM.Scale(scale, scale)
 	op.GeoM.Translate(float64(at.X), float64(at.Y))
-	screen.DrawRectShader(bounds.Dx(), bounds.Dy(), shader, op)
+	screen.DrawImage(surface, op)
 	return true
 }
 
