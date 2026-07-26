@@ -14,6 +14,8 @@ from mathutils import Vector
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "assets" / "images" / "stations"
 OUTPUT.mkdir(parents=True, exist_ok=True)
+MODEL_OUTPUT = ROOT / "assets" / "models" / "stations"
+MODEL_OUTPUT.mkdir(parents=True, exist_ok=True)
 
 
 def material(name, color, metallic=0.0, roughness=0.5, emission=None, strength=0.0):
@@ -106,20 +108,20 @@ amber = material("dock amber", (0.34, 0.09, 0.015), metallic=0.2, roughness=0.3,
 # A vertical deep-space city: a long armored spine with an inhabited crown,
 # staggered docking terraces, and a tapered reactor keel. The deliberate
 # asymmetry keeps it from reading as a wheel or generic orbital platform.
-cylinder("central spine", (0, 0, 0.0), 0.62, 10.8, hull, vertices=48)
-cone("reactor keel", (0, 0, -6.15), 0.18, 1.12, 2.1, armor, vertices=48)
-cone("command crown", (0, 0, 5.85), 1.72, 0.62, 1.9, armor, vertices=48)
-cylinder("crown lantern", (0, 0, 6.92), 0.34, 0.32, cyan, vertices=32)
-cylinder("antenna mast", (0, 0, 7.72), 0.10, 1.35, trim, vertices=20)
-cylinder("antenna beacon", (0, 0, 8.43), 0.18, 0.18, amber, vertices=20)
+cylinder("central spine", (0, 0, 0.0), 0.68, 14.2, hull, vertices=48)
+cone("reactor keel", (0, 0, -8.15), 0.12, 1.18, 2.7, armor, vertices=48)
+cone("command crown", (0, 0, 7.55), 1.46, 0.48, 2.0, armor, vertices=48)
+cylinder("crown lantern", (0, 0, 8.66), 0.28, 0.42, cyan, vertices=32)
+cylinder("antenna mast", (0, 0, 9.62), 0.09, 1.55, trim, vertices=20)
+cylinder("antenna beacon", (0, 0, 10.46), 0.16, 0.20, amber, vertices=20)
 
 # Habitat and industrial decks widen and narrow down the tower.
 deck_specs = (
-    ("command habitat", 4.35, 1.55, 0.62, armor, 1.92, 0.16, cyan),
-    ("upper habitation", 2.75, 2.05, 0.74, armor, 2.48, 0.18, cyan),
-    ("cargo exchange", 0.55, 1.74, 0.92, trim, 2.22, 0.20, amber),
-    ("foundry habitat", -1.85, 1.58, 0.76, armor, 2.02, 0.17, cyan),
-    ("reactor shield", -4.05, 1.24, 0.78, hull, 1.62, 0.16, amber),
+    ("command habitat", 6.15, 1.18, 0.72, armor, 1.48, 0.10, cyan),
+    ("upper habitation", 3.75, 1.48, 0.88, armor, 1.78, 0.12, cyan),
+    ("cargo exchange", 0.85, 1.38, 1.02, trim, 1.72, 0.13, amber),
+    ("foundry habitat", -2.25, 1.28, 0.88, armor, 1.62, 0.11, cyan),
+    ("reactor shield", -5.45, 1.08, 0.92, hull, 1.42, 0.10, amber),
 )
 for name, z, radius, depth, deck_mat, ring_radius, ring_thickness, light_mat in deck_specs:
     cylinder(name, (0, 0, z), radius, depth, deck_mat, vertices=64)
@@ -129,13 +131,13 @@ for name, z, radius, depth, deck_mat, ring_radius, ring_thickness, light_mat in 
 # Staggered docking terraces create a stepped silhouette instead of four-way
 # symmetry. Each dock has a lit approach trench and split capture jaws.
 docks = (
-    ("north commercial dock", 2.85, 0.10, 4.55, 0.52),
-    ("east cargo dock", 0.42, math.radians(116), 5.4, 0.68),
-    ("lower refinery dock", -2.15, math.radians(205), 4.0, 0.48),
+    ("upper commercial dock", 4.05, math.radians(8), 4.30, 0.44),
+    ("deep cargo dock", 0.72, math.radians(122), 5.05, 0.56),
+    ("lower refinery dock", -3.85, math.radians(216), 3.65, 0.42),
 )
 for dock_index, (name, z, angle, length, width) in enumerate(docks):
     c, s = math.cos(angle), math.sin(angle)
-    center_distance = 1.35 + length * 0.48
+    center_distance = 1.08 + length * 0.48
     box(
         name,
         (c * center_distance, s * center_distance, z),
@@ -152,7 +154,7 @@ for dock_index, (name, z, angle, length, width) in enumerate(docks):
         rotation=(0, 0, angle),
         bevel_width=0.045,
     )
-    tip = 1.35 + length
+    tip = 1.08 + length
     for side in (-1, 1):
         box(
             f"{name} capture jaw {side}",
@@ -173,9 +175,33 @@ for dock_index, (name, z, angle, length, width) in enumerate(docks):
             bevel_width=0.02,
         )
 
-# Vertical armor ribs and service pods add readable scale to the tall spine.
+# Long architectural ribs make the silhouette read as one inhabited tower,
+# rather than a collection of floating rings.
+for rib_index, angle in enumerate((0.32, 1.88, 3.42, 4.96)):
+    c, s = math.cos(angle), math.sin(angle)
+    box(
+        f"continuous armor rib {rib_index}",
+        (c * 0.92, s * 0.92, 0.15),
+        (0.20, 0.34, 6.45),
+        armor if rib_index % 2 == 0 else trim,
+        rotation=(0, 0, angle),
+        bevel_width=0.07,
+    )
+    for window_index in range(15):
+        z = -5.9 + window_index * 0.84
+        box(
+            f"rib window {rib_index} {window_index}",
+            (c * 1.28, s * 1.28, z),
+            (0.065, 0.065, 0.13),
+            cyan if (window_index + rib_index) % 4 else amber,
+            rotation=(0, 0, angle),
+            bevel_width=0.015,
+        )
+
+# Offset service towers and heavy equipment break the shaft into readable
+# districts while preserving the long vertical mass.
 for index, (angle, z, height) in enumerate(
-    ((0.42, 3.6, 1.9), (2.28, 1.5, 2.4), (4.35, -0.75, 2.1), (0.95, -3.2, 1.7))
+    ((0.42, 5.1, 2.2), (2.28, 2.0, 2.8), (4.35, -1.25, 2.5), (0.95, -4.8, 2.1))
 ):
     c, s = math.cos(angle), math.sin(angle)
     box(
@@ -195,6 +221,18 @@ for index, (angle, z, height) in enumerate(
             bevel_width=0.02,
         )
 
+# Two asymmetric vertical annexes give the station real depth and a city-like
+# profile without widening it into another orbital wheel.
+box("habitation annex", (-1.72, 0.18, 2.8), (0.52, 0.70, 2.75), armor, rotation=(0, 0, -0.12), bevel_width=0.15)
+box("habitation annex cap", (-1.72, 0.18, 5.72), (0.70, 0.84, 0.22), trim, rotation=(0, 0, -0.12), bevel_width=0.08)
+box("industrial annex", (1.52, -0.38, -3.45), (0.60, 0.72, 2.20), hull, rotation=(0, 0, 0.18), bevel_width=0.15)
+for annex_index in range(6):
+    z = 0.65 + annex_index * 0.83
+    box(f"habitation annex window {annex_index}", (-2.29, -0.06, z), (0.06, 0.16, 0.17), cyan, bevel_width=0.015)
+for annex_index in range(5):
+    z = -5.05 + annex_index * 0.78
+    box(f"industrial annex furnace {annex_index}", (2.08, -0.64, z), (0.06, 0.16, 0.15), amber, bevel_width=0.015)
+
 world = bpy.data.worlds.new("deep space")
 scene.world = world
 world.use_nodes = True
@@ -213,14 +251,16 @@ fill.data.energy = 700
 fill.data.size = 6
 fill.data.color = (1.0, 0.16, 0.035)
 
-bpy.ops.object.camera_add(location=(13.8, -17.5, 7.4))
+bpy.ops.object.camera_add(location=(14.8, -19.5, 6.4))
 camera = bpy.context.object
 scene.camera = camera
 camera.data.type = "ORTHO"
-camera.data.ortho_scale = 20.5
-direction = Vector((0, 0, 0.45)) - camera.location
+camera.data.ortho_scale = 24.0
+direction = Vector((0, 0, 0.2)) - camera.location
 camera.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
+# Keep a real editable Blender model alongside the deterministic paired renders.
+bpy.ops.wm.save_as_mainfile(filepath=str(MODEL_OUTPUT / "central.blend"))
 scene.render.filepath = str(OUTPUT / "central.png")
 bpy.ops.render.render(write_still=True)
 
