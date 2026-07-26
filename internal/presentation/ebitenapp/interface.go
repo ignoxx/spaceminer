@@ -15,6 +15,8 @@ type interfaceLayout struct {
 	Scale                                                     float32
 	Status, Chat, Minimap, Map, Diagnostics, Station, Profile rectangle
 	Controls, Notifications                                   rectangle
+	ChatToggle, MinimapToggle, MapButton, SettingsButton      rectangle
+	ControlsButton                                            rectangle
 }
 
 type worldMapLayout struct {
@@ -70,6 +72,46 @@ func controlsAccessRect(status rectangle) rectangle {
 	return rectangle{x: x, y: station.y, width: status.x + status.width - 24 - x, height: station.height}
 }
 
+const (
+	hudControlSize = float32(44)
+	hudControlGap  = float32(8)
+)
+
+// panelExpanded is the single presentation-state vocabulary used by both the
+// settings screen and the compact flight-HUD controls. Missing values use the
+// default so older settings files acquire new panel choices safely.
+func panelExpanded(settings Settings, panel string) bool {
+	expanded, ok := settings.Panels[panel]
+	if ok {
+		return expanded
+	}
+	return DefaultSettings().Panels[panel]
+}
+
+func setPanelExpanded(settings *Settings, panel string, expanded bool) {
+	if settings.Panels == nil {
+		settings.Panels = map[string]bool{}
+	}
+	settings.Panels[panel] = expanded
+}
+
+func togglePanelExpanded(settings *Settings, panel string) bool {
+	next := !panelExpanded(*settings, panel)
+	setPanelExpanded(settings, panel, next)
+	return next
+}
+
+func hudControlRects(width, height int, margin float32) (chat, radar, worldMap, settings, controls rectangle) {
+	size := hudControlSize
+	x := float32(width) - margin - size
+	totalHeight := 5*size + 4*hudControlGap
+	y := max(margin, (float32(height)-totalHeight)/2)
+	at := func(index int) rectangle {
+		return rectangle{x: x, y: y + float32(index)*(size+hudControlGap), width: size, height: size}
+	}
+	return at(0), at(1), at(2), at(3), at(4)
+}
+
 func controlsCloseRect(controls rectangle) rectangle {
 	return rectangle{x: controls.x + controls.width - 150, y: controls.y + 20, width: 120, height: 34}
 }
@@ -90,13 +132,13 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	s := float32(math.Max(.75, math.Min(1.5, userScale)))
 	w, h := float32(width), float32(height)
 	margin := min(float32(48), max(float32(20), min(w, h)*.04))
-	leftLimit := w * .42
+	leftLimit := w * .35
 	rightLimit := w * .30
-	statusWidth := min(650*s, leftLimit)
-	statusHeight := min(max(300, 300*s), h*.42)
-	chatWidth := min(680*s, leftLimit)
-	chatHeight := min(310*s, h*.34)
-	minimapSize := min(360*s, rightLimit, h*.36)
+	statusWidth := min(700*s, max(700, w*.35), w*.55)
+	statusHeight := min(max(132, 146*s), h*.22)
+	chatWidth := min(480*s, leftLimit)
+	chatHeight := min(236*s, h*.31)
+	minimapSize := min(196*s, w*.18, h*.27)
 	diagnosticsWidth := min(430*s, rightLimit)
 	diagnosticsHeight := min(250*s, h*.32)
 	mapWidth := min(1440*s, float32(width)-2*margin)
@@ -109,15 +151,20 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	profileHeight := profileReferenceHeight * profileScale
 	controlsWidth := min(1000*s, float32(width)-2*margin)
 	controlsHeight := min(760*s, float32(height)-2*margin)
-	minimap := rectangle{x: w - margin - minimapSize, y: margin, width: minimapSize, height: minimapSize}
-	diagnostics := rectangle{x: w - margin - diagnosticsWidth, y: h - margin - diagnosticsHeight, width: diagnosticsWidth, height: diagnosticsHeight}
+	consoleWidth := statusWidth + 12 + minimapSize
+	consoleX := w/2 - consoleWidth/2
+	consoleY := h - margin - max(statusHeight, minimapSize)
+	status := rectangle{x: consoleX, y: consoleY + minimapSize - statusHeight, width: statusWidth, height: statusHeight}
+	minimap := rectangle{x: consoleX + statusWidth + 12, y: consoleY, width: minimapSize, height: minimapSize}
+	diagnostics := rectangle{x: w - margin - diagnosticsWidth, y: margin, width: diagnosticsWidth, height: diagnosticsHeight}
+	chatToggle, minimapToggle, mapButton, settingsButton, controlsButton := hudControlRects(width, height, margin)
 	notificationWidth := min(470, w*.37)
-	notificationTop := minimap.y + minimap.height + 12
-	notificationBottom := diagnostics.y - 12
+	notificationTop := diagnostics.y + diagnostics.height + 12
+	notificationBottom := consoleY - 12
 	return interfaceLayout{
 		Scale:       s,
-		Status:      rectangle{x: margin, y: margin, width: statusWidth, height: statusHeight},
-		Chat:        rectangle{x: margin, y: h - margin - chatHeight, width: chatWidth, height: chatHeight},
+		Status:      status,
+		Chat:        rectangle{x: margin, y: margin, width: chatWidth, height: chatHeight},
 		Minimap:     minimap,
 		Map:         rectangle{x: float32(width)/2 - mapWidth/2, y: float32(height)/2 - mapHeight/2, width: mapWidth, height: mapHeight},
 		Diagnostics: diagnostics,
@@ -125,9 +172,14 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 		Profile:     rectangle{x: w - margin - profileWidth, y: h/2 - profileHeight/2, width: profileWidth, height: profileHeight},
 		Controls:    rectangle{x: float32(width)/2 - controlsWidth/2, y: float32(height)/2 - controlsHeight/2, width: controlsWidth, height: controlsHeight},
 		Notifications: rectangle{
-			x: w - margin - notificationWidth, y: notificationTop,
+			x: w - margin - hudControlSize - hudControlGap - notificationWidth, y: notificationTop,
 			width: notificationWidth, height: max(0, notificationBottom-notificationTop),
 		},
+		ChatToggle:     chatToggle,
+		MinimapToggle:  minimapToggle,
+		MapButton:      mapButton,
+		SettingsButton: settingsButton,
+		ControlsButton: controlsButton,
 	}
 }
 

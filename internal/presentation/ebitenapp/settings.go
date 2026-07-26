@@ -68,7 +68,12 @@ func (s *Settings) normalize() {
 		s.BackgroundQuality = defaults.BackgroundQuality
 	}
 	if s.Panels == nil {
-		s.Panels = defaults.Panels
+		s.Panels = map[string]bool{}
+	}
+	for panel, expanded := range defaults.Panels {
+		if _, ok := s.Panels[panel]; !ok {
+			s.Panels[panel] = expanded
+		}
 	}
 	if s.Bindings == nil {
 		s.Bindings = map[string]string{}

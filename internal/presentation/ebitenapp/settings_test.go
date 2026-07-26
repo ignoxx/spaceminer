@@ -84,13 +84,53 @@ func TestResponsiveLayoutKeepsPanelsEdgeAnchored(t *testing.T) {
 	standard := layoutFor(2560, 1440, 1)
 	wide := layoutFor(3440, 1440, 1)
 	if standard.Status.x != wide.Status.x || standard.Chat.x != wide.Chat.x {
-		t.Fatal("left panels moved on ultrawide layout")
+		if standard.Chat.x != wide.Chat.x {
+			t.Fatal("chat moved away from its edge anchor on ultrawide layout")
+		}
 	}
-	if got := 3440 - int(wide.Minimap.x+wide.Minimap.width); got != 48 {
-		t.Fatalf("right anchor = %d", got)
+	if got := (wide.Status.x + wide.Minimap.x + wide.Minimap.width) / 2; math.Abs(float64(got-1720)) > .001 {
+		t.Fatalf("bottom console center = %.1f, want 1720", got)
 	}
-	if wide.Status.width != standard.Status.width {
-		t.Fatal("panels stretched on wider display")
+	if got := 3440 - int(wide.MapButton.x+wide.MapButton.width); got != 48 {
+		t.Fatalf("utility rail right anchor = %d", got)
+	}
+}
+
+func TestFlightConsoleIsBottomCenteredAndUtilityControlsAreFortyFourPixels(t *testing.T) {
+	for _, size := range [][2]int{{1280, 720}, {1506, 947}, {2560, 1440}, {3440, 1440}} {
+		layout := layoutFor(size[0], size[1], 1)
+		clusterLeft := layout.Status.x
+		clusterRight := layout.Minimap.x + layout.Minimap.width
+		if got := (clusterLeft + clusterRight) / 2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
+			t.Fatalf("%dx%d console center %.1f, want %.1f", size[0], size[1], got, float32(size[0])/2)
+		}
+		if gap := layout.Minimap.x - (layout.Status.x + layout.Status.width); gap != 12 {
+			t.Fatalf("%dx%d status/radar gap %.1f, want 12", size[0], size[1], gap)
+		}
+		for name, control := range map[string]rectangle{
+			"chat": layout.ChatToggle, "radar": layout.MinimapToggle, "map": layout.MapButton,
+			"settings": layout.SettingsButton, "controls": layout.ControlsButton,
+		} {
+			if control.width != 44 || control.height != 44 {
+				t.Fatalf("%dx%d %s control = %+v, want 44px square", size[0], size[1], name, control)
+			}
+		}
+	}
+}
+
+func TestPanelModesNormalizeAndToggleWithoutLosingPersistedChoice(t *testing.T) {
+	settings := DefaultSettings()
+	setPanelExpanded(&settings, "chat", false)
+	if panelExpanded(settings, "chat") {
+		t.Fatal("chat did not retain collapsed mode")
+	}
+	if !togglePanelExpanded(&settings, "chat") || !panelExpanded(settings, "chat") {
+		t.Fatal("chat did not return to expanded mode")
+	}
+	delete(settings.Panels, "minimap")
+	settings.normalize()
+	if !panelExpanded(settings, "minimap") {
+		t.Fatal("older settings did not acquire the default radar mode")
 	}
 }
 
