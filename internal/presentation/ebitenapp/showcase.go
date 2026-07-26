@@ -128,7 +128,7 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		X: math.Sin(g.effectTime*.11) * 18000,
 		Y: math.Cos(g.effectTime*.08) * 12000,
 	}
-	transition := backgroundTransition{palette: backgroundPaletteFor(biome), environmentAlpha: 1}
+	transition := backgroundTransition{palette: backgroundPaletteFor(biome), environmentAlpha: 1, flow: 1}
 	if g.showcaseTransition {
 		backgroundCamera = movement.Point{X: 6000 + math.Sin(g.effectTime*.35)*1100}
 		velocity := movement.Point{X: math.Cos(g.effectTime * .35)}
@@ -235,6 +235,7 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		op.GeoM.Translate(2, 1)
 		canvas.DrawImage(g.worldSurface, op)
 	}
+	g.drawForegroundSpaceVeil(canvas, backgroundCamera, transition)
 	g.drawWorldVignette(canvas)
 	g.drawShowcaseLab(canvas, p, ship, asteroid, biome)
 

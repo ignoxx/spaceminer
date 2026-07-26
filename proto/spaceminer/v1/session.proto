@@ -27,6 +27,7 @@ message ClientEnvelope {
     SteamAuth steam_auth = 19;
     SafeLogout safe_logout = 20;
     GetStationState get_station_state = 21;
+    DeleteCoordinate delete_coordinate = 22;
   }
 }
 
@@ -412,4 +413,9 @@ message AsteroidFieldGeneration {
   double belt_asteroid_ratio = 7;
   double belt_length_ratio = 8;
   double belt_thickness_ratio = 9;
+}
+
+message DeleteCoordinate {
+  string id = 1;
+  CoordinateKind kind = 2;
 }

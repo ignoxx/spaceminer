@@ -263,6 +263,8 @@ func miningUnavailableReason(player *mining.Player, asteroid *mining.Asteroid, h
 		return "cargo is full"
 	case player.Energy <= 0:
 		return "insufficient energy"
+	case player.EnergyLocked:
+		return "mining systems are recharging"
 	case player.MiningSpeed <= 0 || player.MiningRange <= 0 || player.DrillStrength <= 0 || player.MiningEnergyPerSecond <= 0:
 		return "mining systems are unavailable"
 	case !hasLoot:

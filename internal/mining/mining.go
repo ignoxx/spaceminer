@@ -61,6 +61,7 @@ type Player struct {
 	Position                                    movement.Point
 	TargetID                                    string
 	MiningIntent, MiningActive                  bool
+	EnergyLocked                                bool
 	Cargo                                       map[string]uint32
 	CargoUsed, CargoCapacity                    uint32
 	Energy, BatteryCapacity, EnergyRegeneration float64
@@ -121,6 +122,9 @@ func (p *Player) StopMining() bool {
 func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration, now time.Time, random *rand.Rand) Result {
 	asteroid.UpdatePosition(now)
 	result := Result{Extracted: make(map[string]uint32)}
+	if p.Energy <= 0 {
+		p.EnergyLocked = true
+	}
 	if asteroid.HP == 0 {
 		if p.StopMining() {
 			result.Changed = true
@@ -128,6 +132,7 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 		if asteroid.Respawn(now) {
 			result.Respawned, result.Changed = true, true
 		}
+		regenerate(p, elapsed.Seconds())
 		return result
 	}
 	wasActive := p.MiningActive
@@ -171,6 +176,9 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 		p.progress = 0
 	}
 	p.Energy = math.Max(0, p.Energy-p.MiningEnergyPerSecond*extractionSeconds)
+	if p.Energy <= 0 {
+		p.EnergyLocked = true
+	}
 	if p.Cargo == nil {
 		p.Cargo = make(map[string]uint32)
 	}
@@ -195,7 +203,7 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 }
 
 func valid(p *Player, asteroid *Asteroid) bool {
-	if !p.MiningIntent || p.TargetID != asteroid.ID || asteroid.HP == 0 || p.CargoUsed >= p.CargoCapacity || p.Energy <= 0 {
+	if !p.MiningIntent || p.TargetID != asteroid.ID || asteroid.HP == 0 || p.CargoUsed >= p.CargoCapacity || p.Energy <= 0 || p.EnergyLocked {
 		return false
 	}
 	if p.MiningSpeed <= 0 || p.MiningRange <= 0 || p.DrillStrength <= 0 || p.MiningEnergyPerSecond <= 0 {
@@ -209,6 +217,9 @@ func regenerate(p *Player, seconds float64) {
 		return
 	}
 	p.Energy = math.Min(p.BatteryCapacity, p.Energy+p.EnergyRegeneration*seconds)
+	if p.EnergyLocked && p.BatteryCapacity > 0 && p.Energy >= p.BatteryCapacity*.25 {
+		p.EnergyLocked = false
+	}
 }
 
 func roll(entries []LootEntry, random *rand.Rand) string {

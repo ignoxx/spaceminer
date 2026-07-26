@@ -108,6 +108,30 @@ func TestEnergyCostStopsAtCargoOrAsteroidLimit(t *testing.T) {
 	}
 }
 
+func TestEmptyBatteryLocksMiningUntilQuarterCharge(t *testing.T) {
+	p, asteroid := fixture()
+	p.Energy = 1
+	p.EnergyRegeneration = 10
+	p.MiningEnergyPerSecond = 10
+	p.SelectTarget(asteroid.ID)
+	p.StartMining()
+	rng := rand.New(rand.NewPCG(31, 32))
+
+	Step(&p, &asteroid, loot(), time.Second, time.Unix(1, 0), rng)
+	if !p.EnergyLocked || p.MiningActive {
+		t.Fatalf("empty battery did not lock mining: energy=%v locked=%v active=%v", p.Energy, p.EnergyLocked, p.MiningActive)
+	}
+
+	Step(&p, &asteroid, loot(), time.Second, time.Unix(2, 0), rng)
+	if !p.EnergyLocked || p.MiningActive {
+		t.Fatalf("mining resumed below recovery threshold: energy=%v locked=%v active=%v", p.Energy, p.EnergyLocked, p.MiningActive)
+	}
+	Step(&p, &asteroid, loot(), 2*time.Second, time.Unix(4, 0), rng)
+	if p.EnergyLocked {
+		t.Fatalf("mining remained locked at recovery threshold: energy=%v", p.Energy)
+	}
+}
+
 func TestDepletedAsteroidRejectsMiningThenRespawns(t *testing.T) {
 	p, asteroid := fixture()
 	asteroid.HP = 1

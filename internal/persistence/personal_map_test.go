@@ -31,6 +31,14 @@ func TestPersonalMapIsIdempotentAccountOwnedAndSurvivesRestart(t *testing.T) {
 	if err := repository.SaveCoordinate(ctx, "one", Marker, marker); err != nil {
 		t.Fatal(err)
 	}
+	renamed := marker
+	renamed.Label = "Rich Ore"
+	if err := repository.SaveCoordinate(ctx, "one", Marker, renamed); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.DeleteCoordinate(ctx, "one", Destination, destination.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := repository.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +51,7 @@ func TestPersonalMapIsIdempotentAccountOwnedAndSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(one.PersonalMap.Tiles) != 1 || len(one.PersonalMap.Biomes) != 1 || one.PersonalMap.Destinations["home"] != destination || one.PersonalMap.Markers["ore"] != marker {
+	if len(one.PersonalMap.Tiles) != 1 || len(one.PersonalMap.Biomes) != 1 || len(one.PersonalMap.Destinations) != 0 || one.PersonalMap.Markers["ore"] != renamed {
 		t.Fatalf("restored map = %+v", one.PersonalMap)
 	}
 	two, err := repository.LoadAccount(ctx, "two")

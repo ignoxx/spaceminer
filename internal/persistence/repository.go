@@ -87,6 +87,7 @@ type Repository interface {
 	ApplyPurchase(context.Context, Purchase) (PurchaseResult, error)
 	SaveExploration(context.Context, ExplorationUpdate) error
 	SaveCoordinate(context.Context, string, CoordinateKind, exploration.SavedCoordinate) error
+	DeleteCoordinate(context.Context, string, CoordinateKind, string) error
 	SaveAccountFacts(context.Context, Account) error
 	ListActiveMutes(context.Context, time.Time) ([]Mute, error)
 	UpsertMute(context.Context, Mute) error

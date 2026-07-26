@@ -33,10 +33,11 @@ func miningStageFor(hpFraction float32) int {
 }
 
 const (
-	maxPebbles = 28
-	maxChunks  = 20
-	maxSparks  = 32
-	maxScars   = 48
+	maxPebbles     = 28
+	maxChunks      = 20
+	maxSparks      = 32
+	maxScars       = 96
+	maxMiningBeams = 3
 )
 
 // pebbleSpeedScale converts beam length into debris flight speed so rocks
@@ -75,11 +76,78 @@ type surfaceScar struct {
 	alive          bool
 }
 
+type miningVisualStyle struct {
+	pathMode                         uint8
+	beamOuter, beamMid, beamCore     [3]float32
+	scarOuter, scarCore, spark, rock color.RGBA
+}
+
+func miningVisualStyleFor(biomeID, familyID string) miningVisualStyle {
+	style := miningVisualStyle{
+		beamOuter: [3]float32{.28, .88, .89}, beamMid: [3]float32{.30, .90, .92}, beamCore: [3]float32{.85, 1, 1},
+		scarOuter: color.RGBA{R: 255, G: 62, B: 12, A: 105}, scarCore: color.RGBA{R: 255, G: 205, B: 110, A: 225},
+		spark: color.RGBA{R: 255, G: 168, B: 48, A: 235}, rock: color.RGBA{R: 140, G: 122, B: 112, A: 255},
+	}
+	switch biomeID {
+	case "crystal_reach":
+		style.pathMode = 1
+		style.beamOuter, style.beamMid = [3]float32{.52, .25, 1}, [3]float32{.80, .38, 1}
+		style.scarOuter, style.scarCore = color.RGBA{R: 116, G: 45, B: 255, A: 120}, color.RGBA{R: 231, G: 184, B: 255, A: 235}
+		style.spark = color.RGBA{R: 172, G: 110, B: 255, A: 240}
+	case "ember_expanse":
+		style.pathMode = 2
+		style.beamOuter, style.beamMid = [3]float32{1, .18, .02}, [3]float32{1, .52, .04}
+		style.scarOuter, style.scarCore = color.RGBA{R: 255, G: 38, B: 4, A: 135}, color.RGBA{R: 255, G: 225, B: 92, A: 245}
+	case "iron_frontier":
+		style.pathMode = 3
+		style.beamOuter, style.beamMid = [3]float32{.72, .35, .08}, [3]float32{1, .67, .19}
+		style.scarOuter, style.scarCore = color.RGBA{R: 154, G: 61, B: 16, A: 120}, color.RGBA{R: 255, G: 188, B: 78, A: 230}
+		style.rock = color.RGBA{R: 126, G: 132, B: 128, A: 255}
+	case "ion_bloom":
+		style.pathMode = 4
+		style.beamOuter, style.beamMid = [3]float32{.16, .75, 1}, [3]float32{1, .20, .64}
+		style.scarOuter, style.scarCore = color.RGBA{R: 30, G: 188, B: 255, A: 125}, color.RGBA{R: 255, G: 126, B: 223, A: 240}
+		style.spark = color.RGBA{R: 90, G: 225, B: 255, A: 245}
+	case "ashfall_verge":
+		style.pathMode = 5
+		style.beamOuter, style.beamMid = [3]float32{.50, .16, .04}, [3]float32{.95, .42, .10}
+		style.scarOuter, style.scarCore = color.RGBA{R: 104, G: 42, B: 20, A: 120}, color.RGBA{R: 255, G: 145, B: 54, A: 225}
+		style.rock = color.RGBA{R: 82, G: 76, B: 72, A: 255}
+	case "verdigris_shoals":
+		style.pathMode = 6
+		style.beamOuter, style.beamMid = [3]float32{.04, .62, .52}, [3]float32{.86, .48, .14}
+		style.scarOuter, style.scarCore = color.RGBA{R: 8, G: 132, B: 112, A: 125}, color.RGBA{R: 255, G: 185, B: 74, A: 235}
+		style.spark = color.RGBA{R: 86, G: 232, B: 190, A: 240}
+	case "eventide_halo":
+		style.pathMode = 7
+		style.beamOuter, style.beamMid = [3]float32{.52, .34, .82}, [3]float32{.92, .76, .43}
+		style.scarOuter, style.scarCore = color.RGBA{R: 105, G: 74, B: 174, A: 125}, color.RGBA{R: 255, G: 226, B: 154, A: 235}
+		style.spark = color.RGBA{R: 224, G: 198, B: 255, A: 240}
+	default:
+		if familyID == "crystal" {
+			return miningVisualStyleFor("crystal_reach", "")
+		}
+	}
+	return style
+}
+
+func miningBeamCount(miningSpeed, drillStrength float64) int {
+	switch {
+	case miningSpeed >= 6.25 || drillStrength >= 24:
+		return 3
+	case miningSpeed >= 4.25 || drillStrength >= 12:
+		return 2
+	default:
+		return 1
+	}
+}
+
 // miningFX is the per ship→asteroid pair effect state. Positions are stored
 // so the effect can finish its animations (debris homing, chunks, ring) after
 // mining stops — it dies only once fully drained.
 type miningFX struct {
 	seed     float64
+	pathSeed uint32
 	rng      uint32
 	spawnAcc float64
 
@@ -99,16 +167,19 @@ type miningFX struct {
 	scars   [maxScars]surfaceScar
 
 	scarCursor               int
-	scarAcc                  float64
-	lastImpactX, lastImpactY float32
-	hasLastImpact            bool
+	scarAcc                  [maxMiningBeams]float64
+	lastImpactX, lastImpactY [maxMiningBeams]float32
+	hasLastImpact            [maxMiningBeams]bool
+	style                    miningVisualStyle
+	beamCount                int
 
-	ring         float64 // seconds since a stage-crossing ring started; negative = off
-	ringX, ringY float32
-	flash        float64 // beam overpower flash, decays to 0
-	intake       float64 // ship-side blink when a pebble arrives
-	depletion    float64 // seconds since the depletion burst; negative = off
-	depletedOnce bool
+	ring           float64 // seconds since a stage-crossing ring started; negative = off
+	ringX, ringY   float32
+	flash          float64 // beam overpower flash, decays to 0
+	intake         float64 // ship-side blink when a pebble arrives
+	depletion      float64 // seconds since the depletion burst; negative = off
+	depletionScale float32
+	depletedOnce   bool
 }
 
 func newMiningFX(key string) *miningFX {
@@ -119,7 +190,11 @@ func newMiningFX(key string) *miningFX {
 	if seed == 0 {
 		seed = 1
 	}
-	return &miningFX{seed: float64(seed%628) / 100.0, rng: seed, ring: -1, depletion: -1}
+	return &miningFX{
+		seed: float64(seed%628) / 100.0, pathSeed: seed, rng: seed,
+		ring: -1, depletion: -1, depletionScale: 1,
+		style: miningVisualStyleFor("safe_belt", "foundation"), beamCount: 1,
+	}
 }
 
 func (f *miningFX) next() float32 {
@@ -130,15 +205,59 @@ func (f *miningFX) next() float32 {
 	return float32(f.rng) / float32(1<<32)
 }
 
-// impactAt is the scanning wander of the beam impact over the asteroid face:
-// two layered Lissajous curves, clamped to the rock. Pure function of time so
-// the update pass and the draw pass agree.
+func mixHash(value uint32) uint32 {
+	value ^= value >> 16
+	value *= 0x7feb352d
+	value ^= value >> 15
+	value *= 0x846ca68b
+	return value ^ value>>16
+}
+
+func (f *miningFX) pathControlPoint(index int64, head int, radius float32) (float32, float32) {
+	h := mixHash(f.pathSeed ^ uint32(index)*0x9e3779b9 ^ uint32(head+1)*0x85ebca6b)
+	angle := float64(h%6283) / 1000
+	distance := (.12 + float32((h/17)%370)/1000) * radius
+	switch f.style.pathMode {
+	case 1: // crystal: deliberate facets.
+		angle = math.Round(angle/(math.Pi/4)) * (math.Pi / 4)
+	case 2: // ember: hexagonal cutting grammar.
+		angle = math.Round(angle/(math.Pi/3)) * (math.Pi / 3)
+	case 3: // iron: broad horizontal grinder passes.
+		return (float32(h%1000)/999 - .5) * radius * .92,
+			(float32((h/1000)%5)/4 - .5) * radius * .58
+	case 4: // ion: opposed electric braid.
+		angle += float64(head) * math.Pi
+	case 6: // verdigris: loosely spiral around the mineral face.
+		angle = float64(index)*1.37 + float64(head)*2.1
+	case 7: // eventide: restrained orbital cuts.
+		distance = (.30 + float32((h/17)%170)/1000) * radius
+	}
+	return float32(math.Cos(angle)) * distance, float32(math.Sin(angle)) * distance
+}
+
+// impactAtHead follows a deterministic sequence of hashed control points with
+// smooth interpolation. It feels irregular without teleporting and remains a
+// pure function so update and draw always agree.
+func (f *miningFX) impactAtHead(t float64, radius float32, head int) (float32, float32) {
+	head = max(0, min(maxMiningBeams-1, head))
+	segmentSeconds := .82 + float64(mixHash(f.pathSeed^uint32(head+1)*31)%47)/100
+	progress := t/segmentSeconds + float64(head)*.37
+	index := int64(math.Floor(progress))
+	u := progress - float64(index)
+	u = u * u * (3 - 2*u)
+	x0, y0 := f.pathControlPoint(index, head, radius)
+	x1, y1 := f.pathControlPoint(index+1, head, radius)
+	x, y := x0+float32(u)*(x1-x0), y0+float32(u)*(y1-y0)
+	limit := radius * .54
+	if distance := float32(math.Hypot(float64(x), float64(y))); distance > limit {
+		x, y = x/distance*limit, y/distance*limit
+	}
+	return x, y
+}
+
+// impactAt retains the one-head seam used by existing callers.
 func (f *miningFX) impactAt(t float64, radius float32) (float32, float32) {
-	s := f.seed
-	x := math.Sin(t*1.13+s)*0.62 + math.Sin(t*0.47+s*1.7)*0.38
-	y := math.Cos(t*0.91+s*2.3)*0.62 + math.Sin(t*0.53+s*0.9)*0.38
-	r := radius * 0.5
-	return float32(x) * r, float32(y) * r
+	return f.impactAtHead(t, radius, 0)
 }
 
 // shakeOffset is the micro-vibration of an asteroid being mined. Amplitude
@@ -178,31 +297,43 @@ func (f *miningFX) triggerStageBurst(ax, ay float32, t float64, big bool) {
 // restrained double shockwave. It is visual-only and idempotent for a mining
 // pair so an unchanged depleted snapshot cannot repeatedly fire it.
 func (f *miningFX) triggerDepletionBurst(ax, ay float32) {
+	f.triggerDepletionBurstSized(ax, ay, 50)
+}
+
+func (f *miningFX) triggerDepletionBurstSized(ax, ay, radius float32) {
 	if f.depletedOnce {
 		return
 	}
 	f.depletedOnce = true
+	f.depletionScale = max(.8, min(2.3, radius/50))
 	f.depletion = 0
 	f.ring = 0
 	f.ringX, f.ringY = ax, ay
 	f.flash = 1
+	for i := range f.scars {
+		f.scars[i].alive = false
+	}
+	for i := range f.hasLastImpact {
+		f.hasLastImpact[i] = false
+	}
 	for i := range f.chunks {
 		angle := float64(f.next()) * 2 * math.Pi
-		v := float32(80 + 100*f.next())
+		v := float32(80+100*f.next()) * f.depletionScale
 		f.chunks[i] = chunk{
 			x: ax, y: ay,
 			vx: float32(math.Cos(angle)) * v, vy: float32(math.Sin(angle)) * v,
-			life: 0.75 + 0.65*float64(f.next()), size: 2.5 + 4.5*f.next(),
+			life: .8 + .7*float64(f.next())*float64(f.depletionScale),
+			size: (2.5 + 4.5*f.next()) * f.depletionScale,
 			spin: (f.next() - 0.5) * 15, alive: true,
 		}
 	}
 	for i := range f.sparks {
 		angle := float64(f.next()) * 2 * math.Pi
-		v := float32(125 + 185*f.next())
+		v := float32(125+185*f.next()) * f.depletionScale
 		f.sparks[i] = spark{
 			x: ax, y: ay,
 			vx: float32(math.Cos(angle)) * v, vy: float32(math.Sin(angle)) * v,
-			life: 0.22 + 0.38*float64(f.next()), length: 5 + 11*f.next(), alive: true,
+			life: .24 + .42*float64(f.next()), length: (5 + 11*f.next()) * f.depletionScale, alive: true,
 		}
 	}
 }
@@ -220,30 +351,32 @@ func (f *miningFX) advance(dt float64, shipX, shipY, impactX, impactY float32, s
 	if mining && f.beamAlpha > 0.5 {
 		f.spawnAcc += dt * (8 + 2.5*float64(stage))
 	}
-	localImpactX, localImpactY := impactX-f.astX, impactY-f.astY
 	if mining && f.beamAlpha > 0.2 {
-		f.scarAcc += dt
-		if !f.hasLastImpact {
-			f.lastImpactX, f.lastImpactY = localImpactX, localImpactY
-			f.hasLastImpact = true
+		f.scarAcc[0] += dt
+		localImpactX, localImpactY := impactX-f.astX, impactY-f.astY
+		if !f.hasLastImpact[0] {
+			f.lastImpactX[0], f.lastImpactY[0] = localImpactX, localImpactY
+			f.hasLastImpact[0] = true
 		}
 		// Sample frequently enough to read as a continuous laser cut, while a
 		// fixed ring buffer bounds both memory and update cost.
-		for f.scarAcc >= 0.045 {
-			f.scarAcc -= 0.045
-			dx, dy := localImpactX-f.lastImpactX, localImpactY-f.lastImpactY
+		for f.scarAcc[0] >= 0.045 {
+			f.scarAcc[0] -= 0.045
+			dx, dy := localImpactX-f.lastImpactX[0], localImpactY-f.lastImpactY[0]
 			if dx*dx+dy*dy > 0.03 {
 				f.scars[f.scarCursor] = surfaceScar{
-					x0: f.lastImpactX, y0: f.lastImpactY, x1: localImpactX, y1: localImpactY,
-					life: 1.45, width: 1.15 + .55*f.next(), alive: true,
+					x0: f.lastImpactX[0], y0: f.lastImpactY[0], x1: localImpactX, y1: localImpactY,
+					life: 4.0, width: 1.15 + .55*f.next(), alive: true,
 				}
 				f.scarCursor = (f.scarCursor + 1) % len(f.scars)
 			}
-			f.lastImpactX, f.lastImpactY = localImpactX, localImpactY
+			f.lastImpactX[0], f.lastImpactY[0] = localImpactX, localImpactY
 		}
 	} else {
-		f.hasLastImpact = false
-		f.scarAcc = 0
+		for i := range f.hasLastImpact {
+			f.hasLastImpact[i] = false
+			f.scarAcc[i] = 0
+		}
 	}
 	beamLength := float32(math.Hypot(float64(shipX-impactX), float64(shipY-impactY)))
 	cruise := beamLength / pebbleFlightSeconds
@@ -342,9 +475,41 @@ func (f *miningFX) advance(dt float64, shipX, shipY, impactX, impactY float32, s
 	f.intake = math.Max(0, f.intake-dt)
 	if f.depletion >= 0 {
 		f.depletion += dt
-		if f.depletion > 0.72 {
+		if f.depletion > .9+.25*float64(f.depletionScale) {
 			f.depletion = -1
 		}
+	}
+}
+
+// recordAdditionalBeamImpacts adds independent visual cut heads after the
+// primary advance. Callers keep one simulation tick while still receiving
+// distinct scars from stronger mining ships.
+func (f *miningFX) recordAdditionalBeamImpacts(dt float64, impacts [maxMiningBeams][2]float32, count int) {
+	count = max(1, min(maxMiningBeams, count))
+	f.beamCount = count
+	for head := 1; head < count; head++ {
+		localX, localY := impacts[head][0]-f.astX, impacts[head][1]-f.astY
+		f.scarAcc[head] += dt
+		if !f.hasLastImpact[head] {
+			f.lastImpactX[head], f.lastImpactY[head] = localX, localY
+			f.hasLastImpact[head] = true
+		}
+		for f.scarAcc[head] >= .045 {
+			f.scarAcc[head] -= .045
+			dx, dy := localX-f.lastImpactX[head], localY-f.lastImpactY[head]
+			if dx*dx+dy*dy > .03 {
+				f.scars[f.scarCursor] = surfaceScar{
+					x0: f.lastImpactX[head], y0: f.lastImpactY[head], x1: localX, y1: localY,
+					life: 4, width: 1.0 + .5*f.next(), alive: true,
+				}
+				f.scarCursor = (f.scarCursor + 1) % len(f.scars)
+			}
+			f.lastImpactX[head], f.lastImpactY[head] = localX, localY
+		}
+	}
+	for head := count; head < maxMiningBeams; head++ {
+		f.hasLastImpact[head] = false
+		f.scarAcc[head] = 0
 	}
 }
 
@@ -412,7 +577,7 @@ func drawGlow(dst *ebiten.Image, x, y, diameter float32, r, g, b, alpha float32)
 // glow. (ix, iy) is the impact point; the beam runs from the ship to it.
 // beamScale fades the whole beam when mining stops.
 func (f *miningFX) drawBeam(dst *ebiten.Image, fromX, fromY, ix, iy float32, radius float32, t float64, beamScale float32) {
-	verts, indices := buildBeamMesh(fromX, fromY, ix, iy, t, f.seed, f.flash, beamScale)
+	verts, indices := buildStyledBeamMesh(fromX, fromY, ix, iy, t, f.seed, f.flash, beamScale, f.style)
 	op := &ebiten.DrawTrianglesOptions{Blend: ebiten.BlendLighter, ColorScaleMode: ebiten.ColorScaleModePremultipliedAlpha, AntiAlias: true}
 	dst.DrawTriangles(verts, indices, whitePixel(), op)
 
@@ -442,8 +607,10 @@ func (f *miningFX) drawSurfaceHeat(dst *ebiten.Image, ax, ay, radius float32, st
 		stageBoost := float32(1) + .10*float32(stage)
 		x0, y0 := ax+scar.x0, ay+scar.y0
 		x1, y1 := ax+scar.x1, ay+scar.y1
-		outer := color.RGBA{R: 255, G: 62, B: 12, A: uint8(105 * heat)}
-		core := color.RGBA{R: 255, G: uint8(118 + 92*heat), B: uint8(30 + 125*heat), A: uint8(225 * heat)}
+		outer := f.style.scarOuter
+		core := f.style.scarCore
+		outer.A = uint8(float32(outer.A) * heat)
+		core.A = uint8(float32(core.A) * heat)
 		vector.StrokeLine(dst, x0, y0, x1, y1, scar.width*3.3*stageBoost, outer, true)
 		vector.StrokeLine(dst, x0, y0, x1, y1, scar.width*stageBoost, core, true)
 	}
@@ -489,7 +656,8 @@ func (f *miningFX) drawDebris(dst *ebiten.Image, mapPoint func(x, y float32) (fl
 		}
 		x, y := mapPoint(c.x, c.y)
 		fade := float32(1 - c.age/c.life)
-		push(x, y, c.size, c.rot, 0.55, 0.48, 0.44, fade)
+		rock := f.style.rock
+		push(x, y, c.size, c.rot, float32(rock.R)/255, float32(rock.G)/255, float32(rock.B)/255, fade)
 	}
 	if len(indices) > 0 {
 		dst.DrawTriangles(verts, indices, whitePixel(), &ebiten.DrawTrianglesOptions{AntiAlias: true})
@@ -506,7 +674,9 @@ func (f *miningFX) drawDebris(dst *ebiten.Image, mapPoint func(x, y float32) (fl
 			continue
 		}
 		dx, dy := s.vx/speed*s.length*fade, s.vy/speed*s.length*fade
-		vector.StrokeLine(dst, x-dx, y-dy, x, y, 1.15, color.RGBA{R: 255, G: 168, B: 48, A: uint8(235 * fade)}, true)
+		sparkColor := f.style.spark
+		sparkColor.A = uint8(float32(sparkColor.A) * fade)
+		vector.StrokeLine(dst, x-dx, y-dy, x, y, 1.15, sparkColor, true)
 	}
 	if f.ring >= 0 {
 		u := float32(f.ring / 0.5)
@@ -518,11 +688,15 @@ func (f *miningFX) drawDebris(dst *ebiten.Image, mapPoint func(x, y float32) (fl
 		vector.StrokeCircle(dst, x, y, 6+u*52, 2.5*(1-u), ringColor, true)
 	}
 	if f.depletion >= 0 {
-		u := float32(f.depletion / .72)
+		duration := float32(.9 + .25*float64(f.depletionScale))
+		u := float32(f.depletion) / duration
 		x, y := mapPoint(f.ringX, f.ringY)
 		if u < 1 {
-			vector.StrokeCircle(dst, x, y, 10+u*78, 2.0*(1-u), color.RGBA{R: 90, G: 225, B: 255, A: uint8(150 * (1 - u))}, true)
-			drawGlow(dst, x, y, 28+u*54, 1.0, .34, .06, .18*(1-u))
+			scale := f.depletionScale
+			vector.StrokeCircle(dst, x, y, (10+u*78)*scale, 3.0*(1-u), color.RGBA{R: 90, G: 225, B: 255, A: uint8(170 * (1 - u))}, true)
+			delayed := max(float32(0), (u-.16)/.84)
+			vector.StrokeCircle(dst, x, y, (8+delayed*112)*scale, 2.2*(1-delayed), color.RGBA{R: 255, G: 143, B: 42, A: uint8(190 * (1 - delayed))}, true)
+			drawGlow(dst, x, y, (34+u*72)*scale, 1.0, .34, .06, .24*(1-u))
 		}
 	}
 	if f.intake > 0 {
@@ -533,6 +707,10 @@ func (f *miningFX) drawDebris(dst *ebiten.Image, mapPoint func(x, y float32) (fl
 // buildBeamMesh builds the three-layer laser: wide cyan glow, mid beam, and a
 // white-hot core, with energy pulses traveling from the ship into the rock.
 func buildBeamMesh(fromX, fromY, toX, toY float32, t, seed, flash float64, alphaScale float32) ([]ebiten.Vertex, []uint16) {
+	return buildStyledBeamMesh(fromX, fromY, toX, toY, t, seed, flash, alphaScale, miningVisualStyleFor("safe_belt", "foundation"))
+}
+
+func buildStyledBeamMesh(fromX, fromY, toX, toY float32, t, seed, flash float64, alphaScale float32, style miningVisualStyle) ([]ebiten.Vertex, []uint16) {
 	const segments = 10
 	dx, dy := toX-fromX, toY-fromY
 	l := float32(math.Hypot(float64(dx), float64(dy)))
@@ -545,9 +723,9 @@ func buildBeamMesh(fromX, fromY, toX, toY float32, t, seed, flash float64, alpha
 		r, g, b float32
 		alpha   float32
 	}{
-		{10.0, 0.28, 0.88, 0.89, 0.22},
-		{4.2, 0.30, 0.90, 0.92, 0.55},
-		{1.8, 0.85, 1.00, 1.00, 0.95},
+		{10.0, style.beamOuter[0], style.beamOuter[1], style.beamOuter[2], 0.22},
+		{4.2, style.beamMid[0], style.beamMid[1], style.beamMid[2], 0.55},
+		{1.8, style.beamCore[0], style.beamCore[1], style.beamCore[2], 0.95},
 	}
 	verts := make([]ebiten.Vertex, 0, 2*(segments+1)*len(layers))
 	indices := make([]uint16, 0, 6*segments*len(layers))

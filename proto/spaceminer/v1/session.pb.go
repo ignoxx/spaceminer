@@ -201,6 +201,7 @@ type ClientEnvelope struct {
 	//	*ClientEnvelope_SteamAuth
 	//	*ClientEnvelope_SafeLogout
 	//	*ClientEnvelope_GetStationState
+	//	*ClientEnvelope_DeleteCoordinate
 	Payload isClientEnvelope_Payload `protobuf_oneof:"payload"`
 }
 
@@ -390,6 +391,13 @@ func (x *ClientEnvelope) GetGetStationState() *GetStationState {
 	return nil
 }
 
+func (x *ClientEnvelope) GetDeleteCoordinate() *DeleteCoordinate {
+	if x, ok := x.GetPayload().(*ClientEnvelope_DeleteCoordinate); ok {
+		return x.DeleteCoordinate
+	}
+	return nil
+}
+
 type isClientEnvelope_Payload interface {
 	isClientEnvelope_Payload()
 }
@@ -478,6 +486,10 @@ type ClientEnvelope_GetStationState struct {
 	GetStationState *GetStationState `protobuf:"bytes,21,opt,name=get_station_state,json=getStationState,proto3,oneof"`
 }
 
+type ClientEnvelope_DeleteCoordinate struct {
+	DeleteCoordinate *DeleteCoordinate `protobuf:"bytes,22,opt,name=delete_coordinate,json=deleteCoordinate,proto3,oneof"`
+}
+
 func (*ClientEnvelope_Hello) isClientEnvelope_Payload() {}
 
 func (*ClientEnvelope_DevAuth) isClientEnvelope_Payload() {}
@@ -519,6 +531,8 @@ func (*ClientEnvelope_SteamAuth) isClientEnvelope_Payload() {}
 func (*ClientEnvelope_SafeLogout) isClientEnvelope_Payload() {}
 
 func (*ClientEnvelope_GetStationState) isClientEnvelope_Payload() {}
+
+func (*ClientEnvelope_DeleteCoordinate) isClientEnvelope_Payload() {}
 
 type ClientHello struct {
 	state         protoimpl.MessageState
@@ -5996,13 +6010,68 @@ func (x *AsteroidFieldGeneration) GetBeltThicknessRatio() float64 {
 	return 0
 }
 
+type DeleteCoordinate struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	Id   string         `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Kind CoordinateKind `protobuf:"varint,2,opt,name=kind,proto3,enum=spaceminer.v1.CoordinateKind" json:"kind,omitempty"`
+}
+
+func (x *DeleteCoordinate) Reset() {
+	*x = DeleteCoordinate{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[74]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *DeleteCoordinate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteCoordinate) ProtoMessage() {}
+
+func (x *DeleteCoordinate) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[74]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteCoordinate.ProtoReflect.Descriptor instead.
+func (*DeleteCoordinate) Descriptor() ([]byte, []int) {
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{74}
+}
+
+func (x *DeleteCoordinate) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DeleteCoordinate) GetKind() CoordinateKind {
+	if x != nil {
+		return x.Kind
+	}
+	return CoordinateKind_COORDINATE_KIND_UNSPECIFIED
+}
+
 var File_proto_spaceminer_v1_session_proto protoreflect.FileDescriptor
 
 var file_proto_spaceminer_v1_session_proto_rawDesc = []byte{
 	0x0a, 0x21, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x2f, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e,
 	0x65, 0x72, 0x2f, 0x76, 0x31, 0x2f, 0x73, 0x65, 0x73, 0x73, 0x69, 0x6f, 0x6e, 0x2e, 0x70, 0x72,
 	0x6f, 0x74, 0x6f, 0x12, 0x0d, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65, 0x72, 0x2e,
-	0x76, 0x31, 0x22, 0xf7, 0x0a, 0x0a, 0x0e, 0x43, 0x6c, 0x69, 0x65, 0x6e, 0x74, 0x45, 0x6e, 0x76,
+	0x76, 0x31, 0x22, 0xc7, 0x0b, 0x0a, 0x0e, 0x43, 0x6c, 0x69, 0x65, 0x6e, 0x74, 0x45, 0x6e, 0x76,
 	0x65, 0x6c, 0x6f, 0x70, 0x65, 0x12, 0x32, 0x0a, 0x05, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x18, 0x01,
 	0x20, 0x01, 0x28, 0x0b, 0x32, 0x1a, 0x2e, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65,
 	0x72, 0x2e, 0x76, 0x31, 0x2e, 0x43, 0x6c, 0x69, 0x65, 0x6e, 0x74, 0x48, 0x65, 0x6c, 0x6c, 0x6f,
@@ -6089,6 +6158,11 @@ var file_proto_spaceminer_v1_session_proto_rawDesc = []byte{
 	0x2e, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65, 0x72, 0x2e, 0x76, 0x31, 0x2e, 0x47,
 	0x65, 0x74, 0x53, 0x74, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x53, 0x74, 0x61, 0x74, 0x65, 0x48, 0x00,
 	0x52, 0x0f, 0x67, 0x65, 0x74, 0x53, 0x74, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x53, 0x74, 0x61, 0x74,
+	0x65, 0x12, 0x4e, 0x0a, 0x11, 0x64, 0x65, 0x6c, 0x65, 0x74, 0x65, 0x5f, 0x63, 0x6f, 0x6f, 0x72,
+	0x64, 0x69, 0x6e, 0x61, 0x74, 0x65, 0x18, 0x16, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x1f, 0x2e, 0x73,
+	0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65, 0x72, 0x2e, 0x76, 0x31, 0x2e, 0x44, 0x65, 0x6c,
+	0x65, 0x74, 0x65, 0x43, 0x6f, 0x6f, 0x72, 0x64, 0x69, 0x6e, 0x61, 0x74, 0x65, 0x48, 0x00, 0x52,
+	0x10, 0x64, 0x65, 0x6c, 0x65, 0x74, 0x65, 0x43, 0x6f, 0x6f, 0x72, 0x64, 0x69, 0x6e, 0x61, 0x74,
 	0x65, 0x42, 0x09, 0x0a, 0x07, 0x70, 0x61, 0x79, 0x6c, 0x6f, 0x61, 0x64, 0x22, 0x42, 0x0a, 0x0b,
 	0x43, 0x6c, 0x69, 0x65, 0x6e, 0x74, 0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x12, 0x33, 0x0a, 0x15, 0x63,
 	0x6f, 0x6d, 0x70, 0x61, 0x74, 0x69, 0x62, 0x69, 0x6c, 0x69, 0x74, 0x79, 0x5f, 0x76, 0x65, 0x72,
@@ -6956,38 +7030,43 @@ var file_proto_spaceminer_v1_session_proto_rawDesc = []byte{
 	0x6e, 0x67, 0x74, 0x68, 0x52, 0x61, 0x74, 0x69, 0x6f, 0x12, 0x30, 0x0a, 0x14, 0x62, 0x65, 0x6c,
 	0x74, 0x5f, 0x74, 0x68, 0x69, 0x63, 0x6b, 0x6e, 0x65, 0x73, 0x73, 0x5f, 0x72, 0x61, 0x74, 0x69,
 	0x6f, 0x18, 0x09, 0x20, 0x01, 0x28, 0x01, 0x52, 0x12, 0x62, 0x65, 0x6c, 0x74, 0x54, 0x68, 0x69,
-	0x63, 0x6b, 0x6e, 0x65, 0x73, 0x73, 0x52, 0x61, 0x74, 0x69, 0x6f, 0x2a, 0x4e, 0x0a, 0x0e, 0x43,
-	0x6f, 0x6f, 0x72, 0x64, 0x69, 0x6e, 0x61, 0x74, 0x65, 0x4b, 0x69, 0x6e, 0x64, 0x12, 0x1f, 0x0a,
-	0x1b, 0x43, 0x4f, 0x4f, 0x52, 0x44, 0x49, 0x4e, 0x41, 0x54, 0x45, 0x5f, 0x4b, 0x49, 0x4e, 0x44,
-	0x5f, 0x55, 0x4e, 0x53, 0x50, 0x45, 0x43, 0x49, 0x46, 0x49, 0x45, 0x44, 0x10, 0x00, 0x12, 0x0f,
-	0x0a, 0x0b, 0x44, 0x45, 0x53, 0x54, 0x49, 0x4e, 0x41, 0x54, 0x49, 0x4f, 0x4e, 0x10, 0x01, 0x12,
-	0x0a, 0x0a, 0x06, 0x4d, 0x41, 0x52, 0x4b, 0x45, 0x52, 0x10, 0x02, 0x2a, 0x8a, 0x02, 0x0a, 0x18,
-	0x50, 0x72, 0x6f, 0x67, 0x72, 0x65, 0x73, 0x73, 0x4e, 0x6f, 0x74, 0x69, 0x66, 0x69, 0x63, 0x61,
-	0x74, 0x69, 0x6f, 0x6e, 0x4b, 0x69, 0x6e, 0x64, 0x12, 0x2a, 0x0a, 0x26, 0x50, 0x52, 0x4f, 0x47,
+	0x63, 0x6b, 0x6e, 0x65, 0x73, 0x73, 0x52, 0x61, 0x74, 0x69, 0x6f, 0x22, 0x55, 0x0a, 0x10, 0x44,
+	0x65, 0x6c, 0x65, 0x74, 0x65, 0x43, 0x6f, 0x6f, 0x72, 0x64, 0x69, 0x6e, 0x61, 0x74, 0x65, 0x12,
+	0x0e, 0x0a, 0x02, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x02, 0x69, 0x64, 0x12,
+	0x31, 0x0a, 0x04, 0x6b, 0x69, 0x6e, 0x64, 0x18, 0x02, 0x20, 0x01, 0x28, 0x0e, 0x32, 0x1d, 0x2e,
+	0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65, 0x72, 0x2e, 0x76, 0x31, 0x2e, 0x43, 0x6f,
+	0x6f, 0x72, 0x64, 0x69, 0x6e, 0x61, 0x74, 0x65, 0x4b, 0x69, 0x6e, 0x64, 0x52, 0x04, 0x6b, 0x69,
+	0x6e, 0x64, 0x2a, 0x4e, 0x0a, 0x0e, 0x43, 0x6f, 0x6f, 0x72, 0x64, 0x69, 0x6e, 0x61, 0x74, 0x65,
+	0x4b, 0x69, 0x6e, 0x64, 0x12, 0x1f, 0x0a, 0x1b, 0x43, 0x4f, 0x4f, 0x52, 0x44, 0x49, 0x4e, 0x41,
+	0x54, 0x45, 0x5f, 0x4b, 0x49, 0x4e, 0x44, 0x5f, 0x55, 0x4e, 0x53, 0x50, 0x45, 0x43, 0x49, 0x46,
+	0x49, 0x45, 0x44, 0x10, 0x00, 0x12, 0x0f, 0x0a, 0x0b, 0x44, 0x45, 0x53, 0x54, 0x49, 0x4e, 0x41,
+	0x54, 0x49, 0x4f, 0x4e, 0x10, 0x01, 0x12, 0x0a, 0x0a, 0x06, 0x4d, 0x41, 0x52, 0x4b, 0x45, 0x52,
+	0x10, 0x02, 0x2a, 0x8a, 0x02, 0x0a, 0x18, 0x50, 0x72, 0x6f, 0x67, 0x72, 0x65, 0x73, 0x73, 0x4e,
+	0x6f, 0x74, 0x69, 0x66, 0x69, 0x63, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x4b, 0x69, 0x6e, 0x64, 0x12,
+	0x2a, 0x0a, 0x26, 0x50, 0x52, 0x4f, 0x47, 0x52, 0x45, 0x53, 0x53, 0x5f, 0x4e, 0x4f, 0x54, 0x49,
+	0x46, 0x49, 0x43, 0x41, 0x54, 0x49, 0x4f, 0x4e, 0x5f, 0x4b, 0x49, 0x4e, 0x44, 0x5f, 0x55, 0x4e,
+	0x53, 0x50, 0x45, 0x43, 0x49, 0x46, 0x49, 0x45, 0x44, 0x10, 0x00, 0x12, 0x23, 0x0a, 0x1f, 0x50,
+	0x52, 0x4f, 0x47, 0x52, 0x45, 0x53, 0x53, 0x5f, 0x4e, 0x4f, 0x54, 0x49, 0x46, 0x49, 0x43, 0x41,
+	0x54, 0x49, 0x4f, 0x4e, 0x5f, 0x44, 0x49, 0x53, 0x43, 0x4f, 0x56, 0x45, 0x52, 0x59, 0x10, 0x01,
+	0x12, 0x25, 0x0a, 0x21, 0x50, 0x52, 0x4f, 0x47, 0x52, 0x45, 0x53, 0x53, 0x5f, 0x4e, 0x4f, 0x54,
+	0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x49, 0x4f, 0x4e, 0x5f, 0x41, 0x43, 0x48, 0x49, 0x45, 0x56,
+	0x45, 0x4d, 0x45, 0x4e, 0x54, 0x10, 0x02, 0x12, 0x1f, 0x0a, 0x1b, 0x50, 0x52, 0x4f, 0x47, 0x52,
+	0x45, 0x53, 0x53, 0x5f, 0x4e, 0x4f, 0x54, 0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x49, 0x4f, 0x4e,
+	0x5f, 0x54, 0x49, 0x54, 0x4c, 0x45, 0x10, 0x03, 0x12, 0x25, 0x0a, 0x21, 0x50, 0x52, 0x4f, 0x47,
 	0x52, 0x45, 0x53, 0x53, 0x5f, 0x4e, 0x4f, 0x54, 0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x49, 0x4f,
-	0x4e, 0x5f, 0x4b, 0x49, 0x4e, 0x44, 0x5f, 0x55, 0x4e, 0x53, 0x50, 0x45, 0x43, 0x49, 0x46, 0x49,
-	0x45, 0x44, 0x10, 0x00, 0x12, 0x23, 0x0a, 0x1f, 0x50, 0x52, 0x4f, 0x47, 0x52, 0x45, 0x53, 0x53,
-	0x5f, 0x4e, 0x4f, 0x54, 0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x49, 0x4f, 0x4e, 0x5f, 0x44, 0x49,
-	0x53, 0x43, 0x4f, 0x56, 0x45, 0x52, 0x59, 0x10, 0x01, 0x12, 0x25, 0x0a, 0x21, 0x50, 0x52, 0x4f,
-	0x47, 0x52, 0x45, 0x53, 0x53, 0x5f, 0x4e, 0x4f, 0x54, 0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x49,
-	0x4f, 0x4e, 0x5f, 0x41, 0x43, 0x48, 0x49, 0x45, 0x56, 0x45, 0x4d, 0x45, 0x4e, 0x54, 0x10, 0x02,
-	0x12, 0x1f, 0x0a, 0x1b, 0x50, 0x52, 0x4f, 0x47, 0x52, 0x45, 0x53, 0x53, 0x5f, 0x4e, 0x4f, 0x54,
-	0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x49, 0x4f, 0x4e, 0x5f, 0x54, 0x49, 0x54, 0x4c, 0x45, 0x10,
-	0x03, 0x12, 0x25, 0x0a, 0x21, 0x50, 0x52, 0x4f, 0x47, 0x52, 0x45, 0x53, 0x53, 0x5f, 0x4e, 0x4f,
-	0x54, 0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x49, 0x4f, 0x4e, 0x5f, 0x53, 0x48, 0x49, 0x50, 0x5f,
-	0x55, 0x4e, 0x4c, 0x4f, 0x43, 0x4b, 0x10, 0x04, 0x12, 0x2e, 0x0a, 0x2a, 0x50, 0x52, 0x4f, 0x47,
-	0x52, 0x45, 0x53, 0x53, 0x5f, 0x4e, 0x4f, 0x54, 0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x49, 0x4f,
-	0x4e, 0x5f, 0x43, 0x4f, 0x4c, 0x4c, 0x45, 0x43, 0x54, 0x49, 0x4f, 0x4e, 0x5f, 0x4d, 0x49, 0x4c,
-	0x45, 0x53, 0x54, 0x4f, 0x4e, 0x45, 0x10, 0x05, 0x2a, 0x41, 0x0a, 0x0a, 0x54, 0x72, 0x61, 0x76,
-	0x65, 0x6c, 0x4d, 0x6f, 0x64, 0x65, 0x12, 0x18, 0x0a, 0x14, 0x54, 0x52, 0x41, 0x56, 0x45, 0x4c,
-	0x5f, 0x4d, 0x4f, 0x44, 0x45, 0x5f, 0x4f, 0x52, 0x44, 0x49, 0x4e, 0x41, 0x52, 0x59, 0x10, 0x00,
-	0x12, 0x19, 0x0a, 0x15, 0x54, 0x52, 0x41, 0x56, 0x45, 0x4c, 0x5f, 0x4d, 0x4f, 0x44, 0x45, 0x5f,
-	0x41, 0x55, 0x54, 0x4f, 0x50, 0x49, 0x4c, 0x4f, 0x54, 0x10, 0x01, 0x42, 0x3f, 0x5a, 0x3d, 0x67,
-	0x69, 0x74, 0x68, 0x75, 0x62, 0x2e, 0x63, 0x6f, 0x6d, 0x2f, 0x69, 0x67, 0x6e, 0x6f, 0x78, 0x78,
-	0x2f, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65, 0x72, 0x2f, 0x70, 0x72, 0x6f, 0x74,
-	0x6f, 0x2f, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65, 0x72, 0x2f, 0x76, 0x31, 0x3b,
-	0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65, 0x72, 0x76, 0x31, 0x62, 0x06, 0x70, 0x72,
-	0x6f, 0x74, 0x6f, 0x33,
+	0x4e, 0x5f, 0x53, 0x48, 0x49, 0x50, 0x5f, 0x55, 0x4e, 0x4c, 0x4f, 0x43, 0x4b, 0x10, 0x04, 0x12,
+	0x2e, 0x0a, 0x2a, 0x50, 0x52, 0x4f, 0x47, 0x52, 0x45, 0x53, 0x53, 0x5f, 0x4e, 0x4f, 0x54, 0x49,
+	0x46, 0x49, 0x43, 0x41, 0x54, 0x49, 0x4f, 0x4e, 0x5f, 0x43, 0x4f, 0x4c, 0x4c, 0x45, 0x43, 0x54,
+	0x49, 0x4f, 0x4e, 0x5f, 0x4d, 0x49, 0x4c, 0x45, 0x53, 0x54, 0x4f, 0x4e, 0x45, 0x10, 0x05, 0x2a,
+	0x41, 0x0a, 0x0a, 0x54, 0x72, 0x61, 0x76, 0x65, 0x6c, 0x4d, 0x6f, 0x64, 0x65, 0x12, 0x18, 0x0a,
+	0x14, 0x54, 0x52, 0x41, 0x56, 0x45, 0x4c, 0x5f, 0x4d, 0x4f, 0x44, 0x45, 0x5f, 0x4f, 0x52, 0x44,
+	0x49, 0x4e, 0x41, 0x52, 0x59, 0x10, 0x00, 0x12, 0x19, 0x0a, 0x15, 0x54, 0x52, 0x41, 0x56, 0x45,
+	0x4c, 0x5f, 0x4d, 0x4f, 0x44, 0x45, 0x5f, 0x41, 0x55, 0x54, 0x4f, 0x50, 0x49, 0x4c, 0x4f, 0x54,
+	0x10, 0x01, 0x42, 0x3f, 0x5a, 0x3d, 0x67, 0x69, 0x74, 0x68, 0x75, 0x62, 0x2e, 0x63, 0x6f, 0x6d,
+	0x2f, 0x69, 0x67, 0x6e, 0x6f, 0x78, 0x78, 0x2f, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e,
+	0x65, 0x72, 0x2f, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x2f, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69,
+	0x6e, 0x65, 0x72, 0x2f, 0x76, 0x31, 0x3b, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65,
+	0x72, 0x76, 0x31, 0x62, 0x06, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33,
 }
 
 var (
@@ -7003,7 +7082,7 @@ func file_proto_spaceminer_v1_session_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_spaceminer_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_proto_spaceminer_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 74)
+var file_proto_spaceminer_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 75)
 var file_proto_spaceminer_v1_session_proto_goTypes = []interface{}{
 	(CoordinateKind)(0),              // 0: spaceminer.v1.CoordinateKind
 	(ProgressNotificationKind)(0),    // 1: spaceminer.v1.ProgressNotificationKind
@@ -7082,112 +7161,115 @@ var file_proto_spaceminer_v1_session_proto_goTypes = []interface{}{
 	(*PersonalMap)(nil),              // 74: spaceminer.v1.PersonalMap
 	(*MiningCommandRejected)(nil),    // 75: spaceminer.v1.MiningCommandRejected
 	(*AsteroidFieldGeneration)(nil),  // 76: spaceminer.v1.AsteroidFieldGeneration
+	(*DeleteCoordinate)(nil),         // 77: spaceminer.v1.DeleteCoordinate
 }
 var file_proto_spaceminer_v1_session_proto_depIdxs = []int32{
-	4,  // 0: spaceminer.v1.ClientEnvelope.hello:type_name -> spaceminer.v1.ClientHello
-	5,  // 1: spaceminer.v1.ClientEnvelope.dev_auth:type_name -> spaceminer.v1.DevAuth
-	8,  // 2: spaceminer.v1.ClientEnvelope.move_to:type_name -> spaceminer.v1.MoveTo
-	16, // 3: spaceminer.v1.ClientEnvelope.select_target:type_name -> spaceminer.v1.SelectTarget
-	17, // 4: spaceminer.v1.ClientEnvelope.start_mining:type_name -> spaceminer.v1.StartMining
-	18, // 5: spaceminer.v1.ClientEnvelope.stop_mining:type_name -> spaceminer.v1.StopMining
-	53, // 6: spaceminer.v1.ClientEnvelope.sell_cargo:type_name -> spaceminer.v1.SellCargo
-	15, // 7: spaceminer.v1.ClientEnvelope.save_coordinate:type_name -> spaceminer.v1.SaveCoordinate
-	21, // 8: spaceminer.v1.ClientEnvelope.purchase_ship:type_name -> spaceminer.v1.PurchaseShip
-	22, // 9: spaceminer.v1.ClientEnvelope.select_ship:type_name -> spaceminer.v1.SelectShip
-	23, // 10: spaceminer.v1.ClientEnvelope.get_profile:type_name -> spaceminer.v1.GetProfile
-	24, // 11: spaceminer.v1.ClientEnvelope.get_leaderboard:type_name -> spaceminer.v1.GetLeaderboard
-	9,  // 12: spaceminer.v1.ClientEnvelope.start_autopilot:type_name -> spaceminer.v1.StartAutopilot
-	10, // 13: spaceminer.v1.ClientEnvelope.stop_autopilot:type_name -> spaceminer.v1.StopAutopilot
-	11, // 14: spaceminer.v1.ClientEnvelope.publish_chat:type_name -> spaceminer.v1.PublishChat
-	12, // 15: spaceminer.v1.ClientEnvelope.mute_account:type_name -> spaceminer.v1.MuteAccount
-	13, // 16: spaceminer.v1.ClientEnvelope.list_active_mutes:type_name -> spaceminer.v1.ListActiveMutes
-	14, // 17: spaceminer.v1.ClientEnvelope.unmute_account:type_name -> spaceminer.v1.UnmuteAccount
-	6,  // 18: spaceminer.v1.ClientEnvelope.steam_auth:type_name -> spaceminer.v1.SteamAuth
-	19, // 19: spaceminer.v1.ClientEnvelope.safe_logout:type_name -> spaceminer.v1.SafeLogout
-	20, // 20: spaceminer.v1.ClientEnvelope.get_station_state:type_name -> spaceminer.v1.GetStationState
-	7,  // 21: spaceminer.v1.MoveTo.destination:type_name -> spaceminer.v1.QuantizedPoint
-	7,  // 22: spaceminer.v1.SaveCoordinate.coordinate:type_name -> spaceminer.v1.QuantizedPoint
-	0,  // 23: spaceminer.v1.SaveCoordinate.kind:type_name -> spaceminer.v1.CoordinateKind
-	30, // 24: spaceminer.v1.ServerEnvelope.handshake_rejected:type_name -> spaceminer.v1.HandshakeRejected
-	31, // 25: spaceminer.v1.ServerEnvelope.authenticated:type_name -> spaceminer.v1.Authenticated
-	32, // 26: spaceminer.v1.ServerEnvelope.public_content:type_name -> spaceminer.v1.PublicContentSnapshot
-	41, // 27: spaceminer.v1.ServerEnvelope.world:type_name -> spaceminer.v1.WorldSnapshot
-	42, // 28: spaceminer.v1.ServerEnvelope.input_enabled:type_name -> spaceminer.v1.InputEnabled
-	43, // 29: spaceminer.v1.ServerEnvelope.movement:type_name -> spaceminer.v1.MovementUpdate
-	44, // 30: spaceminer.v1.ServerEnvelope.entity_left:type_name -> spaceminer.v1.EntityLeft
-	45, // 31: spaceminer.v1.ServerEnvelope.interest_snapshot:type_name -> spaceminer.v1.InterestSnapshot
-	46, // 32: spaceminer.v1.ServerEnvelope.asteroid:type_name -> spaceminer.v1.AsteroidState
-	48, // 33: spaceminer.v1.ServerEnvelope.player_mining:type_name -> spaceminer.v1.PlayerMiningState
-	49, // 34: spaceminer.v1.ServerEnvelope.mining:type_name -> spaceminer.v1.MiningUpdate
-	51, // 35: spaceminer.v1.ServerEnvelope.cargo:type_name -> spaceminer.v1.CargoUpdate
-	52, // 36: spaceminer.v1.ServerEnvelope.loot:type_name -> spaceminer.v1.LootUpdate
-	54, // 37: spaceminer.v1.ServerEnvelope.progression:type_name -> spaceminer.v1.AccountProgression
-	61, // 38: spaceminer.v1.ServerEnvelope.sale_result:type_name -> spaceminer.v1.SaleResult
-	74, // 39: spaceminer.v1.ServerEnvelope.personal_map:type_name -> spaceminer.v1.PersonalMap
-	62, // 40: spaceminer.v1.ServerEnvelope.purchase_result:type_name -> spaceminer.v1.PurchaseResult
-	63, // 41: spaceminer.v1.ServerEnvelope.ship_selection_result:type_name -> spaceminer.v1.ShipSelectionResult
-	64, // 42: spaceminer.v1.ServerEnvelope.profile:type_name -> spaceminer.v1.PublicProfile
-	66, // 43: spaceminer.v1.ServerEnvelope.leaderboard:type_name -> spaceminer.v1.Leaderboard
-	68, // 44: spaceminer.v1.ServerEnvelope.chat_history:type_name -> spaceminer.v1.ChatHistory
-	67, // 45: spaceminer.v1.ServerEnvelope.chat_message:type_name -> spaceminer.v1.ChatMessage
-	69, // 46: spaceminer.v1.ServerEnvelope.chat_rejected:type_name -> spaceminer.v1.ChatRejected
-	71, // 47: spaceminer.v1.ServerEnvelope.active_mutes:type_name -> spaceminer.v1.ActiveMutes
-	26, // 48: spaceminer.v1.ServerEnvelope.safe_logout_result:type_name -> spaceminer.v1.SafeLogoutResult
-	28, // 49: spaceminer.v1.ServerEnvelope.recovery_started:type_name -> spaceminer.v1.RecoveryStarted
-	29, // 50: spaceminer.v1.ServerEnvelope.recovery_snapshot:type_name -> spaceminer.v1.RecoverySnapshot
-	27, // 51: spaceminer.v1.ServerEnvelope.progress_notification:type_name -> spaceminer.v1.ProgressNotification
-	58, // 52: spaceminer.v1.ServerEnvelope.station_state:type_name -> spaceminer.v1.StationState
-	59, // 53: spaceminer.v1.ServerEnvelope.expedition_summary:type_name -> spaceminer.v1.ExpeditionSummary
-	60, // 54: spaceminer.v1.ServerEnvelope.chat_permissions:type_name -> spaceminer.v1.ChatPermissions
-	75, // 55: spaceminer.v1.ServerEnvelope.mining_command_rejected:type_name -> spaceminer.v1.MiningCommandRejected
-	1,  // 56: spaceminer.v1.ProgressNotification.kind:type_name -> spaceminer.v1.ProgressNotificationKind
-	45, // 57: spaceminer.v1.RecoverySnapshot.interest:type_name -> spaceminer.v1.InterestSnapshot
-	48, // 58: spaceminer.v1.RecoverySnapshot.player_mining:type_name -> spaceminer.v1.PlayerMiningState
-	51, // 59: spaceminer.v1.RecoverySnapshot.cargo:type_name -> spaceminer.v1.CargoUpdate
-	54, // 60: spaceminer.v1.RecoverySnapshot.progression:type_name -> spaceminer.v1.AccountProgression
-	74, // 61: spaceminer.v1.RecoverySnapshot.personal_map:type_name -> spaceminer.v1.PersonalMap
-	33, // 62: spaceminer.v1.PublicContentSnapshot.ships:type_name -> spaceminer.v1.ShipDefinition
-	34, // 63: spaceminer.v1.PublicContentSnapshot.biomes:type_name -> spaceminer.v1.BiomeDefinition
-	37, // 64: spaceminer.v1.PublicContentSnapshot.asteroid_families:type_name -> spaceminer.v1.AsteroidFamilyDefinition
-	39, // 65: spaceminer.v1.PublicContentSnapshot.resources:type_name -> spaceminer.v1.ResourceDefinition
-	40, // 66: spaceminer.v1.PublicContentSnapshot.achievements:type_name -> spaceminer.v1.AchievementDefinition
-	38, // 67: spaceminer.v1.PublicContentSnapshot.asteroids:type_name -> spaceminer.v1.AsteroidDefinition
-	36, // 68: spaceminer.v1.PublicContentSnapshot.world:type_name -> spaceminer.v1.WorldDefinition
-	35, // 69: spaceminer.v1.BiomeDefinition.asteroid_families:type_name -> spaceminer.v1.AsteroidFamilyWeight
-	7,  // 70: spaceminer.v1.WorldDefinition.station:type_name -> spaceminer.v1.QuantizedPoint
-	76, // 71: spaceminer.v1.WorldDefinition.asteroid_field_generation:type_name -> spaceminer.v1.AsteroidFieldGeneration
-	36, // 72: spaceminer.v1.WorldSnapshot.world:type_name -> spaceminer.v1.WorldDefinition
-	7,  // 73: spaceminer.v1.MovementUpdate.start:type_name -> spaceminer.v1.QuantizedPoint
-	7,  // 74: spaceminer.v1.MovementUpdate.destination:type_name -> spaceminer.v1.QuantizedPoint
-	2,  // 75: spaceminer.v1.MovementUpdate.travel_mode:type_name -> spaceminer.v1.TravelMode
-	43, // 76: spaceminer.v1.InterestSnapshot.entities:type_name -> spaceminer.v1.MovementUpdate
-	46, // 77: spaceminer.v1.InterestSnapshot.asteroids:type_name -> spaceminer.v1.AsteroidState
-	49, // 78: spaceminer.v1.InterestSnapshot.mining:type_name -> spaceminer.v1.MiningUpdate
-	7,  // 79: spaceminer.v1.AsteroidState.position:type_name -> spaceminer.v1.QuantizedPoint
-	47, // 80: spaceminer.v1.AsteroidState.orbit:type_name -> spaceminer.v1.OrbitParameters
-	7,  // 81: spaceminer.v1.OrbitParameters.center:type_name -> spaceminer.v1.QuantizedPoint
-	50, // 82: spaceminer.v1.CargoUpdate.items:type_name -> spaceminer.v1.CargoItem
-	50, // 83: spaceminer.v1.LootUpdate.extracted:type_name -> spaceminer.v1.CargoItem
-	55, // 84: spaceminer.v1.OwnedShip.statistics:type_name -> spaceminer.v1.AccountStatistics
-	56, // 85: spaceminer.v1.StationState.owned_ships:type_name -> spaceminer.v1.OwnedShip
-	55, // 86: spaceminer.v1.StationState.statistics:type_name -> spaceminer.v1.AccountStatistics
-	57, // 87: spaceminer.v1.StationState.achievement_progress:type_name -> spaceminer.v1.AchievementProgress
-	50, // 88: spaceminer.v1.ExpeditionSummary.cargo:type_name -> spaceminer.v1.CargoItem
-	55, // 89: spaceminer.v1.ExpeditionSummary.account_statistics:type_name -> spaceminer.v1.AccountStatistics
-	55, // 90: spaceminer.v1.ExpeditionSummary.ship_statistics:type_name -> spaceminer.v1.AccountStatistics
-	57, // 91: spaceminer.v1.ExpeditionSummary.achievement_progress:type_name -> spaceminer.v1.AchievementProgress
-	65, // 92: spaceminer.v1.Leaderboard.ranks:type_name -> spaceminer.v1.LeaderboardRank
-	67, // 93: spaceminer.v1.ChatHistory.messages:type_name -> spaceminer.v1.ChatMessage
-	70, // 94: spaceminer.v1.ActiveMutes.mutes:type_name -> spaceminer.v1.ActiveMute
-	7,  // 95: spaceminer.v1.SavedCoordinate.coordinate:type_name -> spaceminer.v1.QuantizedPoint
-	72, // 96: spaceminer.v1.PersonalMap.revealed_tiles:type_name -> spaceminer.v1.ExplorationTile
-	73, // 97: spaceminer.v1.PersonalMap.destinations:type_name -> spaceminer.v1.SavedCoordinate
-	73, // 98: spaceminer.v1.PersonalMap.markers:type_name -> spaceminer.v1.SavedCoordinate
-	99, // [99:99] is the sub-list for method output_type
-	99, // [99:99] is the sub-list for method input_type
-	99, // [99:99] is the sub-list for extension type_name
-	99, // [99:99] is the sub-list for extension extendee
-	0,  // [0:99] is the sub-list for field type_name
+	4,   // 0: spaceminer.v1.ClientEnvelope.hello:type_name -> spaceminer.v1.ClientHello
+	5,   // 1: spaceminer.v1.ClientEnvelope.dev_auth:type_name -> spaceminer.v1.DevAuth
+	8,   // 2: spaceminer.v1.ClientEnvelope.move_to:type_name -> spaceminer.v1.MoveTo
+	16,  // 3: spaceminer.v1.ClientEnvelope.select_target:type_name -> spaceminer.v1.SelectTarget
+	17,  // 4: spaceminer.v1.ClientEnvelope.start_mining:type_name -> spaceminer.v1.StartMining
+	18,  // 5: spaceminer.v1.ClientEnvelope.stop_mining:type_name -> spaceminer.v1.StopMining
+	53,  // 6: spaceminer.v1.ClientEnvelope.sell_cargo:type_name -> spaceminer.v1.SellCargo
+	15,  // 7: spaceminer.v1.ClientEnvelope.save_coordinate:type_name -> spaceminer.v1.SaveCoordinate
+	21,  // 8: spaceminer.v1.ClientEnvelope.purchase_ship:type_name -> spaceminer.v1.PurchaseShip
+	22,  // 9: spaceminer.v1.ClientEnvelope.select_ship:type_name -> spaceminer.v1.SelectShip
+	23,  // 10: spaceminer.v1.ClientEnvelope.get_profile:type_name -> spaceminer.v1.GetProfile
+	24,  // 11: spaceminer.v1.ClientEnvelope.get_leaderboard:type_name -> spaceminer.v1.GetLeaderboard
+	9,   // 12: spaceminer.v1.ClientEnvelope.start_autopilot:type_name -> spaceminer.v1.StartAutopilot
+	10,  // 13: spaceminer.v1.ClientEnvelope.stop_autopilot:type_name -> spaceminer.v1.StopAutopilot
+	11,  // 14: spaceminer.v1.ClientEnvelope.publish_chat:type_name -> spaceminer.v1.PublishChat
+	12,  // 15: spaceminer.v1.ClientEnvelope.mute_account:type_name -> spaceminer.v1.MuteAccount
+	13,  // 16: spaceminer.v1.ClientEnvelope.list_active_mutes:type_name -> spaceminer.v1.ListActiveMutes
+	14,  // 17: spaceminer.v1.ClientEnvelope.unmute_account:type_name -> spaceminer.v1.UnmuteAccount
+	6,   // 18: spaceminer.v1.ClientEnvelope.steam_auth:type_name -> spaceminer.v1.SteamAuth
+	19,  // 19: spaceminer.v1.ClientEnvelope.safe_logout:type_name -> spaceminer.v1.SafeLogout
+	20,  // 20: spaceminer.v1.ClientEnvelope.get_station_state:type_name -> spaceminer.v1.GetStationState
+	77,  // 21: spaceminer.v1.ClientEnvelope.delete_coordinate:type_name -> spaceminer.v1.DeleteCoordinate
+	7,   // 22: spaceminer.v1.MoveTo.destination:type_name -> spaceminer.v1.QuantizedPoint
+	7,   // 23: spaceminer.v1.SaveCoordinate.coordinate:type_name -> spaceminer.v1.QuantizedPoint
+	0,   // 24: spaceminer.v1.SaveCoordinate.kind:type_name -> spaceminer.v1.CoordinateKind
+	30,  // 25: spaceminer.v1.ServerEnvelope.handshake_rejected:type_name -> spaceminer.v1.HandshakeRejected
+	31,  // 26: spaceminer.v1.ServerEnvelope.authenticated:type_name -> spaceminer.v1.Authenticated
+	32,  // 27: spaceminer.v1.ServerEnvelope.public_content:type_name -> spaceminer.v1.PublicContentSnapshot
+	41,  // 28: spaceminer.v1.ServerEnvelope.world:type_name -> spaceminer.v1.WorldSnapshot
+	42,  // 29: spaceminer.v1.ServerEnvelope.input_enabled:type_name -> spaceminer.v1.InputEnabled
+	43,  // 30: spaceminer.v1.ServerEnvelope.movement:type_name -> spaceminer.v1.MovementUpdate
+	44,  // 31: spaceminer.v1.ServerEnvelope.entity_left:type_name -> spaceminer.v1.EntityLeft
+	45,  // 32: spaceminer.v1.ServerEnvelope.interest_snapshot:type_name -> spaceminer.v1.InterestSnapshot
+	46,  // 33: spaceminer.v1.ServerEnvelope.asteroid:type_name -> spaceminer.v1.AsteroidState
+	48,  // 34: spaceminer.v1.ServerEnvelope.player_mining:type_name -> spaceminer.v1.PlayerMiningState
+	49,  // 35: spaceminer.v1.ServerEnvelope.mining:type_name -> spaceminer.v1.MiningUpdate
+	51,  // 36: spaceminer.v1.ServerEnvelope.cargo:type_name -> spaceminer.v1.CargoUpdate
+	52,  // 37: spaceminer.v1.ServerEnvelope.loot:type_name -> spaceminer.v1.LootUpdate
+	54,  // 38: spaceminer.v1.ServerEnvelope.progression:type_name -> spaceminer.v1.AccountProgression
+	61,  // 39: spaceminer.v1.ServerEnvelope.sale_result:type_name -> spaceminer.v1.SaleResult
+	74,  // 40: spaceminer.v1.ServerEnvelope.personal_map:type_name -> spaceminer.v1.PersonalMap
+	62,  // 41: spaceminer.v1.ServerEnvelope.purchase_result:type_name -> spaceminer.v1.PurchaseResult
+	63,  // 42: spaceminer.v1.ServerEnvelope.ship_selection_result:type_name -> spaceminer.v1.ShipSelectionResult
+	64,  // 43: spaceminer.v1.ServerEnvelope.profile:type_name -> spaceminer.v1.PublicProfile
+	66,  // 44: spaceminer.v1.ServerEnvelope.leaderboard:type_name -> spaceminer.v1.Leaderboard
+	68,  // 45: spaceminer.v1.ServerEnvelope.chat_history:type_name -> spaceminer.v1.ChatHistory
+	67,  // 46: spaceminer.v1.ServerEnvelope.chat_message:type_name -> spaceminer.v1.ChatMessage
+	69,  // 47: spaceminer.v1.ServerEnvelope.chat_rejected:type_name -> spaceminer.v1.ChatRejected
+	71,  // 48: spaceminer.v1.ServerEnvelope.active_mutes:type_name -> spaceminer.v1.ActiveMutes
+	26,  // 49: spaceminer.v1.ServerEnvelope.safe_logout_result:type_name -> spaceminer.v1.SafeLogoutResult
+	28,  // 50: spaceminer.v1.ServerEnvelope.recovery_started:type_name -> spaceminer.v1.RecoveryStarted
+	29,  // 51: spaceminer.v1.ServerEnvelope.recovery_snapshot:type_name -> spaceminer.v1.RecoverySnapshot
+	27,  // 52: spaceminer.v1.ServerEnvelope.progress_notification:type_name -> spaceminer.v1.ProgressNotification
+	58,  // 53: spaceminer.v1.ServerEnvelope.station_state:type_name -> spaceminer.v1.StationState
+	59,  // 54: spaceminer.v1.ServerEnvelope.expedition_summary:type_name -> spaceminer.v1.ExpeditionSummary
+	60,  // 55: spaceminer.v1.ServerEnvelope.chat_permissions:type_name -> spaceminer.v1.ChatPermissions
+	75,  // 56: spaceminer.v1.ServerEnvelope.mining_command_rejected:type_name -> spaceminer.v1.MiningCommandRejected
+	1,   // 57: spaceminer.v1.ProgressNotification.kind:type_name -> spaceminer.v1.ProgressNotificationKind
+	45,  // 58: spaceminer.v1.RecoverySnapshot.interest:type_name -> spaceminer.v1.InterestSnapshot
+	48,  // 59: spaceminer.v1.RecoverySnapshot.player_mining:type_name -> spaceminer.v1.PlayerMiningState
+	51,  // 60: spaceminer.v1.RecoverySnapshot.cargo:type_name -> spaceminer.v1.CargoUpdate
+	54,  // 61: spaceminer.v1.RecoverySnapshot.progression:type_name -> spaceminer.v1.AccountProgression
+	74,  // 62: spaceminer.v1.RecoverySnapshot.personal_map:type_name -> spaceminer.v1.PersonalMap
+	33,  // 63: spaceminer.v1.PublicContentSnapshot.ships:type_name -> spaceminer.v1.ShipDefinition
+	34,  // 64: spaceminer.v1.PublicContentSnapshot.biomes:type_name -> spaceminer.v1.BiomeDefinition
+	37,  // 65: spaceminer.v1.PublicContentSnapshot.asteroid_families:type_name -> spaceminer.v1.AsteroidFamilyDefinition
+	39,  // 66: spaceminer.v1.PublicContentSnapshot.resources:type_name -> spaceminer.v1.ResourceDefinition
+	40,  // 67: spaceminer.v1.PublicContentSnapshot.achievements:type_name -> spaceminer.v1.AchievementDefinition
+	38,  // 68: spaceminer.v1.PublicContentSnapshot.asteroids:type_name -> spaceminer.v1.AsteroidDefinition
+	36,  // 69: spaceminer.v1.PublicContentSnapshot.world:type_name -> spaceminer.v1.WorldDefinition
+	35,  // 70: spaceminer.v1.BiomeDefinition.asteroid_families:type_name -> spaceminer.v1.AsteroidFamilyWeight
+	7,   // 71: spaceminer.v1.WorldDefinition.station:type_name -> spaceminer.v1.QuantizedPoint
+	76,  // 72: spaceminer.v1.WorldDefinition.asteroid_field_generation:type_name -> spaceminer.v1.AsteroidFieldGeneration
+	36,  // 73: spaceminer.v1.WorldSnapshot.world:type_name -> spaceminer.v1.WorldDefinition
+	7,   // 74: spaceminer.v1.MovementUpdate.start:type_name -> spaceminer.v1.QuantizedPoint
+	7,   // 75: spaceminer.v1.MovementUpdate.destination:type_name -> spaceminer.v1.QuantizedPoint
+	2,   // 76: spaceminer.v1.MovementUpdate.travel_mode:type_name -> spaceminer.v1.TravelMode
+	43,  // 77: spaceminer.v1.InterestSnapshot.entities:type_name -> spaceminer.v1.MovementUpdate
+	46,  // 78: spaceminer.v1.InterestSnapshot.asteroids:type_name -> spaceminer.v1.AsteroidState
+	49,  // 79: spaceminer.v1.InterestSnapshot.mining:type_name -> spaceminer.v1.MiningUpdate
+	7,   // 80: spaceminer.v1.AsteroidState.position:type_name -> spaceminer.v1.QuantizedPoint
+	47,  // 81: spaceminer.v1.AsteroidState.orbit:type_name -> spaceminer.v1.OrbitParameters
+	7,   // 82: spaceminer.v1.OrbitParameters.center:type_name -> spaceminer.v1.QuantizedPoint
+	50,  // 83: spaceminer.v1.CargoUpdate.items:type_name -> spaceminer.v1.CargoItem
+	50,  // 84: spaceminer.v1.LootUpdate.extracted:type_name -> spaceminer.v1.CargoItem
+	55,  // 85: spaceminer.v1.OwnedShip.statistics:type_name -> spaceminer.v1.AccountStatistics
+	56,  // 86: spaceminer.v1.StationState.owned_ships:type_name -> spaceminer.v1.OwnedShip
+	55,  // 87: spaceminer.v1.StationState.statistics:type_name -> spaceminer.v1.AccountStatistics
+	57,  // 88: spaceminer.v1.StationState.achievement_progress:type_name -> spaceminer.v1.AchievementProgress
+	50,  // 89: spaceminer.v1.ExpeditionSummary.cargo:type_name -> spaceminer.v1.CargoItem
+	55,  // 90: spaceminer.v1.ExpeditionSummary.account_statistics:type_name -> spaceminer.v1.AccountStatistics
+	55,  // 91: spaceminer.v1.ExpeditionSummary.ship_statistics:type_name -> spaceminer.v1.AccountStatistics
+	57,  // 92: spaceminer.v1.ExpeditionSummary.achievement_progress:type_name -> spaceminer.v1.AchievementProgress
+	65,  // 93: spaceminer.v1.Leaderboard.ranks:type_name -> spaceminer.v1.LeaderboardRank
+	67,  // 94: spaceminer.v1.ChatHistory.messages:type_name -> spaceminer.v1.ChatMessage
+	70,  // 95: spaceminer.v1.ActiveMutes.mutes:type_name -> spaceminer.v1.ActiveMute
+	7,   // 96: spaceminer.v1.SavedCoordinate.coordinate:type_name -> spaceminer.v1.QuantizedPoint
+	72,  // 97: spaceminer.v1.PersonalMap.revealed_tiles:type_name -> spaceminer.v1.ExplorationTile
+	73,  // 98: spaceminer.v1.PersonalMap.destinations:type_name -> spaceminer.v1.SavedCoordinate
+	73,  // 99: spaceminer.v1.PersonalMap.markers:type_name -> spaceminer.v1.SavedCoordinate
+	0,   // 100: spaceminer.v1.DeleteCoordinate.kind:type_name -> spaceminer.v1.CoordinateKind
+	101, // [101:101] is the sub-list for method output_type
+	101, // [101:101] is the sub-list for method input_type
+	101, // [101:101] is the sub-list for extension type_name
+	101, // [101:101] is the sub-list for extension extendee
+	0,   // [0:101] is the sub-list for field type_name
 }
 
 func init() { file_proto_spaceminer_v1_session_proto_init() }
@@ -8084,6 +8166,18 @@ func file_proto_spaceminer_v1_session_proto_init() {
 				return nil
 			}
 		}
+		file_proto_spaceminer_v1_session_proto_msgTypes[74].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*DeleteCoordinate); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
 	}
 	file_proto_spaceminer_v1_session_proto_msgTypes[0].OneofWrappers = []interface{}{
 		(*ClientEnvelope_Hello)(nil),
@@ -8107,6 +8201,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 		(*ClientEnvelope_SteamAuth)(nil),
 		(*ClientEnvelope_SafeLogout)(nil),
 		(*ClientEnvelope_GetStationState)(nil),
+		(*ClientEnvelope_DeleteCoordinate)(nil),
 	}
 	file_proto_spaceminer_v1_session_proto_msgTypes[22].OneofWrappers = []interface{}{
 		(*ServerEnvelope_HandshakeRejected)(nil),
@@ -8148,7 +8243,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: file_proto_spaceminer_v1_session_proto_rawDesc,
 			NumEnums:      3,
-			NumMessages:   74,
+			NumMessages:   75,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

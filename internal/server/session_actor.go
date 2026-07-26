@@ -393,6 +393,8 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 			sendWorld(ctx, s.world, s.metrics, sellCargo{sessionID: s.sessionID})
 		case message.SaveCoordinate != nil:
 			sendWorld(ctx, s.world, s.metrics, saveCoordinate{sessionID: s.sessionID, kind: persistence.CoordinateKind(message.SaveCoordinate.Kind), value: message.SaveCoordinate.Value})
+		case message.DeleteCoordinate != nil:
+			sendWorld(ctx, s.world, s.metrics, deleteCoordinate{sessionID: s.sessionID, kind: persistence.CoordinateKind(message.DeleteCoordinate.Kind), id: message.DeleteCoordinate.ID})
 		case message.PurchaseShip != nil:
 			sendWorld(ctx, s.world, s.metrics, purchaseShip{sessionID: s.sessionID, shipID: *message.PurchaseShip})
 		case message.SelectShip != nil:

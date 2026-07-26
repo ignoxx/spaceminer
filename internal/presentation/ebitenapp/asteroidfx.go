@@ -43,7 +43,16 @@ type beltStone struct {
 	size             float32
 	visualHash       uint32
 	depth            float32
+	kind             beltStoneKind
 }
+
+type beltStoneKind uint8
+
+const (
+	beltStoneTriangle beltStoneKind = iota
+	beltStoneQuad
+	beltStoneSprite
+)
 
 func stableVisualHash(value string) uint32 {
 	h := fnv.New32a()
@@ -142,33 +151,45 @@ func asteroidHitRadius(state *spaceminerpb.AsteroidState) float64 {
 	return float64(max(24, asteroidDisplaySize(state)*0.52))
 }
 
-func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([12]beltStone, int) {
+func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([30]beltStone, int) {
 	if state == nil || state.GetFieldId() == "" {
-		return [12]beltStone{}, 0
+		return [30]beltStone{}, 0
 	}
 	seed := stableVisualHash(state.GetFieldId())
 	rockSeed := stableVisualHash(state.GetAsteroidId())
 	axis := float64(seed%6283) / 1000
 	c, s := float32(math.Cos(axis)), float32(math.Sin(axis))
 	nx, ny := -s, c
-	stones := [12]beltStone{}
-	count := 7 + int(rockSeed%6)
+	stones := [30]beltStone{}
+	count := 18 + int(rockSeed%13)
 	for i := 0; i < count; i++ {
 		mixSeed := rockSeed ^ uint32(i+1)*0x9e3779b9
-		along := float32(100 + mixSeed%460)
+		// A nonlinear distribution makes several convincing knots with quiet
+		// gaps between them, instead of an evenly dotted UI line.
+		alongSeed := float32(mixSeed%1000) / 999
+		along := 120 + alongSeed*alongSeed*730
 		if mixSeed&1 != 0 {
 			along *= -1
 		}
-		across := float32(int((mixSeed/97)%230) - 115)
-		depth := float32(0.78) + float32((mixSeed/31)%17)/100
-		if (mixSeed/11)%4 == 0 {
-			depth = 1.06 + float32((mixSeed/41)%15)/100
+		across := float32(int((mixSeed/97)%441) - 220)
+		depth := float32(0.70) + float32((mixSeed/31)%27)/100
+		if (mixSeed/11)%5 == 0 {
+			depth = 1.05 + float32((mixSeed/41)%20)/100
 		}
-		// Most belt mass reads as fine fragments, with irregular mid-size
-		// silhouettes and rare larger foreground rocks rather than fixed pairs.
-		size := float32(6 + (mixSeed/13)%22)
-		if mixSeed%19 == 0 {
-			size = float32(34 + (mixSeed/17)%38)
+		// Most visual mass is made from cheap batchable shards. Only the rare
+		// medium and large bodies need the full normal-mapped asteroid shader.
+		kind := beltStoneTriangle
+		size := float32(3 + (mixSeed/13)%14)
+		switch mixSeed % 10 {
+		case 7, 8:
+			kind = beltStoneQuad
+			size = float32(10 + (mixSeed/17)%17)
+		case 9:
+			kind = beltStoneSprite
+			size = float32(24 + (mixSeed/17)%35)
+			if mixSeed%29 == 0 {
+				size = float32(59 + (mixSeed/23)%24)
+			}
 		}
 		stones[i] = beltStone{
 			offsetX:    c*along + nx*across,
@@ -176,9 +197,69 @@ func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([12]beltStone, int
 			size:       size,
 			visualHash: mixSeed ^ seed,
 			depth:      depth,
+			kind:       kind,
 		}
 	}
 	return stones, count
+}
+
+// asteroidDamageChips derives persistent presentation rubble entirely from
+// authoritative HP. It survives aggregated updates and reconnect snapshots,
+// then disappears automatically when the server restores the asteroid.
+func asteroidDamageChips(state *spaceminerpb.AsteroidState) ([10]beltStone, int) {
+	if state == nil || state.GetMaxHp() == 0 || state.GetRemainingHp() >= state.GetMaxHp() {
+		return [10]beltStone{}, 0
+	}
+	damage := 1 - float32(state.GetRemainingHp())/float32(state.GetMaxHp())
+	count := min(10, max(1, int(math.Floor(float64(damage*10)))))
+	seed := stableVisualHash(state.GetAsteroidId() + "\x00damage")
+	size := asteroidDisplaySize(state)
+	var chips [10]beltStone
+	for i := 0; i < count; i++ {
+		h := seed ^ uint32(i+1)*0x85ebca6b
+		angle := float64(h%6283) / 1000
+		distance := size * (.54 + float32((h/17)%45)/100)
+		kind := beltStoneTriangle
+		if h%4 == 0 {
+			kind = beltStoneQuad
+		}
+		chips[i] = beltStone{
+			offsetX:    float32(math.Cos(angle)) * distance,
+			offsetY:    float32(math.Sin(angle)) * distance,
+			size:       3 + float32((h/29)%12),
+			visualHash: h,
+			depth:      .92 + float32((h/47)%17)/100,
+			kind:       kind,
+		}
+	}
+	return chips, count
+}
+
+// depletedAsteroidHusk is a deterministic, hollow cluster rather than an
+// intact dead node. It keeps depletion readable while respecting the GDC's
+// requirement that a zero-HP asteroid disintegrates.
+func depletedAsteroidHusk(state *spaceminerpb.AsteroidState) ([9]beltStone, int) {
+	if state == nil || state.GetRemainingHp() != 0 {
+		return [9]beltStone{}, 0
+	}
+	seed := stableVisualHash(state.GetAsteroidId() + "\x00husk")
+	size := asteroidDisplaySize(state)
+	count := 7 + int(seed%3)
+	var fragments [9]beltStone
+	for i := 0; i < count; i++ {
+		h := seed ^ uint32(i+1)*0xc2b2ae35
+		angle := float64(h%6283) / 1000
+		distance := size * (.20 + float32((h/19)%17)/100)
+		fragments[i] = beltStone{
+			offsetX:    float32(math.Cos(angle)) * distance,
+			offsetY:    float32(math.Sin(angle)) * distance,
+			size:       size * (.16 + float32((h/31)%10)/100),
+			visualHash: h,
+			depth:      1,
+			kind:       beltStoneSprite,
+		}
+	}
+	return fragments, count
 }
 
 func (r *assetRuntime) asteroidShaderUniforms(familyID, biomeID string, appearance float32) map[string]any {

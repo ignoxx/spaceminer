@@ -34,8 +34,9 @@ func TestWorldMapCoordinateButtonsStartTheCorrectTextInput(t *testing.T) {
 }
 
 type fakeMapSaver struct {
-	markers      []exploration.SavedCoordinate
-	destinations []exploration.SavedCoordinate
+	markers                           []exploration.SavedCoordinate
+	destinations                      []exploration.SavedCoordinate
+	deletedMarker, deletedDestination string
 }
 
 func (f *fakeMapSaver) SaveMarker(_ context.Context, value exploration.SavedCoordinate) error {
@@ -45,6 +46,16 @@ func (f *fakeMapSaver) SaveMarker(_ context.Context, value exploration.SavedCoor
 
 func (f *fakeMapSaver) SaveDestination(_ context.Context, value exploration.SavedCoordinate) error {
 	f.destinations = append(f.destinations, value)
+	return nil
+}
+
+func (f *fakeMapSaver) DeleteMarker(_ context.Context, id string) error {
+	f.deletedMarker = id
+	return nil
+}
+
+func (f *fakeMapSaver) DeleteDestination(_ context.Context, id string) error {
+	f.deletedDestination = id
 	return nil
 }
 
@@ -91,5 +102,42 @@ func TestWorldMapCoordinateInputSavesOneKindAtCurrentPosition(t *testing.T) {
 	g.cancelMapMarkerInput()
 	if g.mapMarkerTyping || g.mapMarkerInput != "" {
 		t.Fatalf("cancel state typing=%v input=%q", g.mapMarkerTyping, g.mapMarkerInput)
+	}
+}
+
+func TestWorldMapRenamePreservesIdentityAndDeleteUsesCoordinateKind(t *testing.T) {
+	fake := &fakeMapSaver{}
+	point := movement.Point{X: 71, Y: -22}
+	g := &game{
+		saver: fake,
+		personalMap: exploration.Map{
+			Markers:      map[string]exploration.SavedCoordinate{},
+			Destinations: map[string]exploration.SavedCoordinate{"forge": {ID: "forge", Label: "Old", Point: point}},
+		},
+		mapSelectedID: "forge", mapEditingID: "forge", mapMarkerTyping: true,
+		mapMarkerInput: "Ember Forge", mapMarkerKind: mapCoordinateDestination,
+	}
+	if err := g.submitMapMarkerInputAt(time.Unix(200, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.destinations) != 1 || fake.destinations[0] != (exploration.SavedCoordinate{ID: "forge", Label: "Ember Forge", Point: point}) {
+		t.Fatalf("rename created or moved coordinate: %+v", fake.destinations)
+	}
+	if err := g.deleteSelectedMapCoordinate(); err != nil {
+		t.Fatal(err)
+	}
+	if fake.deletedDestination != "forge" || fake.deletedMarker != "" {
+		t.Fatalf("typed deletion destination=%q marker=%q", fake.deletedDestination, fake.deletedMarker)
+	}
+}
+
+func TestSortedCoordinatesUseStableIdentityTieBreak(t *testing.T) {
+	values := map[string]exploration.SavedCoordinate{
+		"z": {ID: "z", Label: "Same"},
+		"a": {ID: "a", Label: "Same"},
+	}
+	got := sortedCoordinates(values)
+	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "z" {
+		t.Fatalf("unstable duplicate-label ordering: %+v", got)
 	}
 }

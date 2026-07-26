@@ -336,6 +336,23 @@ func (s *GameSession) SaveDestination(ctx context.Context, value exploration.Sav
 func (s *GameSession) SaveMarker(ctx context.Context, value exploration.SavedCoordinate) error {
 	return s.saveCoordinate(ctx, 2, value)
 }
+
+func (s *GameSession) DeleteDestination(ctx context.Context, id string) error {
+	return s.deleteCoordinate(ctx, 1, id)
+}
+
+func (s *GameSession) DeleteMarker(ctx context.Context, id string) error {
+	return s.deleteCoordinate(ctx, 2, id)
+}
+
+func (s *GameSession) deleteCoordinate(ctx context.Context, kind uint8, id string) error {
+	payload, err := protocol.MarshalDeleteCoordinate(kind, id)
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
 func (s *GameSession) saveCoordinate(ctx context.Context, kind uint8, value exploration.SavedCoordinate) error {
 	payload, err := protocol.MarshalSaveCoordinate(kind, value)
 	if err != nil {

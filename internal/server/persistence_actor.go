@@ -62,6 +62,7 @@ type persistCoordinate struct {
 	accountID string
 	kind      persistence.CoordinateKind
 	value     exploration.SavedCoordinate
+	remove    bool
 }
 type retryPersistence struct{}
 type drainPersistence struct {
@@ -286,7 +287,13 @@ func (a *persistenceActor) flushMapContext(ctx context.Context, accountID string
 			return attempted, nil
 		}
 		attempted++
-		if err := a.repository.SaveCoordinate(ctx, update.accountID, update.kind, update.value); err != nil {
+		var err error
+		if update.remove {
+			err = a.repository.DeleteCoordinate(ctx, update.accountID, update.kind, update.value.ID)
+		} else {
+			err = a.repository.SaveCoordinate(ctx, update.accountID, update.kind, update.value)
+		}
+		if err != nil {
 			return attempted, err
 		}
 		delete(pending.coordinates, key)

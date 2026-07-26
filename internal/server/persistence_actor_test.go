@@ -127,6 +127,54 @@ func TestMapPersistenceNewestCoordinateWinsAcrossRecovery(t *testing.T) {
 	}
 }
 
+func TestMapPersistenceCoordinateSaveAndDeleteCoalesceInMailboxOrder(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		mutations  []persistCoordinate
+		wantExists bool
+		wantLabel  string
+	}{
+		{
+			name: "save then delete stays deleted",
+			mutations: []persistCoordinate{
+				{accountID: "account", kind: persistence.Marker, value: exploration.SavedCoordinate{ID: "marker", Label: "old"}},
+				{accountID: "account", kind: persistence.Marker, value: exploration.SavedCoordinate{ID: "marker"}, remove: true},
+			},
+		},
+		{
+			name: "delete then save keeps newest rename",
+			mutations: []persistCoordinate{
+				{accountID: "account", kind: persistence.Marker, value: exploration.SavedCoordinate{ID: "marker"}, remove: true},
+				{accountID: "account", kind: persistence.Marker, value: exploration.SavedCoordinate{ID: "marker", Label: "latest"}},
+			},
+			wantExists: true,
+			wantLabel:  "latest",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repository := &recoveringMapRepository{MemoryRepository: persistence.NewMemoryRepository()}
+			if err := repository.SaveCoordinate(context.Background(), "account", persistence.Marker, exploration.SavedCoordinate{ID: "marker", Label: "persisted"}); err != nil {
+				t.Fatal(err)
+			}
+			actor := persistenceActor{repository: repository, logger: slog.New(slog.NewTextHandler(io.Discard, nil)), pendingMaps: make(map[string]*pendingMapPersistence)}
+			for _, mutation := range test.mutations {
+				actor.enqueueCoordinate(mutation)
+			}
+			if _, err := actor.flushMap("account", persistenceRetryBatch); err != nil {
+				t.Fatal(err)
+			}
+			account, err := repository.LoadAccount(context.Background(), "account")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, exists := account.PersonalMap.Markers["marker"]
+			if exists != test.wantExists || got.Label != test.wantLabel {
+				t.Fatalf("coordinate exists=%v value=%+v, want exists=%v label=%q", exists, got, test.wantExists, test.wantLabel)
+			}
+		})
+	}
+}
+
 func TestMapPersistenceRetainsDistinctBiomesWithinOneTile(t *testing.T) {
 	repository := &recoveringMapRepository{MemoryRepository: persistence.NewMemoryRepository(), failing: true}
 	actor := persistenceActor{repository: repository, logger: slog.New(slog.NewTextHandler(io.Discard, nil)), pendingMaps: make(map[string]*pendingMapPersistence)}
@@ -208,6 +256,13 @@ func (r *recoveringMapRepository) SaveCoordinate(ctx context.Context, accountID 
 	return r.MemoryRepository.SaveCoordinate(ctx, accountID, kind, value)
 }
 
+func (r *recoveringMapRepository) DeleteCoordinate(ctx context.Context, accountID string, kind persistence.CoordinateKind, id string) error {
+	if r.shouldFail() {
+		return fmt.Errorf("persistence outage")
+	}
+	return r.MemoryRepository.DeleteCoordinate(ctx, accountID, kind, id)
+}
+
 type selectiveFailureRepository struct {
 	attempts      map[string]int
 	failPurchases bool
@@ -238,6 +293,9 @@ func (r *selectiveFailureRepository) SaveExploration(context.Context, persistenc
 	return nil
 }
 func (r *selectiveFailureRepository) SaveCoordinate(context.Context, string, persistence.CoordinateKind, exploration.SavedCoordinate) error {
+	return nil
+}
+func (r *selectiveFailureRepository) DeleteCoordinate(context.Context, string, persistence.CoordinateKind, string) error {
 	return nil
 }
 func (r *selectiveFailureRepository) SaveAccountFacts(context.Context, persistence.Account) error {

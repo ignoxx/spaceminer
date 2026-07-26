@@ -13,6 +13,7 @@ import (
 
 const (
 	SpaceBackgroundShaderPath = "shaders/space_background.kage"
+	SpaceForegroundShaderPath = "shaders/space_foreground.kage"
 	WorldVignetteShaderPath   = "shaders/world_vignette.kage"
 )
 
@@ -32,11 +33,14 @@ type backgroundPalette struct {
 	seed         float32
 }
 
+func spaceForegroundParallax() float32 { return .84 }
+
 type backgroundTransition struct {
 	palette          backgroundPalette
 	environmentAlpha float32
 	ftlIntensity     float32
 	travelDirection  [2]float32
+	flow             float32
 }
 
 type backgroundDepthRatios struct {
@@ -176,6 +180,7 @@ func backgroundTransitionAt(position, velocity movement.Point, world session.Wor
 	result := backgroundTransition{
 		palette:          backgroundPaletteAt(position, world, biomes),
 		environmentAlpha: 1,
+		flow:             1,
 	}
 	dx, dy := position.X-world.StationX, position.Y-world.StationY
 	radius := math.Hypot(dx, dy)
@@ -267,6 +272,7 @@ func (g *game) drawSpaceBackground(screen *ebiten.Image, camera movement.Point, 
 		"EnvironmentAlpha":   transition.environmentAlpha,
 		"FTLIntensity":       transition.ftlIntensity,
 		"TravelDirection":    transition.travelDirection[:],
+		"FTLFlow":            transition.flow,
 		"BiomeLandmark":      landmarks[mode][:],
 	}
 	screen.DrawRectShader(w, h, shader, op)
@@ -280,6 +286,35 @@ func (g *game) drawWorldVignette(screen *ebiten.Image) {
 	w, h := screen.Bounds().Dx(), screen.Bounds().Dy()
 	op := &ebiten.DrawRectShaderOptions{Uniforms: map[string]any{
 		"Resolution": []float32{float32(w), float32(h)},
+	}}
+	screen.DrawRectShader(w, h, shader, op)
+}
+
+// drawForegroundSpaceVeil is a separate transparent pass intended to run
+// after world objects but before target/map annotations and the HUD.
+func (g *game) drawForegroundSpaceVeil(screen *ebiten.Image, camera movement.Point, transition backgroundTransition) {
+	if !g.settings.SpaceBackground {
+		return
+	}
+	shader := g.assets.shader(SpaceForegroundShaderPath)
+	if shader == nil {
+		return
+	}
+	elapsed := float32(g.effectTime)
+	if g.settings.ReducedEffects {
+		elapsed = 0
+	}
+	w, h := screen.Bounds().Dx(), screen.Bounds().Dy()
+	op := &ebiten.DrawRectShaderOptions{Uniforms: map[string]any{
+		"Resolution":         []float32{float32(w), float32(h)},
+		"Camera":             []float32{float32(camera.X), float32(camera.Y)},
+		"Time":               elapsed,
+		"Seed":               transition.palette.seed,
+		"ForegroundParallax": spaceForegroundParallax(),
+		"NebulaColorA":       transition.palette.a[:],
+		"NebulaColorB":       transition.palette.b[:],
+		"AccentColor":        transition.palette.accent[:],
+		"EnvironmentAlpha":   transition.environmentAlpha,
 	}}
 	screen.DrawRectShader(w, h, shader, op)
 }

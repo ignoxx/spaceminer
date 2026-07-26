@@ -12,13 +12,15 @@ import (
 	"github.com/ignoxx/spaceminer/internal/session"
 )
 
-func TestSpaceBackgroundShaderCompiles(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join("..", "..", "..", "assets", filepath.FromSlash(SpaceBackgroundShaderPath)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ebiten.NewShader(source); err != nil {
-		t.Fatalf("compile space background shader: %v", err)
+func TestSpaceBackgroundShadersCompile(t *testing.T) {
+	for _, logicalPath := range []string{SpaceBackgroundShaderPath, SpaceForegroundShaderPath} {
+		source, err := os.ReadFile(filepath.Join("..", "..", "..", "assets", filepath.FromSlash(logicalPath)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ebiten.NewShader(source); err != nil {
+			t.Fatalf("compile %s: %v", logicalPath, err)
+		}
 	}
 }
 
@@ -32,8 +34,15 @@ func TestShipShaderCompiles(t *testing.T) {
 	}
 }
 
+func TestForegroundSpaceVeilIsCloserThanWorldObjects(t *testing.T) {
+	depth := spaceBackgroundDepthRatios()
+	if got := spaceForegroundParallax(); got <= depth.foreground || got >= 1 {
+		t.Fatalf("foreground veil parallax %.2f is not between foreground motes %.2f and the camera", got, depth.foreground)
+	}
+}
+
 func TestAsteroidAndWorldVignetteShadersCompile(t *testing.T) {
-	for _, logicalPath := range []string{AsteroidShaderPath, WorldVignetteShaderPath} {
+	for _, logicalPath := range []string{AsteroidShaderPath, WorldVignetteShaderPath, HullCrisisShaderPath} {
 		source, err := os.ReadFile(filepath.Join("..", "..", "..", "assets", filepath.FromSlash(logicalPath)))
 		if err != nil {
 			t.Fatal(err)

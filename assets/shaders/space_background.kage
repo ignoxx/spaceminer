@@ -28,6 +28,7 @@ var BiomeMode float
 // then the newly selected biome fades in on the far side.
 var EnvironmentAlpha float
 var FTLIntensity float
+var FTLFlow float
 var TravelDirection vec2
 // Finite celestial landmark for the selected biome: xy anchor, z deep-
 // parallax ratio, w scale.
@@ -292,7 +293,7 @@ func ftlStars(pixel vec2) vec3 {
 	direction = normalize(direction)
 	across := vec2(-direction.y, direction.x)
 	p := vec2(dot(pixel, direction), dot(pixel, across))
-	p.x += Time * 980.0
+	p.x += Time * 980.0 * FTLFlow
 	cell := floor(vec2(p.x/240.0, p.y/24.0))
 	local := fract(vec2(p.x/240.0, p.y/24.0))-vec2(0.5)
 	random := hash21(cell+vec2(Seed*41.0, 71.0))

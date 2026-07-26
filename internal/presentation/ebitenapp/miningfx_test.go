@@ -20,11 +20,53 @@ func TestMiningStageForBoundaries(t *testing.T) {
 func TestMiningFXImpactStaysOnRock(t *testing.T) {
 	fx := newMiningFX("ship→rock")
 	radius := float32(69)
-	for i := 0; i < 400; i++ {
-		x, y := fx.impactAt(float64(i)*0.05, radius)
-		if d := math.Hypot(float64(x), float64(y)); d > float64(radius)*0.55 {
-			t.Fatalf("impact escaped the rock: %v", d)
+	for head := 0; head < maxMiningBeams; head++ {
+		var previousX, previousY float32
+		for i := 0; i < 400; i++ {
+			x, y := fx.impactAtHead(float64(i)*0.05, radius, head)
+			if d := math.Hypot(float64(x), float64(y)); d > float64(radius)*0.55 {
+				t.Fatalf("head %d impact escaped the rock: %v", head, d)
+			}
+			if i > 0 {
+				if step := math.Hypot(float64(x-previousX), float64(y-previousY)); step > float64(radius)*.15 {
+					t.Fatalf("head %d teleported %.2f pixels between samples", head, step)
+				}
+			}
+			previousX, previousY = x, y
 		}
+	}
+}
+
+func TestMiningFXHeadsFollowIndependentPaths(t *testing.T) {
+	fx := newMiningFX("ship→many-heads")
+	aX, aY := fx.impactAtHead(1.25, 80, 0)
+	bX, bY := fx.impactAtHead(1.25, 80, 1)
+	if aX == bX && aY == bY {
+		t.Fatal("independent mining heads shared one impact path")
+	}
+}
+
+func TestMiningBeamCountReflectsAuthoredMiningCapability(t *testing.T) {
+	if got := miningBeamCount(3.5, 8); got != 1 {
+		t.Fatalf("starter beam count = %d", got)
+	}
+	if got := miningBeamCount(4.5, 12); got != 2 {
+		t.Fatalf("hauler beam count = %d", got)
+	}
+	if got := miningBeamCount(7, 30); got != 3 {
+		t.Fatalf("deep miner beam count = %d", got)
+	}
+}
+
+func TestBiomeMiningStylesAreDistinct(t *testing.T) {
+	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier", "ion_bloom", "ashfall_verge", "verdigris_shoals", "eventide_halo"}
+	seen := map[miningVisualStyle]string{}
+	for _, id := range ids {
+		style := miningVisualStyleFor(id, "foundation")
+		if previous := seen[style]; previous != "" {
+			t.Fatalf("%s and %s share a mining style", id, previous)
+		}
+		seen[style] = id
 	}
 }
 
@@ -144,9 +186,28 @@ func TestMiningFXSurfaceScarsFollowActualImpactAndFade(t *testing.T) {
 	if !scar.alive {
 		t.Fatal("surface scar vanished immediately when mining stopped")
 	}
-	fx.advance(1.1, 0, 0, 109, 205, miningStagePristine, 1.55, false)
+	fx.advance(3.7, 0, 0, 109, 205, miningStagePristine, 4.15, false)
 	if scar.alive {
 		t.Fatal("surface scar did not cool and fade")
+	}
+}
+
+func TestAdditionalMiningHeadsLeaveIndependentScars(t *testing.T) {
+	fx := newMiningFX("ship→multi-cut")
+	fx.astX, fx.astY = 100, 200
+	var impacts [maxMiningBeams][2]float32
+	impacts[1] = [2]float32{106, 204}
+	fx.recordAdditionalBeamImpacts(.05, impacts, 2)
+	impacts[1] = [2]float32{111, 208}
+	fx.recordAdditionalBeamImpacts(.05, impacts, 2)
+	alive := 0
+	for i := range fx.scars {
+		if fx.scars[i].alive {
+			alive++
+		}
+	}
+	if alive == 0 {
+		t.Fatal("secondary mining head left no surface cut")
 	}
 }
 
@@ -175,6 +236,23 @@ func TestMiningFXDepletionBurstIsDistinctAndIdempotent(t *testing.T) {
 	}
 	if !fx.depleted() {
 		t.Fatal("depletion burst did not drain")
+	}
+}
+
+func TestMiningFXDepletionBurstScalesWithAsteroidSizeAndClearsCuts(t *testing.T) {
+	small := newMiningFX("small")
+	small.scars[0] = surfaceScar{alive: true}
+	small.triggerDepletionBurstSized(0, 0, 30)
+	large := newMiningFX("large")
+	large.triggerDepletionBurstSized(0, 0, 110)
+	if small.scars[0].alive {
+		t.Fatal("depletion retained a laser scar on a disintegrated asteroid")
+	}
+	if large.depletionScale <= small.depletionScale {
+		t.Fatalf("large burst scale %.2f <= small %.2f", large.depletionScale, small.depletionScale)
+	}
+	if large.chunks[0].size <= small.chunks[0].size {
+		t.Fatalf("large asteroid chunk %.2f <= small %.2f", large.chunks[0].size, small.chunks[0].size)
 	}
 }
 

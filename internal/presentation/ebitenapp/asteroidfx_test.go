@@ -1,6 +1,10 @@
 package ebitenapp
 
 import (
+	"image"
+	_ "image/png"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -20,6 +24,52 @@ func TestAsteroidVariantSelectionIsStableAndUsesBothSprites(t *testing.T) {
 	for _, logicalPath := range asteroidAssetVariants {
 		if !seen[logicalPath] {
 			t.Fatalf("fixture IDs never selected %q: %v", logicalPath, seen)
+		}
+	}
+}
+
+func TestAsteroidAssetsHaveTransparentPaddingAndMatchingNormalDimensions(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "assets")
+	for _, logicalPath := range asteroidAssetVariants {
+		base := decodeTestImage(t, filepath.Join(root, filepath.FromSlash(logicalPath)))
+		normal := decodeTestImage(t, filepath.Join(root, filepath.FromSlash(normalMapPath(logicalPath))))
+		if base.Bounds() != normal.Bounds() {
+			t.Fatalf("%s bounds %v do not match normal map %v", logicalPath, base.Bounds(), normal.Bounds())
+		}
+		assertTransparentImageBorder(t, logicalPath, base)
+		assertTransparentImageBorder(t, normalMapPath(logicalPath), normal)
+	}
+}
+
+func decodeTestImage(t *testing.T, path string) image.Image {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	decoded, _, err := image.Decode(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decoded
+}
+
+func assertTransparentImageBorder(t *testing.T, label string, img image.Image) {
+	t.Helper()
+	bounds := img.Bounds()
+	for x := bounds.Min.X; x < bounds.Max.X; x++ {
+		for _, y := range []int{bounds.Min.Y, bounds.Max.Y - 1} {
+			if _, _, _, alpha := img.At(x, y).RGBA(); alpha != 0 {
+				t.Fatalf("%s has alpha %d at border pixel %d,%d", label, alpha, x, y)
+			}
+		}
+	}
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for _, x := range []int{bounds.Min.X, bounds.Max.X - 1} {
+			if _, _, _, alpha := img.At(x, y).RGBA(); alpha != 0 {
+				t.Fatalf("%s has alpha %d at border pixel %d,%d", label, alpha, x, y)
+			}
 		}
 	}
 }
@@ -79,15 +129,15 @@ func TestDecorativeBeltStonesAreStableSmallAndPresentationOnly(t *testing.T) {
 	}
 	first, firstCount := decorativeBeltStones(state)
 	second, secondCount := decorativeBeltStones(state)
-	if firstCount < 7 || secondCount < 7 {
+	if firstCount < 18 || secondCount < 18 {
 		t.Fatal("asteroid with a field did not create belt stones")
 	}
 	if !reflect.DeepEqual(first, second) {
 		t.Fatalf("belt stones changed: %+v != %+v", first, second)
 	}
-	seenFar, seenNear := false, false
+	seenFar, seenNear, seenCheap, seenSprite := false, false, false, false
 	for _, stone := range first[:firstCount] {
-		if stone.size > 72 || stone.size <= 0 {
+		if stone.size > 82 || stone.size <= 0 {
 			t.Fatalf("decorative stone size %.1f is outside the authored belt range", stone.size)
 		}
 		if stone.offsetX == 0 && stone.offsetY == 0 {
@@ -95,9 +145,14 @@ func TestDecorativeBeltStonesAreStableSmallAndPresentationOnly(t *testing.T) {
 		}
 		seenFar = seenFar || stone.depth < 1
 		seenNear = seenNear || stone.depth > 1
+		seenCheap = seenCheap || stone.kind != beltStoneSprite
+		seenSprite = seenSprite || stone.kind == beltStoneSprite
 	}
 	if !seenFar || !seenNear {
 		t.Fatalf("stones do not span depth bands: %+v", first[:firstCount])
+	}
+	if !seenCheap || !seenSprite {
+		t.Fatalf("belt lacks a cheap-shard/sprite mix: %+v", first[:firstCount])
 	}
 	if got, count := decorativeBeltStones(&spaceminerpb.AsteroidState{AsteroidId: "no-field"}); count != 0 {
 		t.Fatalf("asteroid without an authoritative field created belt stones: %+v", got)
@@ -106,12 +161,51 @@ func TestDecorativeBeltStonesAreStableSmallAndPresentationOnly(t *testing.T) {
 
 func TestDecorativeBeltStoneLayoutDoesNotAllocatePerFrame(t *testing.T) {
 	state := &spaceminerpb.AsteroidState{AsteroidId: "asteroid:42", FieldId: "field:7", MaxHp: 70}
-	var stones [12]beltStone
+	var stones [30]beltStone
 	allocations := testing.AllocsPerRun(1000, func() {
 		stones, _ = decorativeBeltStones(state)
 	})
 	if allocations != 0 {
 		t.Fatalf("decorative belt layout allocates %.1f times per asteroid per frame: %+v", allocations, stones)
+	}
+}
+
+func TestAsteroidDamageChipsTrackDamagePersistAndResetOnRespawn(t *testing.T) {
+	state := &spaceminerpb.AsteroidState{AsteroidId: "chip-rock", MaxHp: 100, RemainingHp: 90}
+	first, firstCount := asteroidDamageChips(state)
+	if firstCount == 0 {
+		t.Fatal("damaged asteroid produced no persistent chips")
+	}
+	second, secondCount := asteroidDamageChips(state)
+	if !reflect.DeepEqual(first, second) || firstCount != secondCount {
+		t.Fatal("damage chips are not deterministic")
+	}
+	state.RemainingHp = 25
+	_, damagedCount := asteroidDamageChips(state)
+	if damagedCount <= firstCount {
+		t.Fatalf("chip count did not grow with damage: %d -> %d", firstCount, damagedCount)
+	}
+	state.RemainingHp = state.MaxHp
+	if _, count := asteroidDamageChips(state); count != 0 {
+		t.Fatalf("respawned asteroid retained %d chips", count)
+	}
+}
+
+func TestDepletedAsteroidHuskIsFragmentedStableAndOnlyForZeroHP(t *testing.T) {
+	state := &spaceminerpb.AsteroidState{AsteroidId: "husk-rock", MaxHp: 100, RemainingHp: 0}
+	first, count := depletedAsteroidHusk(state)
+	second, secondCount := depletedAsteroidHusk(state)
+	if count < 7 || count > 9 || count != secondCount || !reflect.DeepEqual(first, second) {
+		t.Fatalf("invalid deterministic husk count=%d/%d first=%+v second=%+v", count, secondCount, first, second)
+	}
+	for _, fragment := range first[:count] {
+		if fragment.kind != beltStoneSprite || fragment.offsetX == 0 && fragment.offsetY == 0 {
+			t.Fatalf("husk fragment does not leave a hollow center: %+v", fragment)
+		}
+	}
+	state.RemainingHp = 1
+	if _, count := depletedAsteroidHusk(state); count != 0 {
+		t.Fatalf("live asteroid produced %d husk fragments", count)
 	}
 }
 

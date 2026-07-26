@@ -121,6 +121,23 @@ func TestPlayerMiningCarriesAuthoritativeExpeditionVitals(t *testing.T) {
 	}
 }
 
+func TestCoordinateDeletionCarriesTypedAuthoritativeIdentity(t *testing.T) {
+	payload, err := MarshalDeleteCoordinate(uint8(spaceminerpb.CoordinateKind_MARKER), "death-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := UnmarshalClient(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.DeleteCoordinate == nil || message.DeleteCoordinate.Kind != uint8(spaceminerpb.CoordinateKind_MARKER) || message.DeleteCoordinate.ID != "death-3" {
+		t.Fatalf("delete coordinate = %+v", message.DeleteCoordinate)
+	}
+	if _, err := MarshalDeleteCoordinate(uint8(spaceminerpb.CoordinateKind_MARKER), ""); err == nil {
+		t.Fatal("accepted coordinate deletion without ID")
+	}
+}
+
 func TestProgressNotificationRequiresAuthoritativeIdentityAndKind(t *testing.T) {
 	if _, err := MarshalProgressNotification("", spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY, "Ferrite"); err == nil {
 		t.Fatal("accepted notification without id")

@@ -71,8 +71,13 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	// and less saturated so they cannot be mistaken for mineable nodes.
 	luma := dot(surface, vec3(0.299, 0.587, 0.114))
 	if Appearance > 1.5 {
-		surface = mix(vec3(luma), vec3(0.055, 0.060, 0.065), 0.72)
-		surface += RimColor*rim*0.055
+		// A depleted fragment is unmistakably cold, porous rubble. Preserve a
+		// faint family-colored fracture edge without letting it resemble a
+		// dim-but-still-mineable node.
+		ashBreakup := smoothstep(0.48, 0.82, hash21(cell+vec2(91.0, 37.0)))
+		surface = mix(vec3(luma)*0.22, vec3(0.025, 0.028, 0.032), 0.78)
+		surface += vec3(0.18, 0.17, 0.15)*ashBreakup*0.16
+		surface += RimColor*rim*0.085
 	} else if Appearance > 0.5 {
 		surface = mix(surface, vec3(luma)*0.62, 0.58)
 		surface *= 0.56

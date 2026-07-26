@@ -454,6 +454,11 @@ func (r *SQLiteRepository) SaveCoordinate(ctx context.Context, accountID string,
 	return err
 }
 
+func (r *SQLiteRepository) DeleteCoordinate(ctx context.Context, accountID string, kind CoordinateKind, id string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM saved_coordinates WHERE account_id=? AND kind=? AND coordinate_id=?`, accountID, kind, id)
+	return err
+}
+
 func (r *SQLiteRepository) ApplySale(ctx context.Context, sale Sale) (SaleResult, error) {
 	if sale.CreditsEarned > math.MaxInt64 {
 		return SaleResult{}, fmt.Errorf("credits earned exceed SQLite integer range")

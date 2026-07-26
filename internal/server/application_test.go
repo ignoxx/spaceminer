@@ -168,6 +168,14 @@ func TestInsuranceModesRecoverAndConsumeExactly(t *testing.T) {
 	}
 }
 
+func TestAutomaticDeathMarkerUsesStableOrdinalAndPreTeleportPosition(t *testing.T) {
+	position := movement.Point{X: -123.4, Y: 987.6}
+	got := automaticDeathMarker(7, position)
+	if got.ID != "death-7" || got.Label != "Wreck #7" || got.Point != position {
+		t.Fatalf("automatic death marker = %+v", got)
+	}
+}
+
 func TestNoUsableShipSelectsExistingOrGrantsStarterFallback(t *testing.T) {
 	app := New()
 	world := worldActor{content: app.activator}
@@ -202,6 +210,14 @@ func TestRadiationDestructionRecoversUnlimitedShipOnceAndLosesCargo(t *testing.T
 	}
 	if destroyed.Energy != destroyed.MaxEnergy*.1 {
 		t.Fatalf("recovery energy = %v/%v", destroyed.Energy, destroyed.MaxEnergy*.1)
+	}
+	deathMap := waitForPersonalMap(t, probe.personalMaps, func(value exploration.Map) bool {
+		_, exists := value.Markers["death-1"]
+		return exists
+	})
+	deathMarker := deathMap.Markers["death-1"]
+	if deathMarker.Label != "Wreck #1" || deathMarker.Point.X <= 0 || deathMarker.Point.X > 7000 || deathMarker.Point.Y != 0 {
+		t.Fatalf("automatic death marker = %+v", deathMarker)
 	}
 	// Hull is set to the recovery percentage and then repairs over time while docked.
 	if destroyed.Hull < destroyed.MaxHull*.1 || destroyed.Hull >= destroyed.MaxHull {
@@ -508,6 +524,17 @@ func TestAutopilotValidatesSavedDestinationAndSupportsInterruptionsReplacementAn
 	if stopped.Mode != protocol.OrdinaryTravel || stopped.State.Position != stopped.State.Destination {
 		t.Fatalf("asteroid selection did not stop autopilot: %+v", stopped)
 	}
+
+	start(second.ID)
+	app.engine.Send(app.world, deleteCoordinate{sessionID: sessionID, kind: persistence.Destination, id: second.ID, queuedAt: time.Now()})
+	deletedStop := waitForMovement(t, live.updates, func(update MovementUpdate) bool { return update.State.Speed == 0 })
+	if deletedStop.Mode != protocol.OrdinaryTravel || deletedStop.State.Position != deletedStop.State.Destination {
+		t.Fatalf("deleting active destination did not stop autopilot: %+v", deletedStop)
+	}
+	waitForPersonalMap(t, live.personalMaps, func(value exploration.Map) bool {
+		_, exists := value.Destinations[second.ID]
+		return !exists
+	})
 
 	arrival := exploration.SavedCoordinate{ID: "arrival", Label: "Arrival", Point: stopped.State.Position}
 	app.engine.Send(app.world, saveCoordinate{sessionID: sessionID, kind: persistence.Destination, value: arrival, queuedAt: time.Now()})
@@ -1592,11 +1619,20 @@ func TestPersonalMapAuthoritativeFlowReconnectAndRestart(t *testing.T) {
 	if len(reconnected.entered.personalMap.Tiles) != len(saved.Tiles) || reconnected.entered.personalMap.Destinations[destination.ID] != destination || reconnected.entered.personalMap.Markers[marker.ID] != marker {
 		t.Fatalf("reconnected map = %+v, want %+v", reconnected.entered.personalMap, saved)
 	}
+	renamedMarker := marker
+	renamedMarker.Label = "Home station"
+	app.engine.Send(app.world, saveCoordinate{sessionID: reconnected.entered.state.Identity.SessionID, kind: persistence.Marker, value: renamedMarker})
+	app.engine.Send(app.world, deleteCoordinate{sessionID: reconnected.entered.state.Identity.SessionID, kind: persistence.Destination, id: destination.ID})
+	saved = waitForPersonalMap(t, reconnected.personalMaps, func(value exploration.Map) bool {
+		_, destinationExists := value.Destinations[destination.ID]
+		return !destinationExists && value.Markers[marker.ID] == renamedMarker
+	})
 
 	deadline := time.Now().Add(time.Second)
 	for {
 		account, err := app.repository.LoadAccount(context.Background(), accountID)
-		if err == nil && account.PersonalMap.Destinations[destination.ID] == destination && account.PersonalMap.Markers[marker.ID] == marker && len(account.PersonalMap.Tiles) == len(saved.Tiles) {
+		_, destinationExists := account.PersonalMap.Destinations[destination.ID]
+		if err == nil && !destinationExists && account.PersonalMap.Markers[marker.ID] == renamedMarker && len(account.PersonalMap.Tiles) == len(saved.Tiles) {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -1622,7 +1658,7 @@ func TestPersonalMapAuthoritativeFlowReconnectAndRestart(t *testing.T) {
 	}
 	startTestApplication(t, restarted)
 	restored := connectWorldProbe(t, restarted, "map-restored", "map-account")
-	if len(restored.entered.personalMap.Tiles) != len(saved.Tiles) || restored.entered.personalMap.Destinations[destination.ID] != destination || restored.entered.personalMap.Markers[marker.ID] != marker {
+	if _, destinationExists := restored.entered.personalMap.Destinations[destination.ID]; len(restored.entered.personalMap.Tiles) != len(saved.Tiles) || destinationExists || restored.entered.personalMap.Markers[marker.ID] != renamedMarker {
 		t.Fatalf("process-restarted map = %+v, want %+v", restored.entered.personalMap, saved)
 	}
 }
