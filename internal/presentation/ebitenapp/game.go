@@ -828,8 +828,12 @@ func (g *game) updateShipFX(now time.Time) {
 		for id, flight := range g.flights {
 			state := flight.PresentedAt(now)
 			frame := g.shipFrame(id, g.shipAngles[id])
-			ex, ey := engineEmitter(frame, 160)
-			advance(id, float32(state.Position.X)+ex/scale, float32(state.Position.Y)+ey/scale, frame, 160, state.Speed > 0)
+			size := float32(160)
+			if id == g.session.Initial.World.PlayerShipID {
+				size = shipWorldSize(g.currentShipID)
+			}
+			ex, ey := engineEmitter(frame, size)
+			advance(id, float32(state.Position.X)+ex/scale, float32(state.Position.Y)+ey/scale, frame, size, state.Speed > 0)
 		}
 	}
 	for id := range g.shipFXs {
@@ -874,7 +878,7 @@ func (g *game) updateMiningFX(now time.Time) {
 		}
 		g.miningStages[asteroidID] = stage
 		g.miningByAsteroid[asteroidID] = key
-		fx.shipID, fx.shipX, fx.shipY = shipID, shipX, shipY
+		fx.shipID, fx.asteroidID, fx.shipX, fx.shipY = shipID, asteroidID, shipX, shipY
 		fx.astX, fx.astY, fx.radius, fx.stage = astX, astY, radius, stage
 		ix, iy := fx.impactAt(g.effectTime, radius)
 		fx.advance(dt, shipX, shipY, astX+ix, astY+iy, stage, g.effectTime, true)
@@ -1453,14 +1457,15 @@ func (g *game) camera(now time.Time) presentation.Camera {
 }
 
 func asteroidAt(world movement.Point, asteroids map[string]asteroidView, now time.Time, radius float64) (string, bool) {
-	closest, closestDistance := "", radius
+	closest, closestDistance := "", math.MaxFloat64
 	for id, asteroid := range asteroids {
 		if asteroidIsDepleted(asteroid.state) {
 			continue
 		}
 		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
 		distance := math.Hypot(world.X-position.X, world.Y-position.Y)
-		if distance <= closestDistance {
+		hitRadius := max(radius, asteroidHitRadius(asteroid.state))
+		if distance <= hitRadius && distance <= closestDistance {
 			closest, closestDistance = id, distance
 		}
 	}
@@ -1568,7 +1573,16 @@ func (g *game) Draw(screen *ebiten.Image) {
 	camera := g.camera(now)
 	position := camera.Center
 	biome := biomeAt(position, g.content.world, g.content.biomes)
-	g.drawSpaceBackground(screen, position, backgroundPaletteAt(position, g.content.world, g.content.biomes))
+	velocity := movement.Point{}
+	if controlled := g.flights[g.session.Initial.World.PlayerShipID]; controlled != nil {
+		presented := controlled.PresentedAt(now)
+		dx := presented.Destination.X - presented.Position.X
+		dy := presented.Destination.Y - presented.Position.Y
+		if distance := math.Hypot(dx, dy); distance > 0 && presented.Speed > 0 {
+			velocity = movement.Point{X: dx / distance * presented.Speed, Y: dy / distance * presented.Speed}
+		}
+	}
+	g.drawSpaceBackground(screen, position, backgroundTransitionAt(position, velocity, g.content.world, g.content.biomes))
 	worldStarted := time.Now()
 	g.render = renderFrameStats{TotalObjects: 1 + len(g.flights) + len(g.asteroids), TotalPlayerShips: len(g.flights)}
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
@@ -1580,14 +1594,56 @@ func (g *game) Draw(screen *ebiten.Image) {
 		g.drawPresentationObject(screen, stationAt, stationPresentationSize, g.content.world.StationName, g.content.world.StationVisual, palette.cyan, palette)
 		g.render.DrawnObjects++
 	}
+	// Decorative rubble belongs to the field, not to gameplay entities. Its
+	// broad shared-axis offsets make a continuous belt instead of two obvious
+	// children attached to every mineable asteroid.
+	drawBeltStones := func(foreground bool) {
+		for _, asteroid := range g.asteroids {
+			anchor := asteroid.state.GetPosition()
+			if orbit := asteroid.state.GetOrbit(); orbit != nil {
+				anchor = orbit.GetCenter()
+			}
+			if anchor == nil {
+				continue
+			}
+			anchorPosition := movement.Dequantize(anchor.GetX(), anchor.GetY())
+			stones, count := decorativeBeltStones(asteroid.state)
+			for i := 0; i < count; i++ {
+				stone := stones[i]
+				if (stone.depth > 1) != foreground {
+					continue
+				}
+				worldX := anchorPosition.X + float64(stone.offsetX)
+				worldY := anchorPosition.Y + float64(stone.offsetY)
+				stoneAt := presentation.Point{
+					X: float32(g.width)*.5 + float32((worldX-camera.Center.X)*camera.Scale)*stone.depth,
+					Y: float32(g.height)*.5 + float32((worldY-camera.Center.Y)*camera.Scale)*stone.depth,
+				}
+				size := stone.size * stone.depth
+				if !visibleInViewport(stoneAt, size, g.width, g.height) {
+					continue
+				}
+				g.drawAsteroidSpriteHashed(
+					screen, stoneAt, size, g.content.asteroidVisuals[asteroid.state.FamilyId],
+					asteroid.state.FamilyId, asteroid.state.BiomeId, stone.visualHash, 1,
+				)
+			}
+		}
+	}
+	drawBeltStones(false)
 	drawShip := func(id string, flight *gameclient.Flight) {
 		state := flight.PresentedAt(now)
 		at := camera.WorldToScreen(state.Position)
 		clr := palette.cyan
+		size := float32(160)
+		shipID := ""
 		if id != g.session.Initial.World.PlayerShipID {
 			clr = palette.amber
+		} else {
+			shipID = g.currentShipID
+			size = shipWorldSize(shipID)
 		}
-		if visibleInViewport(at, 160, g.width, g.height) {
+		if visibleInViewport(at, size, g.width, g.height) {
 			angle := g.shipAngles[id]
 			visual := shipVisualForEntity(id, g.session.Initial.World.PlayerShipID, g.currentShipID, g.content.ships)
 			throttle := float32(1.0)
@@ -1602,7 +1658,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 				if g.settings.ReducedEffects {
 					fxTime = 0
 				}
-				ex, ey := engineEmitter(frame, 160)
+				ex, ey := engineEmitter(frame, size)
 				scale := float32(camera.Scale)
 				if scale <= 0 {
 					scale = 1
@@ -1610,19 +1666,22 @@ func (g *game) Draw(screen *ebiten.Image) {
 				fx.drawTrail(screen, func(x, y float32) (float32, float32) {
 					p := camera.WorldToScreen(movement.Point{X: float64(x), Y: float64(y)})
 					return p.X, p.Y
-				}, float32(state.Position.X)+ex/scale, float32(state.Position.Y)+ey/scale, frame, 160, throttle, fxTime)
-				at.Y += fx.bobOffset(160)
+				}, float32(state.Position.X)+ex/scale, float32(state.Position.Y)+ey/scale, frame, size, throttle, fxTime)
+				at.Y += fx.bobOffset(size)
 			}
-			g.drawRotatingObject(screen, at, 160, "SHIP", visual, angle, clr, palette, throttle)
+			g.drawRotatingObject(screen, at, size, "SHIP", shipID, visual, angle, clr, palette, throttle)
 			g.render.DrawnObjects++
 			g.render.DrawnPlayerShips++
 		}
 	}
-	visitShipsBackToFront(g.flights, g.session.Initial.World.PlayerShipID, drawShip)
 	for _, asteroid := range g.asteroids {
 		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
 		at := camera.WorldToScreen(position)
-		if !visibleInViewport(at, 44, g.width, g.height) {
+		size := asteroidDisplaySize(asteroid.state)
+		floatX, floatY := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
+		at.X += floatX
+		at.Y += floatY
+		if !visibleInViewport(at, size, g.width, g.height) {
 			continue
 		}
 		// Mined rocks vibrate; harder as they come apart. Visual only.
@@ -1634,7 +1693,20 @@ func (g *game) Draw(screen *ebiten.Image) {
 			}
 		}
 		if worldPresentationForAsteroid(asteroid.state) == asteroidWorldDepletedPlaceholder {
-			drawDepletedAsteroidPlaceholder(screen, at, 44, palette)
+			hash := stableVisualHash(asteroid.state.GetAsteroidId())
+			for i := 0; i < 3; i++ {
+				angle := float64((hash>>uint(i*5))%6283) / 1000
+				distance := size * (.08 + float32(i)*.07)
+				fragmentAt := presentation.Point{
+					X: at.X + float32(math.Cos(angle))*distance,
+					Y: at.Y + float32(math.Sin(angle))*distance,
+				}
+				g.drawAsteroidSpriteHashed(
+					screen, fragmentAt, size*(.27-float32(i)*.045),
+					g.content.asteroidVisuals[asteroid.state.FamilyId],
+					asteroid.state.FamilyId, asteroid.state.BiomeId, hash+uint32(i)*7919, 2,
+				)
+			}
 			g.render.DrawnObjects++
 			continue
 		}
@@ -1642,9 +1714,21 @@ func (g *game) Draw(screen *ebiten.Image) {
 		if label == "" {
 			label = "ASTEROID"
 		}
-		g.drawPresentationObject(screen, at, 44, label, g.content.asteroidVisuals[asteroid.state.FamilyId], palette.amber, palette)
+		if g.mining != nil && g.mining.TargetAsteroidId == asteroid.state.AsteroidId {
+			drawTargetIndicator(screen, at, size, g.effectTime, g.settings.ReducedEffects, palette.cyan)
+		}
+		if !g.drawAsteroidSprite(
+			screen, at, size, g.content.asteroidVisuals[asteroid.state.FamilyId],
+			asteroid.state.FamilyId, asteroid.state.BiomeId, asteroid.state.AsteroidId, 0,
+		) {
+			drawMissingEntity(screen, at, size, label, palette.amber, palette.panel, palette.text)
+		}
 		g.render.DrawnObjects++
 	}
+	// Real mineable nodes are deliberately below all ships. A minority of
+	// decorative rocks then crosses the foreground to sell belt depth.
+	visitShipsBackToFront(g.flights, g.session.Initial.World.PlayerShipID, drawShip)
+	drawBeltStones(true)
 	effectsStarted := time.Now()
 	for _, fx := range g.miningFXs {
 		from := camera.WorldToScreen(movement.Point{X: float64(fx.shipX), Y: float64(fx.shipY)})
@@ -1652,6 +1736,11 @@ func (g *game) Draw(screen *ebiten.Image) {
 			from.Y += shipFX.bobOffset(160)
 		}
 		to := camera.WorldToScreen(movement.Point{X: float64(fx.astX), Y: float64(fx.astY)})
+		if asteroid, ok := g.asteroids[fx.asteroidID]; ok {
+			ox, oy := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
+			to.X += ox
+			to.Y += oy
+		}
 		// The beam starts at the hull edge facing the rock, not under the ship.
 		dx, dy := to.X-from.X, to.Y-from.Y
 		if l := float32(math.Hypot(float64(dx), float64(dy))); l > 1 {
@@ -1691,15 +1780,16 @@ func (g *game) Draw(screen *ebiten.Image) {
 	if g.travel.ActiveAutopilot != nil {
 		at := camera.WorldToScreen(*g.travel.ActiveAutopilot)
 		if visibleInViewport(at, 34, g.width, g.height) {
-			drawWorldAnnotation(screen, at, "AUTOPILOT DESTINATION", palette.cyan)
+			drawWaypointIcon(screen, at, 14, palette.cyan, true)
 		}
 	} else if g.travel.OrdinaryDestination != nil {
 		at := camera.WorldToScreen(*g.travel.OrdinaryDestination)
 		if visibleInViewport(at, 30, g.width, g.height) {
-			drawWorldAnnotation(screen, at, "TRAVEL DESTINATION", palette.amber)
+			drawWaypointIcon(screen, at, 13, palette.amber, false)
 		}
 	}
 
+	g.drawWorldVignette(screen)
 	g.render.World = time.Since(worldStarted)
 	uiStarted := time.Now()
 	g.drawInterface(screen, palette, now, position, biome)
@@ -1780,6 +1870,30 @@ func destinationWorldLabel(label string, selected bool) string {
 
 func drawWorldAnnotation(screen *ebiten.Image, at presentation.Point, label string, clr color.RGBA) {
 	drawText(screen, label, float64(at.X)-float64(len([]rune(label)))*3.5, float64(at.Y)-7, .85, clr)
+}
+
+func drawWaypointIcon(screen *ebiten.Image, at presentation.Point, radius float32, clr color.RGBA, autopilot bool) {
+	drawDiamond := func(r float32, alpha uint8) {
+		t := [4]presentation.Point{
+			{X: at.X, Y: at.Y - r}, {X: at.X + r, Y: at.Y},
+			{X: at.X, Y: at.Y + r}, {X: at.X - r, Y: at.Y},
+		}
+		lineColor := clr
+		lineColor.A = alpha
+		for i := range t {
+			a, b := t[i], t[(i+1)%len(t)]
+			start := presentation.Point{X: a.X + (b.X-a.X)*0.18, Y: a.Y + (b.Y-a.Y)*0.18}
+			end := presentation.Point{X: a.X + (b.X-a.X)*0.82, Y: a.Y + (b.Y-a.Y)*0.82}
+			vector.StrokeLine(screen, start.X, start.Y, end.X, end.Y, 1.6, lineColor, true)
+		}
+	}
+	if autopilot {
+		drawDiamond(radius+4, 74)
+	}
+	drawDiamond(radius, 178)
+	center := clr
+	center.A = 190
+	vector.FillCircle(screen, at.X, at.Y, 2, center, true)
 }
 
 func drawPlaceholder(screen *ebiten.Image, object presentation.PlaceholderObject, accent, panel, textColor color.RGBA) {

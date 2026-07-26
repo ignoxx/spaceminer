@@ -69,6 +69,7 @@ type miningFX struct {
 	stage     int
 
 	shipID       string
+	asteroidID   string
 	shipX, shipY float32
 	astX, astY   float32
 	radius       float32
@@ -272,7 +273,7 @@ func drawGlow(dst *ebiten.Image, x, y, diameter float32, r, g, b, alpha float32)
 	if alpha <= 0.003 || diameter <= 0 {
 		return
 	}
-	op := &ebiten.DrawImageOptions{Blend: ebiten.BlendLighter}
+	op := &ebiten.DrawImageOptions{Blend: ebiten.BlendLighter, Filter: ebiten.FilterLinear}
 	op.ColorScale.Scale(alpha*r, alpha*g, alpha*b, alpha)
 	op.GeoM.Scale(float64(diameter)/32, float64(diameter)/32)
 	op.GeoM.Translate(float64(x-diameter/2), float64(y-diameter/2))
@@ -287,12 +288,14 @@ func (f *miningFX) drawBeam(dst *ebiten.Image, fromX, fromY, ix, iy float32, rad
 	op := &ebiten.DrawTrianglesOptions{Blend: ebiten.BlendLighter, ColorScaleMode: ebiten.ColorScaleModePremultipliedAlpha, AntiAlias: true}
 	dst.DrawTriangles(verts, indices, whitePixel(), op)
 
-	// Melt pool: heated rock spreads around the wandering impact point, then
-	// the bright contact flare on top.
+	// Keep the contact bloom local enough that the asteroid's palette, normal
+	// lighting, and target brackets remain legible while mining. The previous
+	// three large additive stamps could bleach the whole rock into a white
+	// square with a warm box-like halo.
 	flick := float32(0.85 + 0.15*math.Sin(t*13+f.seed))
-	drawGlow(dst, ix, iy, radius*1.6*flick, 1.0, 0.42, 0.10, (0.45+0.2*float32(f.flash))*beamScale)
-	drawGlow(dst, ix, iy, radius*0.7, 0.35, 0.95, 1.0, 0.60*beamScale)
-	drawGlow(dst, ix, iy, radius*0.34*flick, 0.9, 1.0, 1.0, 0.95*beamScale)
+	drawGlow(dst, ix, iy, radius*0.48*flick, 1.0, 0.31, 0.07, (0.08+0.05*float32(f.flash))*beamScale)
+	drawGlow(dst, ix, iy, radius*0.24, 0.26, 0.82, 0.92, 0.16*beamScale)
+	drawGlow(dst, ix, iy, max(3, radius*0.075*flick), 0.72, 0.94, 1.0, 0.30*beamScale)
 }
 
 // drawSurfaceHeat renders the glowing fissures that appear on the asteroid as

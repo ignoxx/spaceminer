@@ -128,13 +128,15 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		X: math.Sin(g.effectTime*.11) * 18000,
 		Y: math.Cos(g.effectTime*.08) * 12000,
 	}
-	palette := backgroundPaletteFor(biome)
+	transition := backgroundTransition{palette: backgroundPaletteFor(biome), environmentAlpha: 1}
 	if g.showcaseTransition {
 		backgroundCamera = movement.Point{X: 6000 + math.Sin(g.effectTime*.35)*1100}
-		palette = backgroundPaletteAt(backgroundCamera, session.WorldDefinition{}, biomes)
-		biome.Name = "Safe Belt ↔ Crystal Reach"
+		velocity := movement.Point{X: math.Cos(g.effectTime * .35)}
+		transition = backgroundTransitionAt(backgroundCamera, velocity, session.WorldDefinition{}, biomes)
+		biome = biomeAt(backgroundCamera, session.WorldDefinition{}, biomes)
+		biome.Name += " · FTL corridor"
 	}
-	g.drawSpaceBackground(g.worldSurface, backgroundCamera, palette)
+	g.drawSpaceBackground(g.worldSurface, backgroundCamera, transition)
 	g.worldSurface.DrawImage(g.starsSurface, nil)
 
 	ship := fixture.Ships[fixture.SelectedShip]
@@ -156,7 +158,7 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		heroThrottle = float32(fx.throttle)
 	}
 	if visibleInViewport(heroAt, ship.Size, foundation.ReferenceWidth, foundation.ReferenceHeight) {
-		g.drawRotatingObject(g.worldSurface, heroAt, ship.Size, ship.Label, ship.Asset, 0, p.cyan, p, heroThrottle)
+		g.drawRotatingObject(g.worldSurface, heroAt, ship.Size, ship.Label, ship.ID, ship.Asset, 0, p.cyan, p, heroThrottle)
 	}
 	asteroidAt := asteroid.At
 	if fixture.Mining && !g.settings.ReducedEffects {
@@ -167,7 +169,19 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		}
 	}
 	if visibleInViewport(asteroidAt, asteroid.Size, foundation.ReferenceWidth, foundation.ReferenceHeight) {
-		g.drawPresentationObject(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Label, asteroid.Asset, p.amber, p)
+		familyID := showcaseAsteroidFamily(biome.ID)
+		for i, offset := range []presentation.Point{
+			{X: -118, Y: -34}, {X: 94, Y: 48}, {X: -72, Y: 88}, {X: 142, Y: -82},
+		} {
+			stoneAt := presentation.Point{X: asteroidAt.X + offset.X, Y: asteroidAt.Y + offset.Y}
+			stoneSize := asteroid.Size * (0.24 + float32(i%3)*0.07)
+			visualHash := stableVisualHash(asteroid.ID) ^ uint32(i+1)*0x9e3779b9
+			g.drawAsteroidSpriteHashed(g.worldSurface, stoneAt, stoneSize, asteroid.Asset, familyID, biome.ID, visualHash, 1)
+		}
+		drawTargetIndicator(g.worldSurface, asteroidAt, asteroid.Size, fxTime, g.settings.ReducedEffects, p.cyan)
+		if !g.drawAsteroidSprite(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Asset, familyID, biome.ID, asteroid.ID, 0) {
+			drawMissingEntity(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Label, p.amber, p.panel, p.text)
+		}
 		cracked := asteroid
 		cracked.At = asteroidAt
 		drawCracks(g.worldSurface, cracked, p.amber)
@@ -201,7 +215,7 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 				at.Y += fx.bobOffset(120)
 				crowdThrottle = float32(fx.throttle)
 			}
-			g.drawRotatingObject(g.worldSurface, at, 120, "PLAYER", ship.Asset, shipAngle, p.text, p, crowdThrottle)
+			g.drawRotatingObject(g.worldSurface, at, 120, "PLAYER", ship.ID, ship.Asset, shipAngle, p.text, p, crowdThrottle)
 		}
 	}
 
@@ -219,6 +233,7 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		op.GeoM.Translate(2, 1)
 		canvas.DrawImage(g.worldSurface, op)
 	}
+	g.drawWorldVignette(canvas)
 	g.drawShowcaseLab(canvas, p, ship, asteroid, biome)
 
 	// The whole lab is authored on the reference canvas; letterbox it into
@@ -233,9 +248,22 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 func showcaseBackgroundBiomes() []session.BiomeDefinition {
 	return []session.BiomeDefinition{
 		{ID: "safe_belt", Name: "Safe Belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360},
-		{ID: "crystal_reach", Name: "Crystal Reach", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 0, ArcDegrees: 120},
-		{ID: "ember_expanse", Name: "Ember Expanse", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 120, ArcDegrees: 120},
-		{ID: "iron_frontier", Name: "Iron Frontier", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 240, ArcDegrees: 120},
+		{ID: "crystal_reach", Name: "Crystal Reach", MinDistance: 6000, MaxDistance: 9000, ArcDegrees: 360},
+		{ID: "ember_expanse", Name: "Ember Expanse", MinDistance: 9000, MaxDistance: 12000, ArcDegrees: 360},
+		{ID: "iron_frontier", Name: "Iron Frontier", MinDistance: 12000, MaxDistance: 1e9, ArcDegrees: 360},
+	}
+}
+
+func showcaseAsteroidFamily(biomeID string) string {
+	switch biomeID {
+	case "crystal_reach":
+		return "crystal"
+	case "ember_expanse":
+		return "ember"
+	case "iron_frontier":
+		return "iron"
+	default:
+		return "foundation"
 	}
 }
 
@@ -286,7 +314,7 @@ func showcaseCrowdShip(i, crowdSize int) (presentation.Point, float64) {
 	return at, math.Mod(orbitAngle+math.Pi/2, 2*math.Pi)
 }
 
-func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, size float32, label, logicalAsset string, angle float64, accent color.RGBA, p uiPalette, throttle float32) {
+func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, size float32, label, shipID, logicalAsset string, angle float64, accent color.RGBA, p uiPalette, throttle float32) {
 	sprite := g.assets.rotatingSprite(logicalAsset)
 	if sprite == nil {
 		g.drawPresentationObject(screen, at, size, label, logicalAsset, accent, p)
@@ -298,7 +326,7 @@ func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, s
 	scale := float64(size) / float64(max(bounds.Dx(), bounds.Dy()))
 
 	if shipAssetFor(logicalAsset) && g.assets.shader(ShipShaderPath) != nil {
-		processed := g.applyShipShader(logicalAsset, frameIdx, img, g.effectTime, throttle)
+		processed := g.applyShipShader(shipID, logicalAsset, frameIdx, img, g.effectTime, throttle)
 		if processed != nil {
 			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 			op.GeoM.Translate(-float64(bounds.Dx())/2, -float64(bounds.Dy())/2)
@@ -318,7 +346,7 @@ func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, s
 	drawTextCentered(screen, label, float64(at.X), float64(at.Y+size/2+20), 1.1, p.text)
 }
 
-func (g *game) applyShipShader(logicalAsset string, frameIdx int, img *ebiten.Image, time float64, throttle float32) *ebiten.Image {
+func (g *game) applyShipShader(shipID, logicalAsset string, frameIdx int, img *ebiten.Image, time float64, throttle float32) *ebiten.Image {
 	fw, fh := img.Bounds().Dx(), img.Bounds().Dy()
 
 	spriteCopy := ebiten.NewImage(fw, fh)
@@ -333,19 +361,45 @@ func (g *game) applyShipShader(logicalAsset string, frameIdx int, img *ebiten.Im
 
 	result := ebiten.NewImage(fw, fh)
 	op := &ebiten.DrawRectShaderOptions{}
-	uniforms := defaultShipUniforms()
+	uniforms := shipUniforms(shipID)
 	uniforms["Time"] = float32(time)
 	uniforms["Throttle"] = throttle
 	op.Uniforms = uniforms
 	op.Images[0] = spriteCopy
 	if normalCopy != nil {
 		op.Images[1] = normalCopy
+	} else {
+		uniforms["NormalMapOn"] = float32(0)
 	}
 	shader := g.assets.shader(ShipShaderPath)
 	if shader != nil {
 		result.DrawRectShader(fw, fh, shader, op)
 	}
 	return result
+}
+
+// drawShipPresentationIcon uses the same shader and normal-map path as the
+// in-world ship. Station surfaces provide their own text and framing.
+func (g *game) drawShipPresentationIcon(screen *ebiten.Image, at presentation.Point, size float32, ship session.ShipDefinition, accent color.RGBA, p uiPalette) {
+	sprite := g.assets.rotatingSprite(ship.Visual)
+	if sprite == nil || g.assets.shader(ShipShaderPath) == nil {
+		g.drawPresentationIcon(screen, at, size, ship.Visual, accent, p)
+		return
+	}
+	img := sprite.Frame(0)
+	processed := g.applyShipShader(ship.ID, ship.Visual, 0, img, g.effectTime, 0)
+	if processed == nil {
+		g.drawPresentationIcon(screen, at, size, ship.Visual, accent, p)
+		return
+	}
+	size = shipPreviewSize(size, ship.ID)
+	bounds := processed.Bounds()
+	scale := float64(size) / float64(max(bounds.Dx(), bounds.Dy()))
+	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+	op.GeoM.Translate(-float64(bounds.Dx())/2, -float64(bounds.Dy())/2)
+	op.GeoM.Scale(scale, scale)
+	op.GeoM.Translate(float64(at.X), float64(at.Y))
+	screen.DrawImage(processed, op)
 }
 
 // drawPresentationIcon renders an object without the world-space label. Modal

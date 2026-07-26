@@ -1,13 +1,13 @@
 id = "crystal_reach"
 name = "Crystal Reach"
 background = "images/biomes/crystal_reach.png"
-exploration_significance = "The first valuable eastern expedition corridor"
+exploration_significance = "The first valuable ring beyond the safe belt"
 radiation = 1
 radiation_damage_per_second = 2.5
 min_distance = 6000
-max_distance = 1000000000
+max_distance = 9000
 direction_degrees = 0
-arc_degrees = 120
+arc_degrees = 360
 
 [[asteroid_family]]
 family_id = "foundation"

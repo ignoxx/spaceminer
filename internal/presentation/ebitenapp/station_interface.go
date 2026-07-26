@@ -223,7 +223,7 @@ func (g *game) drawHangar(screen *ebiten.Image, r rectangle, p uiPalette) {
 	vector.StrokeLine(screen, x-18*u, r.y, x-18*u, r.y+r.height, max(1, u), p.cyanSoft, true)
 	drawText(screen, selected.Name, float64(x), float64(r.y), 1.35*s, p.text)
 	drawText(screen, elide(selected.Role+" · "+selected.Description, 62), float64(x), float64(r.y+36*u), .95*s, p.muted)
-	g.drawPresentationIcon(screen, presentation.Point{X: r.x + r.width - 70*u, Y: r.y + 104*u}, 90*u, selected.Visual, p.cyan, p)
+	g.drawShipPresentationIcon(screen, presentation.Point{X: r.x + r.width - 82*u, Y: r.y + 104*u}, 112*u, selected, p.cyan, p)
 	stats := []string{fmt.Sprintf("Speed %.0f", selected.Speed), fmt.Sprintf("Cargo %d CU", selected.CargoCapacity), fmt.Sprintf("Hull %.0f", selected.MaxHull), fmt.Sprintf("Battery %.0f  ·  regen %.1f/s", selected.BatteryCapacity, selected.EnergyRegeneration), fmt.Sprintf("Mining %.1f  ·  range %.0f  ·  drill %.1f", selected.MiningSpeed, selected.MiningRange, selected.DrillStrength), fmt.Sprintf("Radiation resistance %.1f", selected.RadiationResistance)}
 	for i, line := range stats {
 		drawText(screen, line, float64(x), float64(r.y+(130+float32(i)*30)*u), s, p.text)
@@ -352,7 +352,7 @@ func (g *game) drawProfile(screen *ebiten.Image, r rectangle, p uiPalette) {
 	drawText(screen, elide(v.DisplayName, 42), float64(r.x), float64(r.y+58*u), 1.45*s, p.text)
 	drawText(screen, title, float64(r.x), float64(r.y+98*u), 1.0*s, p.amber)
 	drawText(screen, "CURRENT SHIP  "+ship.Name, float64(r.x), float64(r.y+160*u), 1.05*s, p.cyan)
-	g.drawPresentationIcon(screen, presentation.Point{X: r.x + 55*u, Y: r.y + 210*u}, 80*u, ship.Visual, p.cyan, p)
+	g.drawShipPresentationIcon(screen, presentation.Point{X: r.x + 55*u, Y: r.y + 210*u}, 80*u, ship, p.cyan, p)
 	lines := []string{fmt.Sprintf("Lifetime score  %d", v.LifetimeScore), fmt.Sprintf("Ships collected  %d", v.ShipsCollected), fmt.Sprintf("Discoveries collected  %d", v.DiscoveriesCollected), fmt.Sprintf("Furthest expedition  %.0f gu", v.FurthestExpedition), fmt.Sprintf("Largest haul  %d CU", v.LargestCargoHaul)}
 	for i, line := range lines {
 		drawText(screen, line, float64(r.x+r.width*.52), float64(r.y+(78+float32(i)*40)*u), 1.05*s, p.text)
@@ -393,7 +393,7 @@ func (g *game) drawProfileOverlayBase(screen *ebiten.Image, r rectangle, p uiPal
 	drawText(screen, elide(v.DisplayName, 34), float64(r.x+22*k), float64(r.y+70*k), 1.4*s, p.text)
 	drawText(screen, title, float64(r.x+22*k), float64(r.y+112*k), s, p.amber)
 	drawText(screen, "CURRENT SHIP", float64(r.x+22*k), float64(r.y+164*k), .95*s, p.cyan)
-	g.drawPresentationIcon(screen, presentation.Point{X: r.x + 78*k, Y: r.y + 236*k}, 92*k, ship.Visual, p.cyan, p)
+	g.drawShipPresentationIcon(screen, presentation.Point{X: r.x + 78*k, Y: r.y + 236*k}, 92*k, ship, p.cyan, p)
 	drawText(screen, elide(ship.Name, 24), float64(r.x+22*k), float64(r.y+296*k), 1.08*s, p.text)
 	statsX := r.x + 300*k
 	lines := []string{fmt.Sprintf("Lifetime score  %d", v.LifetimeScore), fmt.Sprintf("Ships collected  %d", v.ShipsCollected), fmt.Sprintf("Discoveries  %d", v.DiscoveriesCollected), fmt.Sprintf("Furthest expedition  %.0f gu", v.FurthestExpedition), fmt.Sprintf("Largest haul  %d CU", v.LargestCargoHaul)}

@@ -12,6 +12,7 @@ var Quality float
 var Seed float
 var CloudParallax vec2
 var StarParallax vec4
+var ForegroundParallax float
 var CloudDrift vec4
 var StarDrift vec4
 var ShootingStarTiming vec2
@@ -22,6 +23,16 @@ var AccentColor vec3
 var BiomeStyle vec4
 // BiomeFlair: Safe Belt, Crystal Reach, Ember Expanse, Iron Frontier.
 var BiomeFlair vec4
+// Biomes never coexist at a border: scenery fades to a black travel corridor,
+// then the newly selected biome fades in on the far side.
+var EnvironmentAlpha float
+var FTLIntensity float
+var TravelDirection vec2
+// Finite celestial landmarks: xy anchor, z deep-parallax ratio, w scale.
+var SafeLandmark vec4
+var CrystalLandmark vec4
+var EmberLandmark vec4
+var IronLandmark vec4
 
 func hash21(p vec2) float {
 	p = fract(p * vec2(123.34, 456.21))
@@ -80,17 +91,27 @@ func dustField(pixel vec2, camera vec2, cellSize float, parallax float, seed flo
 	return exists * speck * shimmer
 }
 
+func foregroundMotes(pixel vec2) float {
+	grid := (pixel+Camera*ForegroundParallax+vec2(Time*0.34, -Time*0.11)) / 58.0
+	cell := floor(grid)
+	local := fract(grid)-vec2(0.5)
+	random := hash21(cell+vec2(Seed*13.7, Seed*5.9))
+	angle := random*6.2831853
+	shard := rotatePoint(local, angle)
+	body := 1.0-smoothstep(0.0, 0.026, max(abs(shard.x)-0.010, abs(shard.y)-0.042))
+	halo := (1.0-smoothstep(0.025, 0.12, length(local))) * 0.10
+	exists := smoothstep(0.972, 0.995, random)
+	return exists * (body+halo) * (0.76+0.24*sin(Time*0.31+random*19.0))
+}
+
 func rotatePoint(p vec2, angle float) vec2 {
 	s := sin(angle)
 	c := cos(angle)
 	return vec2(c*p.x-s*p.y, s*p.x+c*p.y)
 }
 
-func celestialCoordinates(uv vec2) vec2 {
-	const tileSize = 3.6
-	center := vec2(0.38, -0.22)
-	sky := uv + Camera*0.000018 - center
-	return fract((sky+vec2(tileSize*0.5))/tileSize)*tileSize-vec2(tileSize*0.5)
+func celestialCoordinates(uv vec2, landmark vec4) vec2 {
+	return (uv+Camera*landmark.z-landmark.xy) / landmark.w
 }
 
 func safeBeltWorld(p vec2) vec3 {
@@ -135,23 +156,27 @@ func crystalWorld(p vec2) vec3 {
 }
 
 func emberSun(p vec2) vec3 {
-	const radius = 0.145
+	const radius = 0.135
 	distance := length(p)
-	disc := 1.0-smoothstep(radius, radius+0.005, distance)
-	surfaceNoise := valueNoise(p*19.0+vec2(Time*0.025, -Time*0.018))
-	surface := mix(vec3(1.0, 0.16, 0.015), vec3(1.0, 0.88, 0.32), surfaceNoise) * disc
-	coronaNoise := valueNoise(p*12.0+vec2(-Time*0.012, Time*0.016))
-	corona := (1.0-smoothstep(radius, radius+0.22, distance)) * (1.0-disc)
-	corona *= 0.45 + coronaNoise*0.55
-	innerGlow := (1.0-smoothstep(radius*0.72, radius, distance)) * disc
-	return surface + vec3(1.0, 0.31, 0.035)*corona*0.72 + vec3(1.0, 0.92, 0.52)*innerGlow*0.34
+	disc := 1.0-smoothstep(radius, radius+0.004, distance)
+	z := sqrt(max(radius*radius-dot(p, p), 0.0)) / radius
+	light := clamp(dot(normalize(vec3(p/radius, z)), normalize(vec3(-0.74, -0.34, 0.58))), 0.0, 1.0)
+	body := mix(vec3(0.012, 0.006, 0.010), vec3(0.24, 0.055, 0.022), pow(light, 1.8)) * disc
+	fissureA := abs(fract((p.x+p.y*0.47)*29.0+valueNoise(p*17.0)*0.18)-0.5)
+	fissureB := abs(fract((p.y-p.x*0.61)*23.0-valueNoise(p*13.0)*0.16)-0.5)
+	fissures := (1.0-smoothstep(0.025, 0.075, min(fissureA, fissureB))) * disc
+	nightMask := 1.0-smoothstep(0.08, 0.56, light)
+	corona := (1.0-smoothstep(radius, radius+0.045, distance)) * (1.0-disc)
+	eclipse := 1.0-smoothstep(0.012, 0.050, abs(distance-radius))
+	return body + vec3(0.95, 0.20, 0.025)*fissures*nightMask*0.48 +
+		vec3(0.88, 0.12, 0.018)*corona*0.22 + vec3(1.0, 0.38, 0.06)*eclipse*(1.0-disc)*0.12
 }
 
 func ironFrontierWorld(p vec2) vec3 {
-	const radius = 0.175
+	const radius = 0.155
 	distance := length(p)
 	ringDistance := length(p*vec2(0.72, 2.25))
-	rings := 1.0-smoothstep(0.012, 0.026, abs(ringDistance-0.285))
+	rings := 1.0-smoothstep(0.010, 0.024, abs(ringDistance-0.265))
 	ringBands := 0.58 + 0.42*sin(ringDistance*185.0)
 	ringColor := mix(vec3(0.12, 0.22, 0.10), vec3(0.58, 0.82, 0.22), ringBands) * rings
 
@@ -161,7 +186,7 @@ func ironFrontierWorld(p vec2) vec3 {
 	stormBands := 0.76 + 0.24*sin(p.y*73.0+p.x*14.0+Time*0.08)
 	body := mix(vec3(0.006, 0.022, 0.017), vec3(0.12, 0.39, 0.14), light) * stormBands * disc
 	rim := (1.0-smoothstep(radius, radius+0.037, distance)) * (1.0-disc)
-	return ringColor*0.66 + body + vec3(0.32, 0.75, 0.20)*rim*0.30
+	return ringColor*0.40 + body + vec3(0.32, 0.75, 0.20)*rim*0.22
 }
 
 func shootingStar(pixel vec2) vec3 {
@@ -188,6 +213,29 @@ func shootingStar(pixel vec2) vec3 {
 	envelope := smoothstep(0.015, 0.07, phase) * (1.0-smoothstep(0.76, 0.98, phase))
 	color := mix(vec3(0.45, 0.76, 1.0), vec3(1.0, 0.78, 0.46), randomA)
 	return color * (body+headGlow) * envelope * 0.72
+}
+
+func ftlStars(pixel vec2) vec3 {
+	if FTLIntensity <= 0.001 {
+		return vec3(0)
+	}
+	direction := TravelDirection
+	if length(direction) < 0.01 {
+		direction = vec2(1.0, 0.0)
+	}
+	direction = normalize(direction)
+	across := vec2(-direction.y, direction.x)
+	p := vec2(dot(pixel, direction), dot(pixel, across))
+	p.x += Time * 980.0
+	cell := floor(vec2(p.x/240.0, p.y/24.0))
+	local := fract(vec2(p.x/240.0, p.y/24.0))-vec2(0.5)
+	random := hash21(cell+vec2(Seed*41.0, 71.0))
+	exists := smoothstep(0.82, 0.99, random)
+	streak := (1.0-smoothstep(0.012, 0.065, abs(local.y))) *
+		(1.0-smoothstep(0.10, 0.50, abs(local.x)))
+	core := 1.0-smoothstep(0.0, 0.018, abs(local.y))
+	return mix(vec3(0.32, 0.60, 0.86), vec3(0.88, 0.96, 1.0), random) *
+		exists * (streak*0.42+core*0.35) * FTLIntensity;
 }
 
 func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
@@ -232,9 +280,8 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 		space += AccentColor * veil * (0.055+BiomeStyle.w*0.055)
 	}
 
-	// Each biome owns a different procedural visual grammar. Flair weights are
-	// spatially blended by the client, so these identities naturally coexist
-	// near borders instead of switching on a single frame.
+	// Each biome owns a different procedural visual grammar. The complete
+	// environment fades out before BiomeFlair switches at a radial boundary.
 	if BiomeFlair.x > 0.001 {
 		calmOpening := farRidge * (1.0-nearRidge)
 		space += NebulaColorB * calmOpening * BiomeFlair.x * 0.075
@@ -259,18 +306,17 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 		space *= 1.0-(1.0-magneticBand)*dustLane*BiomeFlair.w*0.055
 	}
 
-	celestialP := celestialCoordinates(uv)
 	if BiomeFlair.x > 0.001 {
-		space += safeBeltWorld(celestialP) * BiomeFlair.x
+		space += safeBeltWorld(celestialCoordinates(uv, SafeLandmark)) * BiomeFlair.x
 	}
 	if BiomeFlair.y > 0.001 {
-		space += crystalWorld(celestialP) * BiomeFlair.y
+		space += crystalWorld(celestialCoordinates(uv, CrystalLandmark)) * BiomeFlair.y
 	}
 	if BiomeFlair.z > 0.001 {
-		space += emberSun(celestialP) * BiomeFlair.z
+		space += emberSun(celestialCoordinates(uv, EmberLandmark)) * BiomeFlair.z
 	}
 	if BiomeFlair.w > 0.001 {
-		space += ironFrontierWorld(celestialP) * BiomeFlair.w
+		space += ironFrontierWorld(celestialCoordinates(uv, IronLandmark)) * BiomeFlair.w
 	}
 
 	pixel := dstPos.xy
@@ -281,6 +327,7 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 		dust := dustField(pixel, Camera, 34.0, StarParallax.z*0.72, Seed+83.0, vec2(StarDrift.w, -StarDrift.z))
 		space += mix(NebulaColorB, AccentColor, 0.55) * dust * (0.13+BiomeStyle.w*0.11)
 		space += shootingStar(pixel)
+		space += mix(NebulaColorB, AccentColor, 0.62) * foregroundMotes(pixel) * 0.22
 	}
 	if Quality > 1.5 {
 		stars += starField(pixel+vec2(-Time*StarDrift.w, Time*StarDrift.w*0.38), Camera, 31.0, 0.987, StarParallax.w, Seed+47.0) * 0.34
@@ -288,9 +335,11 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 		space += AccentColor * dust * 0.15
 	}
 	space += stars
+	space *= EnvironmentAlpha
+	space += ftlStars(pixel)
 
 	// Keep edges subtly dark so the HUD remains readable without flattening
 	// cloud detail in the center of the viewport.
-	vignette := 1.0-smoothstep(0.48, 1.02, length(uv*vec2(0.82, 1.12)))*0.38
+	vignette := 1.0-smoothstep(0.48, 1.02, length(uv*vec2(0.82, 1.12)))*0.16
 	return vec4(space*vignette, 1.0)
 }

@@ -33,7 +33,7 @@ func TestContentSceneKeepsMissingAuthoredVisualVisibleAsPlaceholder(t *testing.T
 
 func TestRequiredAssetsAreUniqueAndStable(t *testing.T) {
 	scene := NewPlaceholderScene(ShowcaseMode)
-	want := []string{"images/ships/starter.png", "images/asteroids/foundation.png", "images/ships/missing-showcase.png", "images/asteroids/crystal.png", "shaders/showcase.kage", "audio/mining.ogg", "audio/discovery.ogg", "audio/cargo_full.ogg", "audio/achievement.ogg", "audio/selling.ogg", "audio/ship_selection.ogg"}
+	want := []string{"images/ships/starter.png", "images/asteroids/asteroid_1.png", "images/asteroids/asteroid_2.png", "images/ships/missing-showcase.png", "shaders/showcase.kage", "audio/mining.ogg", "audio/discovery.ogg", "audio/cargo_full.ogg", "audio/achievement.ogg", "audio/selling.ogg", "audio/ship_selection.ogg"}
 	if got := scene.RequiredAssets(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("RequiredAssets() = %v, want %v", got, want)
 	}

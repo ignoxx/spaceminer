@@ -86,19 +86,24 @@ func (r *fontRuntime) face(scale float64) text.Face {
 }
 
 type assetRuntime struct {
-	root            string
-	images          map[string]*imageResource
-	shaders         map[string]*shaderResource
-	audio           map[assets.Cue]*assets.CachedFile[io.ReadSeeker]
-	fonts           *fontRuntime
-	context         *audio.Context
-	player          *audio.Player
-	reported        map[string]string
-	rotatingSprites map[string]*rotatingSprite
+	root             string
+	images           map[string]*imageResource
+	shaders          map[string]*shaderResource
+	audio            map[assets.Cue]*assets.CachedFile[io.ReadSeeker]
+	fonts            *fontRuntime
+	context          *audio.Context
+	player           *audio.Player
+	reported         map[string]string
+	rotatingSprites  map[string]*rotatingSprite
+	asteroidUniforms map[asteroidUniformKey]map[string]any
 }
 
 func newAssetRuntime(root string) *assetRuntime {
-	r := &assetRuntime{root: root, images: map[string]*imageResource{}, shaders: map[string]*shaderResource{}, audio: map[assets.Cue]*assets.CachedFile[io.ReadSeeker]{}, reported: map[string]string{}, rotatingSprites: map[string]*rotatingSprite{}}
+	r := &assetRuntime{
+		root: root, images: map[string]*imageResource{}, shaders: map[string]*shaderResource{},
+		audio: map[assets.Cue]*assets.CachedFile[io.ReadSeeker]{}, reported: map[string]string{},
+		rotatingSprites: map[string]*rotatingSprite{}, asteroidUniforms: map[asteroidUniformKey]map[string]any{},
+	}
 	r.fonts = newFontRuntime(root)
 	r.fonts.report = r.report
 	return r

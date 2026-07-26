@@ -48,8 +48,8 @@ func NewPlaceholderScene(mode string) Scene {
 		Stars: stars,
 		Placeholders: []PlaceholderObject{
 			{Label: "STARTER SHIP", Asset: "images/ships/starter.png", At: Point{X: 1310, Y: 760}, Size: 240},
-			{Label: "ASTEROID FAMILY", Asset: "images/asteroids/foundation.png", At: Point{X: 1770, Y: 590}, Size: 150},
-			{Label: "ASTEROID FAMILY", Asset: "images/asteroids/foundation.png", At: Point{X: 1970, Y: 930}, Size: 112},
+			{Label: "ASTEROID FAMILY", Asset: "images/asteroids/asteroid_1.png", At: Point{X: 1770, Y: 590}, Size: 150},
+			{Label: "ASTEROID FAMILY", Asset: "images/asteroids/asteroid_2.png", At: Point{X: 1970, Y: 930}, Size: 112},
 		},
 		Showcase: NewShowcaseFixture(),
 	}

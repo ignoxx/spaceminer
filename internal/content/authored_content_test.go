@@ -3,6 +3,7 @@ package content
 import (
 	"path/filepath"
 	"runtime"
+	"sort"
 	"testing"
 )
 
@@ -77,5 +78,43 @@ func TestAuthoredPlaceholderTrancheExercisesHorizontalProgression(t *testing.T) 
 	}
 	if minResistance >= starter.DrillStrength || maxResistance <= starter.DrillStrength || maxResistance > deepMiner.DrillStrength {
 		t.Fatalf("asteroid resistance does not exercise both starter inefficiency and deep-miner specialization: min=%g max=%g", minResistance, maxResistance)
+	}
+}
+
+func TestAuthoredProvisionalShipsShareStarterArt(t *testing.T) {
+	snapshot := loadAuthoredContent(t)
+	ships := make(map[string]Ship, len(snapshot.Public().Ships))
+	for _, ship := range snapshot.Public().Ships {
+		ships[ship.ID] = ship
+	}
+	for _, id := range []string{"starter", "prototype_scout", "prototype_hauler", "prototype_deep_miner"} {
+		ship, ok := ships[id]
+		if !ok {
+			t.Errorf("provisional ship %q is missing", id)
+			continue
+		}
+		if ship.Visual != "images/ships/starter.png" {
+			t.Errorf("provisional ship %q visual = %q, want shared starter art until its authored sprite arrives", ship.ID, ship.Visual)
+		}
+	}
+}
+
+func TestAuthoredMVPBiomesAreContiguousRadialBands(t *testing.T) {
+	snapshot := loadAuthoredContent(t)
+	biomes := append([]Biome(nil), snapshot.Public().Biomes...)
+	sort.Slice(biomes, func(i, j int) bool { return biomes[i].MinDistance < biomes[j].MinDistance })
+	if len(biomes) != 4 {
+		t.Fatalf("authored MVP biome count = %d, want 4 radial bands", len(biomes))
+	}
+	for i, biome := range biomes {
+		if biome.ArcDegrees != 360 {
+			t.Errorf("biome %q arc = %.0f, want 360 degrees", biome.ID, biome.ArcDegrees)
+		}
+		if i > 0 && biome.MinDistance != biomes[i-1].MaxDistance {
+			t.Errorf("gap or overlap between %q and %q: %.0f != %.0f", biomes[i-1].ID, biome.ID, biomes[i-1].MaxDistance, biome.MinDistance)
+		}
+		if i > 0 && biome.Radiation < biomes[i-1].Radiation {
+			t.Errorf("radiation decreases outward from %q to %q", biomes[i-1].ID, biome.ID)
+		}
 	}
 }
