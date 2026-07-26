@@ -182,9 +182,6 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		if !g.drawAsteroidSprite(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Asset, familyID, biome.ID, asteroid.ID, 0) {
 			drawMissingEntity(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Label, p.amber, p.panel, p.text)
 		}
-		cracked := asteroid
-		cracked.At = asteroidAt
-		drawCracks(g.worldSurface, cracked, p.amber)
 	}
 	for _, fx := range g.miningFXs {
 		stage := fx.stage
@@ -193,15 +190,20 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 			from.Y += shipFX.bobOffset(ship.Size)
 		}
 		to := presentation.Point{X: fx.astX, Y: fx.astY}
+		if !g.settings.ReducedEffects && fx.mining {
+			sx, sy := fx.shakeOffset(g.effectTime, fx.stage)
+			to.X += sx
+			to.Y += sy
+		}
 		dx, dy := to.X-from.X, to.Y-from.Y
 		if l := float32(math.Hypot(float64(dx), float64(dy))); l > 1 {
 			from.X += dx / l * ship.Size * 0.34
 			from.Y += dy / l * ship.Size * 0.34
 		}
+		if !g.settings.ReducedEffects {
+			fx.drawSurfaceHeat(g.worldSurface, to.X, to.Y, fx.radius, stage, fxTime)
+		}
 		if fx.beamAlpha > 0.02 {
-			if fx.mining {
-				fx.drawSurfaceHeat(g.worldSurface, to.X, to.Y, fx.radius, stage, fxTime)
-			}
 			ix, iy := fx.impactAt(fxTime, fx.radius)
 			fx.drawBeam(g.worldSurface, from.X, from.Y, to.X+ix, to.Y+iy, fx.radius, fxTime, float32(fx.beamAlpha))
 		}
@@ -250,17 +252,21 @@ func showcaseBackgroundBiomes() []session.BiomeDefinition {
 		{ID: "safe_belt", Name: "Safe Belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360},
 		{ID: "crystal_reach", Name: "Crystal Reach", MinDistance: 6000, MaxDistance: 9000, ArcDegrees: 360},
 		{ID: "ember_expanse", Name: "Ember Expanse", MinDistance: 9000, MaxDistance: 12000, ArcDegrees: 360},
-		{ID: "iron_frontier", Name: "Iron Frontier", MinDistance: 12000, MaxDistance: 1e9, ArcDegrees: 360},
+		{ID: "iron_frontier", Name: "Iron Frontier", MinDistance: 12000, MaxDistance: 17000, ArcDegrees: 360},
+		{ID: "ion_bloom", Name: "Ion Bloom", MinDistance: 17000, MaxDistance: 23000, ArcDegrees: 360},
+		{ID: "ashfall_verge", Name: "Ashfall Verge", MinDistance: 23000, MaxDistance: 30000, ArcDegrees: 360},
+		{ID: "verdigris_shoals", Name: "Verdigris Shoals", MinDistance: 30000, MaxDistance: 38000, ArcDegrees: 360},
+		{ID: "eventide_halo", Name: "Eventide Halo", MinDistance: 38000, MaxDistance: 1e9, ArcDegrees: 360},
 	}
 }
 
 func showcaseAsteroidFamily(biomeID string) string {
 	switch biomeID {
-	case "crystal_reach":
+	case "crystal_reach", "ion_bloom":
 		return "crystal"
-	case "ember_expanse":
+	case "ember_expanse", "ashfall_verge":
 		return "ember"
-	case "iron_frontier":
+	case "iron_frontier", "verdigris_shoals", "eventide_halo":
 		return "iron"
 	default:
 		return "foundation"
@@ -491,13 +497,4 @@ func fixturePosition(object presentation.FixtureObject, elapsed float64) present
 func visibleInViewport(at presentation.Point, size float32, width, height int) bool {
 	half := size / 2
 	return at.X+half >= 0 && at.X-half <= float32(width) && at.Y+half >= 0 && at.Y-half <= float32(height)
-}
-
-func drawCracks(screen *ebiten.Image, asteroid presentation.FixtureObject, clr color.RGBA) {
-	if asteroid.MaxHP <= 0 || asteroid.HP >= asteroid.MaxHP {
-		return
-	}
-	length := asteroid.Size * (1 - asteroid.HP/asteroid.MaxHP) * .42
-	vector.StrokeLine(screen, asteroid.At.X, asteroid.At.Y-asteroid.Size*.2, asteroid.At.X-length, asteroid.At.Y+length, 3, clr, true)
-	vector.StrokeLine(screen, asteroid.At.X-length*.35, asteroid.At.Y+length*.35, asteroid.At.X+length*.3, asteroid.At.Y+length*.72, 2, clr, true)
 }

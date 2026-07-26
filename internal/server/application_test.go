@@ -410,6 +410,9 @@ func TestMoveToAdvancesAnalyticallyAndPublishesMovement(t *testing.T) {
 				if update.ShipID != first.entered.state.World.PlayerShipID || update.State.Destination.X != 100 {
 					t.Fatalf("%s update = %+v", name, update)
 				}
+				if update.ShipDefinitionID != "starter" {
+					t.Fatalf("%s update ship definition = %q", name, update.ShipDefinitionID)
+				}
 			case <-ctx.Done():
 				t.Fatalf("%s did not receive broadcast", name)
 			}

@@ -103,8 +103,8 @@ func TestAuthoredMVPBiomesAreContiguousRadialBands(t *testing.T) {
 	snapshot := loadAuthoredContent(t)
 	biomes := append([]Biome(nil), snapshot.Public().Biomes...)
 	sort.Slice(biomes, func(i, j int) bool { return biomes[i].MinDistance < biomes[j].MinDistance })
-	if len(biomes) != 4 {
-		t.Fatalf("authored MVP biome count = %d, want 4 radial bands", len(biomes))
+	if len(biomes) != 8 {
+		t.Fatalf("authored MVP biome count = %d, want 8 radial bands", len(biomes))
 	}
 	for i, biome := range biomes {
 		if biome.ArcDegrees != 360 {
@@ -115,6 +115,9 @@ func TestAuthoredMVPBiomesAreContiguousRadialBands(t *testing.T) {
 		}
 		if i > 0 && biome.Radiation < biomes[i-1].Radiation {
 			t.Errorf("radiation decreases outward from %q to %q", biomes[i-1].ID, biome.ID)
+		}
+		if biome.MaxDistance-biome.MinDistance <= 1500 {
+			t.Errorf("biome %q is too narrow for both 750 GU transition corridors", biome.ID)
 		}
 	}
 }

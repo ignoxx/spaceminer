@@ -104,6 +104,7 @@ type game struct {
 	showcaseTransition   bool
 	shipAngles           map[string]float64
 	shipFrames           map[string]int
+	shipDefinitions      map[string]string
 	lastAngleUpdate      time.Time
 	shipFXs              map[string]*shipFX
 	lastFXUpdate         time.Time
@@ -243,7 +244,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 		scene: scene, session: session, saver: session, sendMoveTo: session.SendMoveTo, playerShipID: session.Initial.World.PlayerShipID, input: gameclient.NewDestinationInput(), flights: flights,
 		asteroids: make(map[string]asteroidView), activeMining: make(map[string]string), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
 		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
-		shipAngles: map[string]float64{session.Initial.World.PlayerShipID: 0}, shipFrames: map[string]int{}, lastAngleUpdate: time.Now(), shipFXs: map[string]*shipFX{},
+		shipAngles: map[string]float64{session.Initial.World.PlayerShipID: 0}, shipFrames: map[string]int{}, shipDefinitions: map[string]string{}, lastAngleUpdate: time.Now(), shipFXs: map[string]*shipFX{},
 	}
 	activeFontRuntime = g.assets.fonts
 	runErr := ebiten.RunGame(g)
@@ -279,6 +280,7 @@ func (g *game) Update() error {
 			}
 			if event.Recovery != nil {
 				g.flights = make(map[string]*gameclient.Flight)
+				g.shipDefinitions = make(map[string]string)
 				g.asteroids = make(map[string]asteroidView)
 				g.activeMining = make(map[string]string)
 				g.travel = recoveredTravel(event.Recovery.Interest.Entities, g.session.Initial.World.PlayerShipID)
@@ -676,6 +678,7 @@ func (g *game) seedMovementUpdate(update *spaceminerpb.MovementUpdate, now time.
 		return false
 	}
 	g.flights[update.ShipId] = gameclient.NewAuthoritativeFlight(state, now)
+	g.rememberShipDefinition(update)
 	g.ensureShipAngle(update.ShipId)
 	return true
 }
@@ -686,6 +689,7 @@ func (g *game) applyMovementUpdate(update *spaceminerpb.MovementUpdate, now time
 		return false
 	}
 	flight := g.flights[update.ShipId]
+	g.rememberShipDefinition(update)
 	if flight == nil {
 		g.flights[update.ShipId] = gameclient.NewAuthoritativeFlight(state, now)
 		g.ensureShipAngle(update.ShipId)
@@ -695,6 +699,16 @@ func (g *game) applyMovementUpdate(update *spaceminerpb.MovementUpdate, now time
 		return flight.ApplyRemoteAuthoritative(state, now)
 	}
 	return flight.ApplyAuthoritative(state, now)
+}
+
+func (g *game) rememberShipDefinition(update *spaceminerpb.MovementUpdate) {
+	if update == nil || update.GetShipId() == "" || update.GetShipDefinitionId() == "" {
+		return
+	}
+	if g.shipDefinitions == nil {
+		g.shipDefinitions = make(map[string]string)
+	}
+	g.shipDefinitions[update.GetShipId()] = update.GetShipDefinitionId()
 }
 
 func (g *game) handleWorldMapClick(x, y int) error {
@@ -905,7 +919,7 @@ func (g *game) updateMiningFX(now time.Time) {
 			advance(showcaseHeroFXID, asteroid.ID, ship.At.X, ship.At.Y, at.X, at.Y, asteroid.Size/2, fraction)
 			if depleted {
 				if fx := g.miningFXs[miningPairKey(showcaseHeroFXID, asteroid.ID)]; fx != nil {
-					fx.triggerStageBurst(at.X, at.Y, g.effectTime, true)
+					fx.triggerDepletionBurst(at.X, at.Y)
 				}
 			}
 		}
@@ -922,12 +936,20 @@ func (g *game) updateMiningFX(now time.Time) {
 			if asteroid.state.GetMaxHp() > 0 {
 				fraction = float32(asteroid.state.GetRemainingHp()) / float32(asteroid.state.GetMaxHp())
 			}
-			advance(shipID, asteroidID, float32(shipState.Position.X), float32(shipState.Position.Y), float32(position.X), float32(position.Y), 22, fraction)
+			advance(
+				shipID, asteroidID,
+				float32(shipState.Position.X), float32(shipState.Position.Y),
+				float32(position.X), float32(position.Y),
+				asteroidDisplaySize(asteroid.state)*.5, fraction,
+			)
 		}
 	}
 	for key, fx := range g.miningFXs {
 		if _, ok := active[key]; ok {
 			continue
+		}
+		if asteroid, ok := g.asteroids[fx.asteroidID]; ok && asteroid.state.GetRemainingHp() == 0 {
+			fx.triggerDepletionBurst(fx.astX, fx.astY)
 		}
 		// Mining stopped or the pair vanished: stop spawning, let everything
 		// already in flight finish, then retire the effect when drained.
@@ -1186,6 +1208,7 @@ func (g *game) triggerCue(cue assets.Cue) {
 func (g *game) applyInterestEvent(event gameclient.EntityEvent, receivedAt time.Time) bool {
 	if event.LeftEntityID != "" {
 		delete(g.flights, event.LeftEntityID)
+		delete(g.shipDefinitions, event.LeftEntityID)
 		delete(g.asteroids, event.LeftEntityID)
 		return true
 	}
@@ -1635,17 +1658,17 @@ func (g *game) Draw(screen *ebiten.Image) {
 		state := flight.PresentedAt(now)
 		at := camera.WorldToScreen(state.Position)
 		clr := palette.cyan
-		size := float32(160)
-		shipID := ""
+		shipID := g.shipDefinitions[id]
+		if id == g.session.Initial.World.PlayerShipID && g.currentShipID != "" {
+			shipID = g.currentShipID
+		}
+		size := shipWorldSize(shipID)
 		if id != g.session.Initial.World.PlayerShipID {
 			clr = palette.amber
-		} else {
-			shipID = g.currentShipID
-			size = shipWorldSize(shipID)
 		}
 		if visibleInViewport(at, size, g.width, g.height) {
 			angle := g.shipAngles[id]
-			visual := shipVisualForEntity(id, g.session.Initial.World.PlayerShipID, g.currentShipID, g.content.ships)
+			visual := shipVisualForDefinition(shipID, g.content.ships)
 			throttle := float32(1.0)
 			// Draw the hysteresis-selected frame: feeding its exact center
 			// angle keeps the sprite and the engine anchor on the same frame
@@ -1741,6 +1764,11 @@ func (g *game) Draw(screen *ebiten.Image) {
 			to.X += ox
 			to.Y += oy
 		}
+		if !g.settings.ReducedEffects && fx.mining {
+			sx, sy := fx.shakeOffset(g.effectTime, fx.stage)
+			to.X += sx
+			to.Y += sy
+		}
 		// The beam starts at the hull edge facing the rock, not under the ship.
 		dx, dy := to.X-from.X, to.Y-from.Y
 		if l := float32(math.Hypot(float64(dx), float64(dy))); l > 1 {
@@ -1751,10 +1779,10 @@ func (g *game) Draw(screen *ebiten.Image) {
 		if g.settings.ReducedEffects {
 			fxTime = 0
 		}
+		if !g.settings.ReducedEffects {
+			fx.drawSurfaceHeat(screen, to.X, to.Y, fx.radius, fx.stage, fxTime)
+		}
 		if fx.beamAlpha > 0.02 {
-			if fx.mining {
-				fx.drawSurfaceHeat(screen, to.X, to.Y, fx.radius, fx.stage, fxTime)
-			}
 			ix, iy := fx.impactAt(fxTime, fx.radius)
 			fx.drawBeam(screen, from.X, from.Y, to.X+ix, to.Y+iy, fx.radius, fxTime, float32(fx.beamAlpha))
 		}
@@ -1811,12 +1839,12 @@ func visitShipsBackToFront(flights map[string]*gameclient.Flight, playerShipID s
 	}
 }
 
-func shipVisualForEntity(entityID, playerEntityID, selectedShipID string, ships []session.ShipDefinition) string {
-	if entityID != playerEntityID || selectedShipID == "" {
+func shipVisualForDefinition(shipDefinitionID string, ships []session.ShipDefinition) string {
+	if shipDefinitionID == "" {
 		return ""
 	}
 	for _, ship := range ships {
-		if ship.ID == selectedShipID {
+		if ship.ID == shipDefinitionID {
 			return ship.Visual
 		}
 	}

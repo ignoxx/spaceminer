@@ -79,7 +79,7 @@ func TestDecorativeBeltStonesAreStableSmallAndPresentationOnly(t *testing.T) {
 	}
 	first, firstCount := decorativeBeltStones(state)
 	second, secondCount := decorativeBeltStones(state)
-	if firstCount < 3 || secondCount < 3 {
+	if firstCount < 7 || secondCount < 7 {
 		t.Fatal("asteroid with a field did not create belt stones")
 	}
 	if !reflect.DeepEqual(first, second) {
@@ -87,8 +87,8 @@ func TestDecorativeBeltStonesAreStableSmallAndPresentationOnly(t *testing.T) {
 	}
 	seenFar, seenNear := false, false
 	for _, stone := range first[:firstCount] {
-		if stone.size >= 64 || stone.size <= 0 {
-			t.Fatalf("decorative stone size %.1f does not read subordinate", stone.size)
+		if stone.size > 72 || stone.size <= 0 {
+			t.Fatalf("decorative stone size %.1f is outside the authored belt range", stone.size)
 		}
 		if stone.offsetX == 0 && stone.offsetY == 0 {
 			t.Fatal("decorative stone overlaps mineable asteroid")
@@ -106,7 +106,7 @@ func TestDecorativeBeltStonesAreStableSmallAndPresentationOnly(t *testing.T) {
 
 func TestDecorativeBeltStoneLayoutDoesNotAllocatePerFrame(t *testing.T) {
 	state := &spaceminerpb.AsteroidState{AsteroidId: "asteroid:42", FieldId: "field:7", MaxHp: 70}
-	var stones [7]beltStone
+	var stones [12]beltStone
 	allocations := testing.AllocsPerRun(1000, func() {
 		stones, _ = decorativeBeltStones(state)
 	})

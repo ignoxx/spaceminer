@@ -245,6 +245,7 @@ message MovementUpdate {
   bool moving = 6;
   TravelMode travel_mode = 7;
   string saved_destination_id = 8;
+  string ship_definition_id = 9;
 }
 
 enum TravelMode {

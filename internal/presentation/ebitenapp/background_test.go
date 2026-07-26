@@ -45,7 +45,7 @@ func TestAsteroidAndWorldVignetteShadersCompile(t *testing.T) {
 }
 
 func TestMVPBiomesHaveDistinctStableBackgroundPalettes(t *testing.T) {
-	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier"}
+	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier", "ion_bloom", "ashfall_verge", "verdigris_shoals", "eventide_halo"}
 	seen := make(map[backgroundPalette]string)
 	for _, id := range ids {
 		first := backgroundPaletteFor(session.BiomeDefinition{ID: id})
@@ -60,23 +60,22 @@ func TestMVPBiomesHaveDistinctStableBackgroundPalettes(t *testing.T) {
 	}
 }
 
-func TestMVPBiomesHaveDistinctProceduralFlair(t *testing.T) {
-	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier"}
+func TestMVPBiomesHaveDistinctProceduralModes(t *testing.T) {
+	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier", "ion_bloom", "ashfall_verge", "verdigris_shoals", "eventide_halo"}
 	seenStyles := make(map[[4]float32]string)
+	seenModes := make(map[float32]string)
 	for index, id := range ids {
 		palette := backgroundPaletteFor(session.BiomeDefinition{ID: id})
 		if other := seenStyles[palette.style]; other != "" {
 			t.Fatalf("%s and %s share procedural style %+v", id, other, palette.style)
 		}
 		seenStyles[palette.style] = id
-		for flairIndex, weight := range palette.flair {
-			want := float32(0)
-			if flairIndex == index {
-				want = 1
-			}
-			if weight != want {
-				t.Fatalf("%s flair = %+v", id, palette.flair)
-			}
+		if other := seenModes[palette.mode]; other != "" {
+			t.Fatalf("%s and %s share procedural mode %.0f", id, other, palette.mode)
+		}
+		seenModes[palette.mode] = id
+		if palette.mode != float32(index) {
+			t.Fatalf("%s mode = %.0f, want %d", id, palette.mode, index)
 		}
 	}
 }
@@ -130,9 +129,8 @@ func TestSpaceBackgroundDepthRatiosCreateVisibleTravelParallax(t *testing.T) {
 
 func TestCelestialLandmarksAreFiniteDistinctAndDistant(t *testing.T) {
 	landmarks := spaceBackgroundLandmarks()
-	values := [][4]float32{landmarks.safe, landmarks.crystal, landmarks.ember, landmarks.iron}
 	seenAnchors := map[[2]float32]struct{}{}
-	for i, landmark := range values {
+	for i, landmark := range landmarks {
 		anchor := [2]float32{landmark[0], landmark[1]}
 		if _, exists := seenAnchors[anchor]; exists {
 			t.Fatalf("landmark %d reuses anchor %+v", i, anchor)

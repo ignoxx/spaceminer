@@ -1,0 +1,22 @@
+id = "verdigris_shoals"
+name = "Verdigris Shoals"
+background = "images/biomes/verdigris_shoals.png"
+exploration_significance = "Copper-dark shoals adrift in luminous magnetic tides"
+radiation = 3
+radiation_damage_per_second = 2.5
+min_distance = 30000
+max_distance = 38000
+direction_degrees = 0
+arc_degrees = 360
+
+[[asteroid_family]]
+family_id = "iron"
+weight = 6
+
+[[asteroid_family]]
+family_id = "crystal"
+weight = 3
+
+[[asteroid_family]]
+family_id = "foundation"
+weight = 1

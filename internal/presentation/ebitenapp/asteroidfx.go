@@ -52,40 +52,72 @@ func stableVisualHash(value string) uint32 {
 }
 
 func asteroidPaletteFor(familyID, biomeID string) asteroidPalette {
+	var palette asteroidPalette
 	switch familyID {
 	case "crystal":
-		return asteroidPalette{
+		palette = asteroidPalette{
 			base: [3]float32{0.09, 0.08, 0.27}, light: [3]float32{0.28, 0.64, 0.91},
 			rim: [3]float32{0.83, 0.31, 0.96}, shadow: [3]float32{0.015, 0.012, 0.07},
 			accent: [3]float32{0.25, 0.95, 1.00}, featureMode: 1,
 		}
 	case "ember":
-		return asteroidPalette{
+		palette = asteroidPalette{
 			base: [3]float32{0.115, 0.075, 0.07}, light: [3]float32{0.42, 0.19, 0.09},
 			rim: [3]float32{0.90, 0.22, 0.035}, shadow: [3]float32{0.018, 0.009, 0.010},
 			accent: [3]float32{1.00, 0.48, 0.045}, featureMode: 2,
 		}
 	case "iron":
-		return asteroidPalette{
+		palette = asteroidPalette{
 			base: [3]float32{0.20, 0.24, 0.25}, light: [3]float32{0.68, 0.70, 0.61},
 			rim: [3]float32{0.72, 0.46, 0.20}, shadow: [3]float32{0.025, 0.032, 0.035},
 			accent: [3]float32{0.72, 0.25, 0.08}, featureMode: 3,
 		}
 	case "foundation":
-		return asteroidPalette{
+		palette = asteroidPalette{
 			base: [3]float32{0.31, 0.30, 0.29}, light: [3]float32{0.66, 0.64, 0.58},
 			rim: [3]float32{0.18, 0.73, 0.72}, shadow: [3]float32{0.035, 0.038, 0.043},
 			accent: [3]float32{0.10, 0.58, 0.54}, featureMode: 0,
 		}
+	default:
+		seed := float32(stableVisualHash(familyID+"\x00"+biomeID)%1000) / 1000
+		palette = asteroidPalette{
+			base:   [3]float32{0.18 + seed*.18, 0.22 + seed*.08, 0.34 - seed*.10},
+			light:  [3]float32{0.42 + seed*.18, 0.58, 0.70 - seed*.12},
+			rim:    [3]float32{0.32 + seed*.24, 0.68 - seed*.16, 0.72},
+			shadow: [3]float32{0.025, 0.035 + seed*.02, 0.060},
+			accent: [3]float32{0.38, 0.72, 0.68}, featureMode: float32(int(seed*4) % 4),
+		}
 	}
-	seed := float32(stableVisualHash(familyID+"\x00"+biomeID)%1000) / 1000
-	return asteroidPalette{
-		base:   [3]float32{0.18 + seed*.18, 0.22 + seed*.08, 0.34 - seed*.10},
-		light:  [3]float32{0.42 + seed*.18, 0.58, 0.70 - seed*.12},
-		rim:    [3]float32{0.32 + seed*.24, 0.68 - seed*.16, 0.72},
-		shadow: [3]float32{0.025, 0.035 + seed*.02, 0.060},
-		accent: [3]float32{0.38, 0.72, 0.68}, featureMode: float32(int(seed*4) % 4),
+
+	// Family pattern remains recognizable while the ring supplies a secondary
+	// material identity. These are deliberately not simple environment tints.
+	switch biomeID {
+	case "ion_bloom":
+		palette.base = [3]float32{0.075, 0.055, 0.25}
+		palette.light = [3]float32{0.20, 0.47, 0.70}
+		palette.rim = [3]float32{0.97, 0.27, 0.58}
+		palette.shadow = [3]float32{0.012, 0.010, 0.065}
+		palette.accent = [3]float32{0.22, 0.94, 1.00}
+	case "ashfall_verge":
+		palette.base = [3]float32{0.105, 0.095, 0.090}
+		palette.light = [3]float32{0.54, 0.49, 0.40}
+		palette.rim = [3]float32{0.76, 0.32, 0.10}
+		palette.shadow = [3]float32{0.010, 0.008, 0.008}
+		palette.accent = [3]float32{0.96, 0.49, 0.12}
+	case "verdigris_shoals":
+		palette.base = [3]float32{0.055, 0.18, 0.16}
+		palette.light = [3]float32{0.20, 0.58, 0.50}
+		palette.rim = [3]float32{0.78, 0.51, 0.18}
+		palette.shadow = [3]float32{0.012, 0.030, 0.030}
+		palette.accent = [3]float32{0.92, 0.65, 0.24}
+	case "eventide_halo":
+		palette.base = [3]float32{0.105, 0.075, 0.17}
+		palette.light = [3]float32{0.55, 0.48, 0.66}
+		palette.rim = [3]float32{0.92, 0.78, 0.48}
+		palette.shadow = [3]float32{0.012, 0.009, 0.025}
+		palette.accent = [3]float32{0.79, 0.70, 1.00}
 	}
+	return palette
 }
 
 func asteroidVisualFor(id, authored string) string {
@@ -110,17 +142,17 @@ func asteroidHitRadius(state *spaceminerpb.AsteroidState) float64 {
 	return float64(max(24, asteroidDisplaySize(state)*0.52))
 }
 
-func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([7]beltStone, int) {
+func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([12]beltStone, int) {
 	if state == nil || state.GetFieldId() == "" {
-		return [7]beltStone{}, 0
+		return [12]beltStone{}, 0
 	}
 	seed := stableVisualHash(state.GetFieldId())
 	rockSeed := stableVisualHash(state.GetAsteroidId())
 	axis := float64(seed%6283) / 1000
 	c, s := float32(math.Cos(axis)), float32(math.Sin(axis))
 	nx, ny := -s, c
-	stones := [7]beltStone{}
-	count := 3 + int(rockSeed%5)
+	stones := [12]beltStone{}
+	count := 7 + int(rockSeed%6)
 	for i := 0; i < count; i++ {
 		mixSeed := rockSeed ^ uint32(i+1)*0x9e3779b9
 		along := float32(100 + mixSeed%460)
@@ -132,9 +164,11 @@ func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([7]beltStone, int)
 		if (mixSeed/11)%4 == 0 {
 			depth = 1.06 + float32((mixSeed/41)%15)/100
 		}
-		size := float32(9 + (mixSeed/13)%26)
+		// Most belt mass reads as fine fragments, with irregular mid-size
+		// silhouettes and rare larger foreground rocks rather than fixed pairs.
+		size := float32(6 + (mixSeed/13)%22)
 		if mixSeed%19 == 0 {
-			size = float32(38 + (mixSeed/17)%25)
+			size = float32(34 + (mixSeed/17)%38)
 		}
 		stones[i] = beltStone{
 			offsetX:    c*along + nx*across,

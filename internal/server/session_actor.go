@@ -128,7 +128,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		initial, err := protocol.MarshalInitialState(message.state)
 		entities := make([]protocol.EntityMovement, len(message.movement))
 		for i, update := range message.movement {
-			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
+			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, ShipDefinitionID: update.ShipDefinitionID, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
 		}
 		miningUpdates := make([]protocol.MiningUpdate, len(message.activeMining))
 		for i, update := range message.activeMining {
@@ -160,7 +160,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 	case worldResynchronized:
 		entities := make([]protocol.EntityMovement, len(message.movement))
 		for i, update := range message.movement {
-			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
+			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, ShipDefinitionID: update.ShipDefinitionID, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
 		}
 		miningUpdates := make([]protocol.MiningUpdate, len(message.activeMining))
 		for i, update := range message.activeMining {
@@ -418,7 +418,7 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 }
 
 func (s *sessionActor) enqueueMovement(update MovementUpdate) {
-	payload, err := protocol.MarshalMovement(update.ShipID, update.State, update.State.Speed > 0, update.Mode, update.SavedDestinationID)
+	payload, err := protocol.MarshalMovement(update.ShipID, update.ShipDefinitionID, update.State, update.State.Speed > 0, update.Mode, update.SavedDestinationID)
 	if err != nil {
 		return
 	}

@@ -35,6 +35,8 @@ func miningStageFor(hpFraction float32) int {
 const (
 	maxPebbles = 28
 	maxChunks  = 20
+	maxSparks  = 32
+	maxScars   = 48
 )
 
 // pebbleSpeedScale converts beam length into debris flight speed so rocks
@@ -54,6 +56,23 @@ type chunk struct {
 	size         float32
 	rot, spin    float32
 	alive        bool
+}
+
+type spark struct {
+	x, y, vx, vy float32
+	age, life    float64
+	length       float32
+	alive        bool
+}
+
+// surfaceScar is stored in asteroid-local coordinates. This keeps the cut
+// attached to the rendered rock while its presentation bob and mining shake
+// move the asteroid on screen.
+type surfaceScar struct {
+	x0, y0, x1, y1 float32
+	age, life      float64
+	width          float32
+	alive          bool
 }
 
 // miningFX is the per ship→asteroid pair effect state. Positions are stored
@@ -76,11 +95,20 @@ type miningFX struct {
 
 	pebbles [maxPebbles]pebble
 	chunks  [maxChunks]chunk
+	sparks  [maxSparks]spark
+	scars   [maxScars]surfaceScar
+
+	scarCursor               int
+	scarAcc                  float64
+	lastImpactX, lastImpactY float32
+	hasLastImpact            bool
 
 	ring         float64 // seconds since a stage-crossing ring started; negative = off
 	ringX, ringY float32
 	flash        float64 // beam overpower flash, decays to 0
 	intake       float64 // ship-side blink when a pebble arrives
+	depletion    float64 // seconds since the depletion burst; negative = off
+	depletedOnce bool
 }
 
 func newMiningFX(key string) *miningFX {
@@ -91,7 +119,7 @@ func newMiningFX(key string) *miningFX {
 	if seed == 0 {
 		seed = 1
 	}
-	return &miningFX{seed: float64(seed%628) / 100.0, rng: seed, ring: -1}
+	return &miningFX{seed: float64(seed%628) / 100.0, rng: seed, ring: -1, depletion: -1}
 }
 
 func (f *miningFX) next() float32 {
@@ -145,6 +173,40 @@ func (f *miningFX) triggerStageBurst(ax, ay float32, t float64, big bool) {
 	}
 }
 
+// triggerDepletionBurst is deliberately distinct from a damage-stage pop:
+// mineral sparks shear out along with heavier rock fragments, followed by a
+// restrained double shockwave. It is visual-only and idempotent for a mining
+// pair so an unchanged depleted snapshot cannot repeatedly fire it.
+func (f *miningFX) triggerDepletionBurst(ax, ay float32) {
+	if f.depletedOnce {
+		return
+	}
+	f.depletedOnce = true
+	f.depletion = 0
+	f.ring = 0
+	f.ringX, f.ringY = ax, ay
+	f.flash = 1
+	for i := range f.chunks {
+		angle := float64(f.next()) * 2 * math.Pi
+		v := float32(80 + 100*f.next())
+		f.chunks[i] = chunk{
+			x: ax, y: ay,
+			vx: float32(math.Cos(angle)) * v, vy: float32(math.Sin(angle)) * v,
+			life: 0.75 + 0.65*float64(f.next()), size: 2.5 + 4.5*f.next(),
+			spin: (f.next() - 0.5) * 15, alive: true,
+		}
+	}
+	for i := range f.sparks {
+		angle := float64(f.next()) * 2 * math.Pi
+		v := float32(125 + 185*f.next())
+		f.sparks[i] = spark{
+			x: ax, y: ay,
+			vx: float32(math.Cos(angle)) * v, vy: float32(math.Sin(angle)) * v,
+			life: 0.22 + 0.38*float64(f.next()), length: 5 + 11*f.next(), alive: true,
+		}
+	}
+}
+
 // advance simulates the effect for one tick. While mining it spawns molten
 // pebbles at the impact point; once mining stops it only lets what is already
 // flying finish — no new debris, and the beam fades out quickly.
@@ -157,6 +219,31 @@ func (f *miningFX) advance(dt float64, shipX, shipY, impactX, impactY float32, s
 	}
 	if mining && f.beamAlpha > 0.5 {
 		f.spawnAcc += dt * (8 + 2.5*float64(stage))
+	}
+	localImpactX, localImpactY := impactX-f.astX, impactY-f.astY
+	if mining && f.beamAlpha > 0.2 {
+		f.scarAcc += dt
+		if !f.hasLastImpact {
+			f.lastImpactX, f.lastImpactY = localImpactX, localImpactY
+			f.hasLastImpact = true
+		}
+		// Sample frequently enough to read as a continuous laser cut, while a
+		// fixed ring buffer bounds both memory and update cost.
+		for f.scarAcc >= 0.045 {
+			f.scarAcc -= 0.045
+			dx, dy := localImpactX-f.lastImpactX, localImpactY-f.lastImpactY
+			if dx*dx+dy*dy > 0.03 {
+				f.scars[f.scarCursor] = surfaceScar{
+					x0: f.lastImpactX, y0: f.lastImpactY, x1: localImpactX, y1: localImpactY,
+					life: 1.45, width: 1.15 + .55*f.next(), alive: true,
+				}
+				f.scarCursor = (f.scarCursor + 1) % len(f.scars)
+			}
+			f.lastImpactX, f.lastImpactY = localImpactX, localImpactY
+		}
+	} else {
+		f.hasLastImpact = false
+		f.scarAcc = 0
 	}
 	beamLength := float32(math.Hypot(float64(shipX-impactX), float64(shipY-impactY)))
 	cruise := beamLength / pebbleFlightSeconds
@@ -220,6 +307,31 @@ func (f *miningFX) advance(dt float64, shipX, shipY, impactX, impactY float32, s
 		c.y += c.vy * float32(dt)
 		c.rot += c.spin * float32(dt)
 	}
+	for i := range f.sparks {
+		s := &f.sparks[i]
+		if !s.alive {
+			continue
+		}
+		s.age += dt
+		if s.age > s.life {
+			s.alive = false
+			continue
+		}
+		drag := float32(math.Pow(0.18, dt))
+		s.vx, s.vy = s.vx*drag, s.vy*drag
+		s.x += s.vx * float32(dt)
+		s.y += s.vy * float32(dt)
+	}
+	for i := range f.scars {
+		scar := &f.scars[i]
+		if !scar.alive {
+			continue
+		}
+		scar.age += dt
+		if scar.age >= scar.life {
+			scar.alive = false
+		}
+	}
 	if f.ring >= 0 {
 		f.ring += dt
 		if f.ring > 0.5 {
@@ -228,12 +340,18 @@ func (f *miningFX) advance(dt float64, shipX, shipY, impactX, impactY float32, s
 	}
 	f.flash = math.Max(0, f.flash-dt*4)
 	f.intake = math.Max(0, f.intake-dt)
+	if f.depletion >= 0 {
+		f.depletion += dt
+		if f.depletion > 0.72 {
+			f.depletion = -1
+		}
+	}
 }
 
 // depleted reports the effect is fully drained and can be discarded: mining
 // stopped, beam faded, and every particle finished its animation.
 func (f *miningFX) depleted() bool {
-	if f.mining || f.beamAlpha > 0.02 || f.ring >= 0 || f.intake > 0 {
+	if f.mining || f.beamAlpha > 0.02 || f.ring >= 0 || f.intake > 0 || f.depletion >= 0 {
 		return false
 	}
 	for i := range f.pebbles {
@@ -243,6 +361,16 @@ func (f *miningFX) depleted() bool {
 	}
 	for i := range f.chunks {
 		if f.chunks[i].alive {
+			return false
+		}
+	}
+	for i := range f.sparks {
+		if f.sparks[i].alive {
+			return false
+		}
+	}
+	for i := range f.scars {
+		if f.scars[i].alive {
 			return false
 		}
 	}
@@ -298,33 +426,36 @@ func (f *miningFX) drawBeam(dst *ebiten.Image, fromX, fromY, ix, iy float32, rad
 	drawGlow(dst, ix, iy, max(3, radius*0.075*flick), 0.72, 0.94, 1.0, 0.30*beamScale)
 }
 
-// drawSurfaceHeat renders the glowing fissures that appear on the asteroid as
-// mining damage builds. Deterministic per pair so the cracks do not crawl.
+// drawSurfaceHeat renders the actual recent path of the wandering contact
+// point. Each segment cools from a white-orange core into a dim ember instead
+// of showing unrelated, pre-authored radial fissures.
 func (f *miningFX) drawSurfaceHeat(dst *ebiten.Image, ax, ay, radius float32, stage int, t float64) {
-	if stage == miningStagePristine {
-		return
-	}
-	glow := float32(0.20 + 0.14*float64(stage-1))
-	glow *= 0.8 + 0.2*float32(math.Sin(t*2.6+f.seed))
-	clr := color.RGBA{R: 255, G: 120, B: 40, A: uint8(255 * glow)}
-	for i := 0; i < 3; i++ {
-		a := f.seed*1.3 + float64(i)*2.1
-		x0 := ax + float32(math.Cos(a))*radius*0.15
-		y0 := ay + float32(math.Sin(a))*radius*0.15
-		x1 := ax + float32(math.Cos(a+0.35))*radius*0.55
-		y1 := ay + float32(math.Sin(a+0.35))*radius*0.55
-		x2 := ax + float32(math.Cos(a+0.6))*radius*0.85
-		y2 := ay + float32(math.Sin(a+0.6))*radius*0.85
-		vector.StrokeLine(dst, x0, y0, x1, y1, 1.6, clr, true)
-		vector.StrokeLine(dst, x1, y1, x2, y2, 1.2, clr, true)
+	_ = radius
+	_ = t
+	for i := range f.scars {
+		scar := &f.scars[i]
+		if !scar.alive {
+			continue
+		}
+		life := float32(1 - scar.age/scar.life)
+		heat := life * life
+		stageBoost := float32(1) + .10*float32(stage)
+		x0, y0 := ax+scar.x0, ay+scar.y0
+		x1, y1 := ax+scar.x1, ay+scar.y1
+		outer := color.RGBA{R: 255, G: 62, B: 12, A: uint8(105 * heat)}
+		core := color.RGBA{R: 255, G: uint8(118 + 92*heat), B: uint8(30 + 125*heat), A: uint8(225 * heat)}
+		vector.StrokeLine(dst, x0, y0, x1, y1, scar.width*3.3*stageBoost, outer, true)
+		vector.StrokeLine(dst, x0, y0, x1, y1, scar.width*stageBoost, core, true)
 	}
 }
 
 // drawDebris renders molten pebbles, stage-burst chunks, the expanding stage
 // ring, and the ship-side intake blink.
 func (f *miningFX) drawDebris(dst *ebiten.Image, mapPoint func(x, y float32) (float32, float32), shipX, shipY float32) {
-	verts := make([]ebiten.Vertex, 0, 3*(maxPebbles+maxChunks))
-	indices := make([]uint16, 0, 3*(maxPebbles+maxChunks))
+	var vertexStore [3 * (maxPebbles + maxChunks)]ebiten.Vertex
+	var indexStore [3 * (maxPebbles + maxChunks)]uint16
+	verts := vertexStore[:0]
+	indices := indexStore[:0]
 	push := func(x, y, size, rot, r, g, b, a float32) {
 		// Irregular triangle shard.
 		base := uint16(len(verts))
@@ -363,10 +494,36 @@ func (f *miningFX) drawDebris(dst *ebiten.Image, mapPoint func(x, y float32) (fl
 	if len(indices) > 0 {
 		dst.DrawTriangles(verts, indices, whitePixel(), &ebiten.DrawTrianglesOptions{AntiAlias: true})
 	}
+	for i := range f.sparks {
+		s := &f.sparks[i]
+		if !s.alive {
+			continue
+		}
+		fade := float32(1 - s.age/s.life)
+		x, y := mapPoint(s.x, s.y)
+		speed := float32(math.Hypot(float64(s.vx), float64(s.vy)))
+		if speed < 1 {
+			continue
+		}
+		dx, dy := s.vx/speed*s.length*fade, s.vy/speed*s.length*fade
+		vector.StrokeLine(dst, x-dx, y-dy, x, y, 1.15, color.RGBA{R: 255, G: 168, B: 48, A: uint8(235 * fade)}, true)
+	}
 	if f.ring >= 0 {
 		u := float32(f.ring / 0.5)
 		x, y := mapPoint(f.ringX, f.ringY)
-		vector.StrokeCircle(dst, x, y, 6+u*45, 2.5*(1-u), color.RGBA{R: 120, G: 240, B: 255, A: uint8(200 * (1 - u))}, true)
+		ringColor := color.RGBA{R: 120, G: 240, B: 255, A: uint8(200 * (1 - u))}
+		if f.depletion >= 0 {
+			ringColor = color.RGBA{R: 255, G: 150, B: 48, A: uint8(220 * (1 - u))}
+		}
+		vector.StrokeCircle(dst, x, y, 6+u*52, 2.5*(1-u), ringColor, true)
+	}
+	if f.depletion >= 0 {
+		u := float32(f.depletion / .72)
+		x, y := mapPoint(f.ringX, f.ringY)
+		if u < 1 {
+			vector.StrokeCircle(dst, x, y, 10+u*78, 2.0*(1-u), color.RGBA{R: 90, G: 225, B: 255, A: uint8(150 * (1 - u))}, true)
+			drawGlow(dst, x, y, 28+u*54, 1.0, .34, .06, .18*(1-u))
+		}
 	}
 	if f.intake > 0 {
 		drawGlow(dst, shipX, shipY, 26*float32((0.22-f.intake)/0.22)+10, 0.4, 0.95, 1.0, float32(f.intake)*2.2)

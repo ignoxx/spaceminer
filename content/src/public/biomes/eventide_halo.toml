@@ -1,0 +1,22 @@
+id = "eventide_halo"
+name = "Eventide Halo"
+background = "images/biomes/eventide_halo.png"
+exploration_significance = "The remote opalescent halo at the edge of charted space"
+radiation = 3
+radiation_damage_per_second = 2.5
+min_distance = 38000
+max_distance = 1000000000
+direction_degrees = 0
+arc_degrees = 360
+
+[[asteroid_family]]
+family_id = "iron"
+weight = 5
+
+[[asteroid_family]]
+family_id = "crystal"
+weight = 3
+
+[[asteroid_family]]
+family_id = "ember"
+weight = 2

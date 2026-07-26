@@ -1,0 +1,22 @@
+id = "ashfall_verge"
+name = "Ashfall Verge"
+background = "images/biomes/ashfall_verge.png"
+exploration_significance = "A lightless outer ring crossed by slow rivers of stellar ash"
+radiation = 3
+radiation_damage_per_second = 2.5
+min_distance = 23000
+max_distance = 30000
+direction_degrees = 0
+arc_degrees = 360
+
+[[asteroid_family]]
+family_id = "ember"
+weight = 5
+
+[[asteroid_family]]
+family_id = "iron"
+weight = 4
+
+[[asteroid_family]]
+family_id = "foundation"
+weight = 1
