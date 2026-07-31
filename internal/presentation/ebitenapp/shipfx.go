@@ -125,23 +125,45 @@ func (f *shipFX) bobOffset(size float32) float32 {
 	return float32(math.Sin(f.hoverPhase)*f.hoverAmp) * size * hoverAmplitude
 }
 
-// engineEmitter returns the frame-local engine offset scaled to the drawn
-// ship size. Callers convert it into whatever space they record history in.
-func engineEmitter(frame int, size float32) (float32, float32) {
-	a := engineAnchor[frame%60]
-	s := size / 256.0
-	return a.x * s, a.y * s
+// engineEmitter returns an authored hull socket rotated with the exact sprite
+// frame. The scout is ship 023, whose original 60 measured anchors already fit
+// especially well; the other silhouettes use their own stable frame-zero
+// socket instead of inheriting that much longer hull's exhaust position.
+type shipSocket struct{ forward, lateral float32 }
+
+func engineEmitter(shipDefinitionID string, frame int, size float32) (float32, float32) {
+	frame = ((frame % spriteSheetFrames) + spriteSheetFrames) % spriteSheetFrames
+	if shipDefinitionID == "prototype_scout" {
+		a := engineAnchor[frame]
+		// The newly imported 023 sheet deliberately renders 9% smaller than the
+		// original starter sheet these anchors were measured against.
+		s := size / 256.0 * .91
+		return a.x * s, a.y * s
+	}
+	local := shipSocket{forward: -.32}
+	switch shipDefinitionID {
+	case "starter": // compact ship 024
+		local = shipSocket{forward: -.235, lateral: .015}
+	case "prototype_hauler": // broad ship 021
+		local = shipSocket{forward: -.345}
+	case "prototype_deep_miner": // large ship 025
+		local = shipSocket{forward: -.355}
+	}
+	return rotateShipSocket(frame, size, local.forward, local.lateral)
 }
 
 // engineDirection returns the normalized rear direction for a frame — the way
 // exhaust leaves the nozzle, in screen orientation.
 func engineDirection(frame int) (float32, float32) {
-	a := engineAnchor[frame%60]
-	l := float32(math.Hypot(float64(a.x), float64(a.y)))
-	if l < 1e-4 {
-		return -1, 0
-	}
-	return a.x / l, a.y / l
+	angle := float64(((frame%spriteSheetFrames)+spriteSheetFrames)%spriteSheetFrames) * 2 * math.Pi / spriteSheetFrames
+	return -float32(math.Cos(angle)), float32(math.Sin(angle))
+}
+
+func rotateShipSocket(frame int, size, forward, lateral float32) (float32, float32) {
+	angle := float64(((frame%spriteSheetFrames)+spriteSheetFrames)%spriteSheetFrames) * 2 * math.Pi / spriteSheetFrames
+	fx, fy := float32(math.Cos(angle)), -float32(math.Sin(angle))
+	lx, ly := -fy, fx
+	return (fx*forward + lx*lateral) * size, (fy*forward + ly*lateral) * size
 }
 
 var trailWhiteImage *ebiten.Image

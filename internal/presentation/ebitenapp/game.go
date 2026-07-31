@@ -1047,7 +1047,7 @@ func (g *game) updateShipFX(now time.Time) {
 		fixture := g.showcase
 		ship := selectedShowcaseShip(fixture)
 		frame := angleToFrame(g.showcaseShipAngle)
-		ex, ey := engineEmitter(frame, ship.Size)
+		ex, ey := engineEmitter(ship.ID, frame, ship.Size)
 		advance(showcaseHeroFXID, ship.At.X+ex, ship.At.Y+ey, frame, ship.Size, fixture.HeroFlying)
 	} else if g.session != nil && g.flights != nil {
 		// History lives in world units so it survives camera pans; the emitter
@@ -1059,11 +1059,12 @@ func (g *game) updateShipFX(now time.Time) {
 		for id, flight := range g.flights {
 			state := flight.PresentedAt(now)
 			frame := g.shipFrame(id, g.shipAngles[id])
-			size := float32(160)
-			if id == g.session.Initial.World.PlayerShipID {
-				size = shipWorldSize(g.currentShipID)
+			shipDefinitionID := g.shipDefinitions[id]
+			if id == g.session.Initial.World.PlayerShipID && g.currentShipID != "" {
+				shipDefinitionID = g.currentShipID
 			}
-			ex, ey := engineEmitter(frame, size)
+			size := shipWorldSize(shipDefinitionID)
+			ex, ey := engineEmitter(shipDefinitionID, frame, size)
 			advance(id, float32(state.Position.X)+ex/scale, float32(state.Position.Y)+ey/scale, frame, size, state.Speed > 0)
 		}
 	}
@@ -1974,7 +1975,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 				if g.settings.ReducedEffects {
 					fxTime = 0
 				}
-				ex, ey := engineEmitter(frame, size)
+				ex, ey := engineEmitter(shipID, frame, size)
 				scale := float32(camera.Scale)
 				if scale <= 0 {
 					scale = 1

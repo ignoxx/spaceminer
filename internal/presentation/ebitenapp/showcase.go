@@ -157,7 +157,7 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 	heroThrottle := float32(1.0)
 	shipFrame := angleToFrame(g.showcaseShipAngle)
 	if fx := g.shipFXs[showcaseHeroFXID]; fx != nil {
-		ex, ey := engineEmitter(shipFrame, ship.Size)
+		ex, ey := engineEmitter(ship.ID, shipFrame, ship.Size)
 		fx.drawTrail(g.worldSurface, identity, ship.At.X+ex, ship.At.Y+ey, shipFrame, ship.Size, float32(fx.throttle), fxTime)
 		heroAt.Y += fx.bobOffset(ship.Size)
 		heroThrottle = float32(fx.throttle)

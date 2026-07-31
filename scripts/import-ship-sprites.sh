@@ -3,8 +3,8 @@
 set -euo pipefail
 
 # Import the designer's 60-frame base/normal ship renders into the sprite-sheet
-# format consumed by the Ebitengine client. Every model uses one scale for all
-# rotations, and each normal frame reuses the base frame's crop and placement.
+# format consumed by the Ebitengine client. Every model uses one scale and one
+# stable pivot for all rotations, and each normal frame reuses that exact crop.
 #
 # Usage:
 #   scripts/import-ship-sprites.sh [archive-directory] [output-directory]
@@ -54,18 +54,27 @@ geometry_height() {
 	awk -F'[x+]' '{print $2}' <<<"${geometry}"
 }
 
+geometry_x() {
+	local geometry="$1"
+	awk -F'[x+]' '{print $3}' <<<"${geometry}"
+}
+
+geometry_y() {
+	local geometry="$1"
+	awk -F'[x+]' '{print $4}' <<<"${geometry}"
+}
+
 render_frame() {
 	local source_path="$1"
 	local crop_geometry="$2"
-	local output_width="$3"
-	local output_height="$4"
-	local canvas_color="$5"
-	local destination_path="$6"
+	local output_extent="$3"
+	local canvas_color="$4"
+	local destination_path="$5"
 
 	magick "${source_path}" \
 		-crop "${crop_geometry}" +repage \
 		-filter Lanczos \
-		-resize "${output_width}x${output_height}!" \
+		-resize "${output_extent}x${output_extent}!" \
 		-background "${canvas_color}" \
 		-gravity center \
 		-extent "${frame_size}x${frame_size}" \
@@ -123,8 +132,16 @@ for ship_index in "${!ship_ids[@]}"; do
 		fi
 	done
 
-	declare -a frame_geometries=()
-	max_source_extent=0
+	# Recover the stable rotation pivot from the complete turntable. A frame's
+	# alpha bounds naturally move around an asymmetric hull; centering every
+	# bounds independently creates a visible wobble. The mean bounds center over
+	# a full 360-degree turn is the projected authored pivot.
+	center_x_twice_sum=0
+	center_y_twice_sum=0
+	union_min_x=0
+	union_min_y=0
+	union_max_x=0
+	union_max_y=0
 	for frame_number in $(seq -w 1 "${frame_count}"); do
 		frame_name="$(printf '%04d' "$((10#${frame_number}))")"
 		geometry="$(alpha_geometry "${base_source_dir}/${frame_name}.png")"
@@ -132,28 +149,41 @@ for ship_index in "${!ship_ids[@]}"; do
 			echo "ship ${ship_id}: base frame ${frame_name} has no visible pixels" >&2
 			exit 1
 		fi
-		frame_geometries[$((10#${frame_number} - 1))]="${geometry}"
 		width="$(geometry_width "${geometry}")"
 		height="$(geometry_height "${geometry}")"
-		if (( width > max_source_extent )); then max_source_extent="${width}"; fi
-		if (( height > max_source_extent )); then max_source_extent="${height}"; fi
+		x="$(geometry_x "${geometry}")"
+		y="$(geometry_y "${geometry}")"
+		center_x_twice_sum=$((center_x_twice_sum + x * 2 + width))
+		center_y_twice_sum=$((center_y_twice_sum + y * 2 + height))
+		if (( 10#${frame_number} == 1 || x < union_min_x )); then union_min_x="${x}"; fi
+		if (( 10#${frame_number} == 1 || y < union_min_y )); then union_min_y="${y}"; fi
+		if (( x + width > union_max_x )); then union_max_x=$((x + width)); fi
+		if (( y + height > union_max_y )); then union_max_y=$((y + height)); fi
 	done
+	pivot_x=$(((center_x_twice_sum + frame_count) / (frame_count * 2)))
+	pivot_y=$(((center_y_twice_sum + frame_count) / (frame_count * 2)))
+	half_extent=$((pivot_x - union_min_x))
+	if (( union_max_x - pivot_x > half_extent )); then half_extent=$((union_max_x - pivot_x)); fi
+	if (( pivot_y - union_min_y > half_extent )); then half_extent=$((pivot_y - union_min_y)); fi
+	if (( union_max_y - pivot_y > half_extent )); then half_extent=$((union_max_y - pivot_y)); fi
+	# Two source pixels of transparent safety padding survive the downsample and
+	# keep filtered edge pixels out of the neighboring sprite-sheet frame.
+	half_extent=$((half_extent + 2))
+	stable_crop_extent=$((half_extent * 2))
+	crop_x=$((pivot_x - half_extent))
+	crop_y=$((pivot_y - half_extent))
+	stable_crop="${stable_crop_extent}x${stable_crop_extent}+${crop_x}+${crop_y}"
 
 	for frame_number in $(seq -w 1 "${frame_count}"); do
 		frame_name="$(printf '%04d' "$((10#${frame_number}))")"
-		geometry="${frame_geometries[$((10#${frame_number} - 1))]}"
-		width="$(geometry_width "${geometry}")"
-		height="$(geometry_height "${geometry}")"
-		output_width="$(( (width * target_extent + max_source_extent / 2) / max_source_extent ))"
-		output_height="$(( (height * target_extent + max_source_extent / 2) / max_source_extent ))"
 
 		render_frame \
-			"${base_source_dir}/${frame_name}.png" "${geometry}" \
-			"${output_width}" "${output_height}" 'rgba(0,0,0,0)' \
+			"${base_source_dir}/${frame_name}.png" "${stable_crop}" \
+			"${target_extent}" 'rgba(0,0,0,0)' \
 			"${ship_work_dir}/base/${frame_name}.png"
 		render_frame \
-			"${normal_source_dir}/${frame_name}.png" "${geometry}" \
-			"${output_width}" "${output_height}" 'rgba(128,128,255,0)' \
+			"${normal_source_dir}/${frame_name}.png" "${stable_crop}" \
+			"${target_extent}" 'rgba(128,128,255,0)' \
 			"${ship_work_dir}/normal/${frame_name}.png"
 	done
 
@@ -174,7 +204,7 @@ for ship_index in "${!ship_ids[@]}"; do
 		fi
 	done
 
-	echo "ship ${ship_id}: ${frame_count} frames, source max ${max_source_extent}px, rendered max ${target_extent}px"
+	echo "ship ${ship_id}: ${frame_count} frames, pivot ${pivot_x},${pivot_y}, source crop ${stable_crop_extent}px, rendered ${target_extent}px"
 done
 
 echo "ship sprite sheets written to ${output_dir}"

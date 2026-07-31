@@ -59,15 +59,15 @@ func TestMiningBeamCountReflectsAuthoredMiningCapability(t *testing.T) {
 }
 
 func TestMiningLaserHardpointsStayFixedToDirectionalShipFrames(t *testing.T) {
-	right, count := miningLaserHardpoints("starter", 0, 160, 1)
-	if count != 1 || right[0][0] < 50 || math.Abs(float64(right[0][1])) > .001 {
+	right, count := miningLaserHardpoints("starter", 0, 256, 1)
+	if count != 1 || right[0][0] < 68 || right[0][0] > 72 || math.Abs(float64(right[0][1])) > .001 {
 		t.Fatalf("right-facing nose socket = %+v count=%d", right[0], count)
 	}
-	up, _ := miningLaserHardpoints("starter", spriteSheetFrames/4, 160, 1)
-	if up[0][1] > -50 || math.Abs(float64(up[0][0])) > .001 {
+	up, _ := miningLaserHardpoints("starter", spriteSheetFrames/4, 256, 1)
+	if up[0][1] > -68 || math.Abs(float64(up[0][0])) > .001 {
 		t.Fatalf("up-facing nose socket = %+v", up[0])
 	}
-	again, _ := miningLaserHardpoints("starter", 0, 160, 1)
+	again, _ := miningLaserHardpoints("starter", 0, 256, 1)
 	if right != again {
 		t.Fatalf("fixed hardpoint moved between calls: %+v != %+v", right, again)
 	}

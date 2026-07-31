@@ -146,46 +146,44 @@ func miningBeamCount(miningSpeed, drillStrength float64) int {
 // for the exact directional frame being drawn. Frame zero faces right; the
 // authored sheet then turns counter-clockwise in image coordinates.
 //
-// Socket layouts communicate provisional ship identity while all classes
-// share the starter silhouette: scouts and starters use the nose cutter,
-// haulers use broad shoulder mounts, and deep miners add a heavy center bore.
+// Socket layouts are measured against each authored frame-zero silhouette.
+// This keeps beams attached to the hull instead of inheriting ship 023's nose
+// length and starting in empty space on compact ship 024.
 func miningLaserHardpoints(shipDefinitionID string, frame int, size float32, count int) ([maxMiningBeams][2]float32, int) {
 	count = max(1, min(maxMiningBeams, count))
-	type socket struct{ forward, lateral float32 }
-	var local [maxMiningBeams]socket
+	var local [maxMiningBeams]shipSocket
+	profile := miningSocketProfile(shipDefinitionID)
 	switch count {
 	case 1:
-		local[0] = socket{forward: .38}
+		local[0] = profile[0]
 	case 2:
-		spread, forward := float32(.22), float32(.20)
-		if shipDefinitionID == "prototype_hauler" {
-			spread, forward = .30, .12
-		} else if shipDefinitionID == "prototype_deep_miner" {
-			spread, forward = .235, .23
-		}
-		local[0], local[1] = socket{forward, -spread}, socket{forward, spread}
+		local[0], local[1] = profile[1], profile[2]
 	default:
-		center, sideForward, spread := float32(.39), float32(.19), float32(.245)
-		if shipDefinitionID == "prototype_deep_miner" {
-			center, sideForward, spread = .43, .24, .25
-		} else if shipDefinitionID == "prototype_hauler" {
-			center, sideForward, spread = .30, .11, .31
-		}
-		local[0] = socket{forward: center}
-		local[1], local[2] = socket{sideForward, -spread}, socket{sideForward, spread}
+		local = profile
 	}
 
-	angle := float64(((frame%spriteSheetFrames)+spriteSheetFrames)%spriteSheetFrames) * 2 * math.Pi / spriteSheetFrames
-	fx, fy := float32(math.Cos(angle)), -float32(math.Sin(angle))
-	lx, ly := -fy, fx
 	var result [maxMiningBeams][2]float32
 	for i := 0; i < count; i++ {
-		result[i] = [2]float32{
-			(fx*local[i].forward + lx*local[i].lateral) * size,
-			(fy*local[i].forward + ly*local[i].lateral) * size,
-		}
+		result[i][0], result[i][1] = rotateShipSocket(frame, size, local[i].forward, local[i].lateral)
 	}
 	return result, count
+}
+
+func miningSocketProfile(shipDefinitionID string) [maxMiningBeams]shipSocket {
+	switch shipDefinitionID {
+	case "starter":
+		// Compact forward plate and closely paired cutter apertures.
+		return [maxMiningBeams]shipSocket{{forward: .275}, {forward: .245, lateral: -.08}, {forward: .245, lateral: .08}}
+	case "prototype_hauler":
+		// The hauler's two cargo outriggers are its natural broad mounts.
+		return [maxMiningBeams]shipSocket{{forward: .225}, {forward: .215, lateral: -.17}, {forward: .215, lateral: .17}}
+	case "prototype_deep_miner":
+		// The deep miner has a dominant center bore and two outer cutters.
+		return [maxMiningBeams]shipSocket{{forward: .40}, {forward: .25, lateral: -.15}, {forward: .25, lateral: .15}}
+	default:
+		// Ship 023 keeps the established long nose and wing-root sockets.
+		return [maxMiningBeams]shipSocket{{forward: .315}, {forward: .205, lateral: -.18}, {forward: .205, lateral: .18}}
+	}
 }
 
 // miningFX is the per ship→asteroid pair effect state. Positions are stored
