@@ -104,6 +104,7 @@ type game struct {
 	mutePage             int
 	stationSurface       *ebiten.Image
 	stationSpriteSurface *ebiten.Image
+	stationGlowSurface   *ebiten.Image
 	profileSurface       *ebiten.Image
 	worldMapSurface      *ebiten.Image
 	worldSurface         *ebiten.Image

@@ -4,6 +4,7 @@ package main
 
 var Time float
 var LightAngle float
+var GlowOnly float
 
 func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	base := imageSrc0At(srcPos)
@@ -24,10 +25,13 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	magentaMask := smoothstep(.10, .42, min(base.r, base.b)-base.g)
 	panelVariation := .62 + .18*base.b + .08*magentaMask + .05*yellowMask
 	circuit := .90 + .10*sin(Time*.72+srcPos.x*.035+srcPos.y*.021)
+	if GlowOnly > .5 {
+		return vec4(vec3(.0, .72, 1.0)*greenMask*circuit, base.a*greenMask)
+	}
 	rgb := vec3(.004, .007, .011)*panelVariation
 	rgb += vec3(.014, .022, .032)*diffuse
 	// Green material IDs are the station's sparse powered service strips.
-	rgb += vec3(.0, .48, .74)*greenMask*circuit*.58
+	rgb += vec3(.01, .88, 1.0)*greenMask*circuit*.92
 	// Yellow panels become subdued dock-alloy accents, not orange hull plates.
 	rgb += vec3(.075, .024, .004)*yellowMask*(.72+.10*circuit)
 	// Preserve depth at the silhouette without turning the black ink into neon.

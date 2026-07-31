@@ -42,12 +42,14 @@ func (g *game) drawStationSprite(screen *ebiten.Image, at presentation.Point, si
 	}
 	if g.stationSpriteSurface == nil || g.stationSpriteSurface.Bounds().Size() != bounds.Size() {
 		g.stationSpriteSurface = ebiten.NewImage(bounds.Dx(), bounds.Dy())
+		g.stationGlowSurface = ebiten.NewImage(bounds.Dx(), bounds.Dy())
 	}
 	processed := g.stationSpriteSurface
 	processed.Clear()
 	options := &ebiten.DrawRectShaderOptions{Uniforms: map[string]any{
 		"Time":       float32(g.effectTime),
 		"LightAngle": float32(-.68),
+		"GlowOnly":   float32(0),
 	}}
 	options.Images[0] = base
 	options.Images[1] = normal
@@ -64,7 +66,38 @@ func (g *game) drawStationSprite(screen *ebiten.Image, at presentation.Point, si
 	at.Y += floatY
 	op.GeoM.Translate(float64(floatX), float64(floatY))
 
+	if !g.settings.ReducedEffects {
+		glow := g.stationGlowSurface
+		glow.Clear()
+		glowOptions := &ebiten.DrawRectShaderOptions{Uniforms: map[string]any{
+			"Time":       float32(g.effectTime),
+			"LightAngle": float32(-.68),
+			"GlowOnly":   float32(1),
+		}}
+		glowOptions.Images[0] = base
+		glowOptions.Images[1] = normal
+		glow.DrawRectShader(bounds.Dx(), bounds.Dy(), shader, glowOptions)
+		drawStationLightBloom(screen, glow, op)
+	}
 	screen.DrawImage(processed, op)
 	drawTextCentered(screen, label, float64(at.X), float64(at.Y+size*.5+18), .92, p.text)
 	return true
+}
+
+func drawStationLightBloom(screen, glow *ebiten.Image, base *ebiten.DrawImageOptions) {
+	passes := []struct {
+		x, y  float64
+		alpha float32
+	}{
+		{-6, 0, .10}, {6, 0, .10}, {0, -6, .10}, {0, 6, .10},
+		{-3, -3, .15}, {3, -3, .15}, {-3, 3, .15}, {3, 3, .15},
+		{0, 0, .34},
+	}
+	for _, pass := range passes {
+		op := *base
+		op.Blend = ebiten.BlendLighter
+		op.ColorScale.ScaleAlpha(pass.alpha)
+		op.GeoM.Translate(pass.x, pass.y)
+		screen.DrawImage(glow, &op)
+	}
 }
