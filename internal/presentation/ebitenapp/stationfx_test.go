@@ -1,6 +1,7 @@
 package ebitenapp
 
 import (
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,9 +17,19 @@ func TestStationShaderAndPairedAssetsLoad(t *testing.T) {
 	if _, err := ebiten.NewShader(source); err != nil {
 		t.Fatalf("compile station shader: %v", err)
 	}
-	for _, name := range []string{"station_003.png", "station_003_n.png"} {
-		if _, err := os.Stat(filepath.Join("..", "..", "..", "assets", "images", "stations", name)); err != nil {
+	for _, name := range []string{"station_003_static.png", "station_003_static_n.png"} {
+		path := filepath.Join("..", "..", "..", "assets", "images", "stations", name)
+		file, err := os.Open(path)
+		if err != nil {
 			t.Fatalf("station asset %s: %v", name, err)
+		}
+		config, err := png.DecodeConfig(file)
+		_ = file.Close()
+		if err != nil {
+			t.Fatalf("decode station asset %s: %v", name, err)
+		}
+		if config.Width != 1024 || config.Height != 1024 {
+			t.Fatalf("station asset %s is %dx%d, want sharp 1024x1024 fixed frame", name, config.Width, config.Height)
 		}
 	}
 }

@@ -2,17 +2,15 @@
 
 set -euo pipefail
 
-# Import the designer's paired 60-frame station turntable. One crop and pivot
-# is shared by every base/normal frame so the tall structure rotates without
-# hopping. The larger frame preserves detail at the station's world scale.
+# Inspect the designer's paired 60-frame turntable to recover one stable pivot,
+# then import the selected fixed view at high resolution. The unused turntable
+# stays in the source archives until station animation has an authored purpose.
 
 archive_dir="${1:-${HOME}/Downloads}"
 output_dir="${2:-assets/images/stations}"
-frame_size=512
-target_extent=480
-sheet_columns=10
-sheet_rows=6
-frame_count=$((sheet_columns * sheet_rows))
+static_frame_size=1024
+static_target_extent=960
+frame_count=60
 
 for command_name in bsdtar magick awk; do
 	if ! command -v "${command_name}" >/dev/null 2>&1; then
@@ -23,7 +21,7 @@ done
 
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/spaceminer-station.XXXXXX")"
 trap 'rm -rf "${work_dir}"' EXIT
-mkdir -p "${output_dir}" "${work_dir}/source" "${work_dir}/base" "${work_dir}/normal"
+mkdir -p "${output_dir}" "${work_dir}/source"
 
 bsdtar -xf "${archive_dir}/station_003.rar" -C "${work_dir}/source"
 bsdtar -xf "${archive_dir}/station_003_n.rar" -C "${work_dir}/source"
@@ -77,49 +75,31 @@ half_extent=$((half_extent + 3))
 crop_extent=$((half_extent * 2))
 crop_geometry="${crop_extent}x${crop_extent}+$((pivot_x - half_extent))+$((pivot_y - half_extent))"
 
-for frame_number in $(seq 1 "${frame_count}"); do
-	frame_name="$(printf '%04d' "${frame_number}")"
-	for layer in base normal; do
-		source_dir="${base_source_dir}"
-		background='rgba(0,0,0,0)'
-		if [[ "${layer}" == normal ]]; then
-			source_dir="${normal_source_dir}"
-			background='rgba(128,128,255,0)'
-		fi
-		magick "${source_dir}/${frame_name}.png" \
-			-crop "${crop_geometry}" +repage \
-			-filter Lanczos -resize "${target_extent}x${target_extent}!" \
-			-background "${background}" -gravity center \
-			-extent "${frame_size}x${frame_size}" -strip \
-			-define png:color-type=6 "${work_dir}/${layer}/${frame_name}.png"
-	done
+# Runtime currently uses one carefully chosen broad three-quarter view. Keep a
+# high-resolution standalone pair so the massive station is never enlarged
+# from the lower-resolution animation sheet.
+for layer in base normal; do
+	source_dir="${base_source_dir}"
+	background='rgba(0,0,0,0)'
+	suffix=''
+	if [[ "${layer}" == normal ]]; then
+		source_dir="${normal_source_dir}"
+		background='rgba(128,128,255,0)'
+		suffix='_n'
+	fi
+	magick "${source_dir}/0001.png" \
+		-crop "${crop_geometry}" +repage \
+		-filter Lanczos -resize "${static_target_extent}x${static_target_extent}!" \
+		-background "${background}" -gravity center \
+		-extent "${static_frame_size}x${static_frame_size}" -strip \
+		-define png:color-type=6 "${output_dir}/station_003_static${suffix}.png"
 done
 
-assemble_sheet() {
-	local layer="$1"
-	local destination="$2"
-	local -a rows=()
-	mkdir -p "${work_dir}/${layer}_rows"
-	for ((row = 0; row < sheet_rows; row++)); do
-		local -a inputs=()
-		for ((column = 0; column < sheet_columns; column++)); do
-			index=$((row * sheet_columns + column + 1))
-			inputs+=("${work_dir}/${layer}/$(printf '%04d' "${index}").png")
-		done
-		row_path="${work_dir}/${layer}_rows/$(printf '%02d' "${row}").png"
-		magick "${inputs[@]}" +append "${row_path}"
-		rows+=("${row_path}")
-	done
-	magick "${rows[@]}" -append "${destination}"
-}
-
-assemble_sheet base "${output_dir}/station_003.png"
-assemble_sheet normal "${output_dir}/station_003_n.png"
-for sheet_path in "${output_dir}/station_003.png" "${output_dir}/station_003_n.png"; do
-	dimensions="$(magick identify -format '%wx%h' "${sheet_path}")"
-	if [[ "${dimensions}" != '5120x3072' ]]; then
-		echo "unexpected station sheet dimensions ${dimensions}: ${sheet_path}" >&2
+for static_path in "${output_dir}/station_003_static.png" "${output_dir}/station_003_static_n.png"; do
+	dimensions="$(magick identify -format '%wx%h' "${static_path}")"
+	if [[ "${dimensions}" != '1024x1024' ]]; then
+		echo "unexpected static station dimensions ${dimensions}: ${static_path}" >&2
 		exit 1
 	fi
 done
-echo "station_003: ${frame_count} frames, pivot ${pivot_x},${pivot_y}, crop ${crop_extent}px, rendered ${target_extent}px"
+echo "station_003 fixed frame: pivot ${pivot_x},${pivot_y}, crop ${crop_extent}px, rendered ${static_target_extent}px"

@@ -784,6 +784,9 @@ func TestStationAccessClosesReopensAndPreservesPlayerChoice(t *testing.T) {
 func TestRenderedStationHasWorldHitAreaWithoutHUDAffordance(t *testing.T) {
 	g := &game{settings: DefaultSettings(), station: &spaceminerpb.StationState{Docked: true}}
 	layout := layoutFor(2560, 1440, 1)
+	if stationHitRadius >= stationPresentationSize*.25 {
+		t.Fatalf("station interaction radius %v grew with monumental visual size %v", stationHitRadius, stationPresentationSize)
+	}
 	if !g.uiAt(layout.Console.x+1, layout.Console.y+1, layout) {
 		t.Fatal("flight console leaked its composed input surface")
 	}

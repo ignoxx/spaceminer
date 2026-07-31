@@ -13,7 +13,7 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	normalSample := imageSrc1At(srcPos)
 	normal := normalize(normalSample.rgb*2.0 - vec3(1.0))
 	light := normalize(vec3(cos(LightAngle), sin(LightAngle), .82))
-	diffuse := .20 + max(0.0, dot(normal, light))*.58
+	diffuse := .12 + max(0.0, dot(normal, light))*.38
 	rim := pow(1.0-max(0.0, normal.z), 2.4)
 
 	// The source's saturated material IDs are deliberately collapsed into dark
@@ -22,15 +22,15 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	greenMask := smoothstep(.12, .48, base.g-max(base.r, base.b))
 	yellowMask := smoothstep(.10, .44, min(base.r, base.g)-base.b)
 	magentaMask := smoothstep(.10, .42, min(base.r, base.b)-base.g)
-	inkMask := 1.0-smoothstep(.025, .16, max(base.r, max(base.g, base.b)))
-	panelVariation := .72 + .28*base.b + .10*magentaMask
-	circuit := .88 + .12*sin(Time*.82+srcPos.x*.035+srcPos.y*.021)
-	beacon := .78 + .22*sin(Time*1.18+srcPos.x*.067-srcPos.y*.031)
-	rgb := vec3(.012, .020, .032)*panelVariation
-	rgb += vec3(.032, .050, .072)*diffuse
-	rgb += vec3(.018, .68, 1.0)*greenMask*circuit*.78
-	rgb += vec3(1.0, .34, .035)*yellowMask*beacon*.68
-	rgb += vec3(.028, .34, .58)*inkMask*(.10+.20*circuit)
-	rgb += vec3(.025, .46, .72)*rim*.34
+	panelVariation := .62 + .18*base.b + .08*magentaMask + .05*yellowMask
+	circuit := .90 + .10*sin(Time*.72+srcPos.x*.035+srcPos.y*.021)
+	rgb := vec3(.004, .007, .011)*panelVariation
+	rgb += vec3(.014, .022, .032)*diffuse
+	// Green material IDs are the station's sparse powered service strips.
+	rgb += vec3(.0, .48, .74)*greenMask*circuit*.58
+	// Yellow panels become subdued dock-alloy accents, not orange hull plates.
+	rgb += vec3(.075, .024, .004)*yellowMask*(.72+.10*circuit)
+	// Preserve depth at the silhouette without turning the black ink into neon.
+	rgb += vec3(.004, .018, .026)*rim*.10
 	return vec4(rgb, base.a)
 }

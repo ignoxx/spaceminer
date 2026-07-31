@@ -53,7 +53,9 @@ var (
 
 const (
 	stationPresentationSize = float32(1080)
-	stationHitRadius        = stationPresentationSize * .48
+	// Interaction is intentionally independent from the monumental art scale.
+	// Otherwise most movement clicks near the origin become station clicks.
+	stationHitRadius = float32(190)
 )
 
 type game struct {
