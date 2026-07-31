@@ -143,9 +143,9 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 	g.drawSpaceBackground(g.worldSurface, backgroundCamera, transition)
 	g.worldSurface.DrawImage(g.starsSurface, nil)
 	if g.showcaseStation && g.content.world.StationVisual != "" {
-		stationAt := presentation.Point{X: 540, Y: 630}
-		if !g.drawStationSprite(g.worldSurface, stationAt, 560, g.content.world.StationName, g.content.world.StationVisual, p) {
-			g.drawPresentationObject(g.worldSurface, stationAt, 560, g.content.world.StationName, g.content.world.StationVisual, p.cyan, p)
+		stationAt := presentation.Point{X: 520, Y: 515}
+		if !g.drawStationSprite(g.worldSurface, stationAt, 920, g.content.world.StationName, g.content.world.StationVisual, p) {
+			g.drawPresentationObject(g.worldSurface, stationAt, 920, g.content.world.StationName, g.content.world.StationVisual, p.cyan, p)
 		}
 	}
 

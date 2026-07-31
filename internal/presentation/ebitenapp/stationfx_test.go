@@ -23,20 +23,10 @@ func TestStationShaderAndPairedAssetsLoad(t *testing.T) {
 	}
 }
 
-func TestStationFrameAtUsesSlowDeterministicTurntable(t *testing.T) {
-	tests := []struct {
-		time float64
-		want int
-	}{
-		{time: 0, want: 0},
-		{time: stationRotationPeriod / spriteSheetFrames, want: 1},
-		{time: stationRotationPeriod / 2, want: spriteSheetFrames / 2},
-		{time: stationRotationPeriod, want: 0},
-		{time: -stationRotationPeriod / spriteSheetFrames, want: spriteSheetFrames - 1},
-	}
-	for _, test := range tests {
-		if got := stationFrameAt(test.time); got != test.want {
-			t.Errorf("stationFrameAt(%v) = %d, want %d", test.time, got, test.want)
+func TestStationUsesOneFixedAuthoredFrame(t *testing.T) {
+	for _, effectTime := range []float64{-100, 0, 1, 48, 96, 1e6} {
+		if got := stationFrameAt(effectTime); got != stationDisplayFrame {
+			t.Errorf("stationFrameAt(%v) = %d, want fixed frame %d", effectTime, got, stationDisplayFrame)
 		}
 	}
 }

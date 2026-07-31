@@ -8,13 +8,13 @@ import "github.com/ignoxx/spaceminer/internal/session"
 func shipWorldSize(shipID string) float32 {
 	switch shipID {
 	case "prototype_scout":
-		return 210
+		return 180
 	case "prototype_hauler":
-		return 225
+		return 192
 	case "prototype_deep_miner":
-		return 230
+		return 196
 	default:
-		return 220
+		return 188
 	}
 }
 

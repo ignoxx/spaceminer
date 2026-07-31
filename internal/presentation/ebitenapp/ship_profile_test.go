@@ -40,6 +40,20 @@ func TestShipSilhouetteScaleOrderMatchesAuthoredHullOrder(t *testing.T) {
 	}
 }
 
+func TestShipWorldSizesStayCompactBesideWorldObjects(t *testing.T) {
+	want := map[string]float32{
+		"prototype_scout":      180,
+		"starter":              188,
+		"prototype_hauler":     192,
+		"prototype_deep_miner": 196,
+	}
+	for shipID, expected := range want {
+		if got := shipWorldSize(shipID); got != expected {
+			t.Errorf("shipWorldSize(%q) = %v, want %v", shipID, got, expected)
+		}
+	}
+}
+
 func TestUnknownShipProfileFallsBackToStarterScale(t *testing.T) {
 	if got := shipWorldSize("future-authored-ship"); got != shipWorldSize("starter") {
 		t.Fatalf("unknown ship world size = %v, want starter fallback", got)

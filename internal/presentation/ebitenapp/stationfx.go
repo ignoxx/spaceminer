@@ -1,7 +1,6 @@
 package ebitenapp
 
 import (
-	"image/color"
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -10,14 +9,12 @@ import (
 
 const StationShaderPath = "shaders/station.kage"
 
-const stationRotationPeriod = 96.0
+const stationDisplayFrame = 0
 
-func stationFrameAt(effectTime float64) int {
-	phase := math.Mod(effectTime, stationRotationPeriod)
-	if phase < 0 {
-		phase += stationRotationPeriod
-	}
-	return int(phase / stationRotationPeriod * spriteSheetFrames)
+func stationFrameAt(float64) int {
+	// Keep the station on one authored three-quarter view until its eventual
+	// animation has a gameplay reason rather than reading as ship steering.
+	return stationDisplayFrame
 }
 
 func stationFloatOffset(effectTime float64, reducedEffects bool) (float32, float32) {
@@ -67,11 +64,7 @@ func (g *game) drawStationSprite(screen *ebiten.Image, at presentation.Point, si
 	at.Y += floatY
 	op.GeoM.Translate(float64(floatX), float64(floatY))
 
-	// A restrained local aura separates the hub from the safe-zone ring while
-	// keeping the tall silhouette dominant.
-	aura := color.RGBA{R: p.cyan.R, G: p.cyan.G, B: p.cyan.B, A: 28}
-	drawGlow(screen, at.X, at.Y, size*.86, float32(aura.R)/255, float32(aura.G)/255, float32(aura.B)/255, float32(aura.A)/255)
 	screen.DrawImage(processed, op)
-	drawTextCentered(screen, label, float64(at.X), float64(at.Y+size*.42+18), .92, p.text)
+	drawTextCentered(screen, label, float64(at.X), float64(at.Y+size*.5+18), .92, p.text)
 	return true
 }

@@ -52,8 +52,8 @@ var (
 )
 
 const (
-	stationPresentationSize = float32(420)
-	stationHitRadius        = stationPresentationSize / 2
+	stationPresentationSize = float32(1080)
+	stationHitRadius        = stationPresentationSize * .48
 )
 
 type game struct {
