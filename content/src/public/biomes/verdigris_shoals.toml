@@ -4,8 +4,8 @@ background = "images/biomes/verdigris_shoals.png"
 exploration_significance = "Copper-dark shoals adrift in luminous magnetic tides"
 radiation = 3
 radiation_damage_per_second = 2.5
-min_distance = 30000
-max_distance = 38000
+min_distance = 51000
+max_distance = 63000
 direction_degrees = 0
 arc_degrees = 360
 

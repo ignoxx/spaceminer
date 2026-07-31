@@ -37,7 +37,11 @@ gate, authenticates as the selected local development identity, and waits for pu
 content plus the authoritative world snapshot before opening its window. The
 showcase is always offline:
 it performs no networking or authentication and uses the same presentation
-renderer as the client.
+renderer as the client. Its DebugUI panel selects every authored ship, ship
+palette variation, mineable asteroid silhouette, biome, FTL state, mining
+strength, depletion stage, and presentation cue. The catalogue is loaded from
+`content/src/` by default, so the lab and connected client do not maintain
+separate ship or palette fixtures.
 
 Client images, fonts, shaders, and audio belong under `assets/`. Missing
 required files are reported on startup; the current scene deliberately renders
@@ -50,6 +54,7 @@ make run-client CLIENT_ARGS="-server ws://127.0.0.1:8080"
 make run-two-clients
 make run-client CLIENT_ARGS="-identity another-player -window-width 640 -window-height 720 -window-x 640 -window-y 0"
 make run-showcase SHOWCASE_ARGS="-assets assets"
+make run-showcase SHOWCASE_ARGS="-assets assets -content content/src"
 make run-bot BOT_ARGS="-server ws://127.0.0.1:8080 -metrics http://127.0.0.1:8081/debug/load-metrics -clients 100 -duration 15s"
 make run-server SERVER_ARGS="-listen 127.0.0.1:8080 -metrics-listen 127.0.0.1:8081 -compatibility-version 1 -shutdown-timeout 5s"
 ```

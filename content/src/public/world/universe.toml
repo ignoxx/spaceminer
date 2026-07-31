@@ -1,7 +1,7 @@
 id = "shared-universe"
 station_id = "central-station"
 station_name = "Central Station"
-station_visual = "images/stations/central.png"
+station_visual = "images/stations/station_003_static.png"
 station_x = 0
 station_y = 0
 safe_zone_radius = 6000

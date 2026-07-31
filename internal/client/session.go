@@ -336,6 +336,23 @@ func (s *GameSession) SaveDestination(ctx context.Context, value exploration.Sav
 func (s *GameSession) SaveMarker(ctx context.Context, value exploration.SavedCoordinate) error {
 	return s.saveCoordinate(ctx, 2, value)
 }
+
+func (s *GameSession) DeleteDestination(ctx context.Context, id string) error {
+	return s.deleteCoordinate(ctx, 1, id)
+}
+
+func (s *GameSession) DeleteMarker(ctx context.Context, id string) error {
+	return s.deleteCoordinate(ctx, 2, id)
+}
+
+func (s *GameSession) deleteCoordinate(ctx context.Context, kind uint8, id string) error {
+	payload, err := protocol.MarshalDeleteCoordinate(kind, id)
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
+
 func (s *GameSession) saveCoordinate(ctx context.Context, kind uint8, value exploration.SavedCoordinate) error {
 	payload, err := protocol.MarshalSaveCoordinate(kind, value)
 	if err != nil {
@@ -506,7 +523,15 @@ func mapPersonalMap(value *spaceminerpb.PersonalMap) exploration.Map {
 func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicContent {
 	result := session.PublicContent{Version: value.Version, World: mapWorldDefinition(value.World)}
 	for _, v := range value.Ships {
-		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementId, InsuranceMode: v.InsuranceMode, InsurancePricePercent: v.InsurancePricePercent})
+		ship := session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementId, InsuranceMode: v.InsuranceMode, InsurancePricePercent: v.InsurancePricePercent, DefaultVisualVariationID: v.DefaultVisualVariationId}
+		for _, variation := range v.VisualVariations {
+			uniforms := make(map[string]float64, len(variation.ShaderUniforms))
+			for name, number := range variation.ShaderUniforms {
+				uniforms[name] = number
+			}
+			ship.VisualVariations = append(ship.VisualVariations, session.ShipVisualVariation{ID: variation.Id, Name: variation.Name, ShaderUniforms: uniforms})
+		}
+		result.Ships = append(result.Ships, ship)
 	}
 	for _, v := range value.Biomes {
 		biome := session.BiomeDefinition{ID: v.Id, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}

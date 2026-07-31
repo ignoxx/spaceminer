@@ -114,6 +114,26 @@ func TestEngineAnchorTable(t *testing.T) {
 	}
 }
 
+func TestEngineEmittersUseHullSpecificSocketsAndRotateAroundSharedPivot(t *testing.T) {
+	starterX, starterY := engineEmitter("starter", 0, 256)
+	haulerX, _ := engineEmitter("prototype_hauler", 0, 256)
+	minerX, _ := engineEmitter("prototype_deep_miner", 0, 256)
+	if math.Abs(float64(starterX+60.16)) > .02 || math.Abs(float64(starterY-3.84)) > .02 {
+		t.Fatalf("starter emitter = %.2f,%.2f", starterX, starterY)
+	}
+	if !(minerX < haulerX && haulerX < starterX) {
+		t.Fatalf("hull-specific rear reach miner=%.2f hauler=%.2f starter=%.2f", minerX, haulerX, starterX)
+	}
+	upX, upY := engineEmitter("starter", spriteSheetFrames/4, 256)
+	if math.Abs(float64(upX-3.84)) > .02 || math.Abs(float64(upY-60.16)) > .02 {
+		t.Fatalf("rotated starter emitter = %.2f,%.2f", upX, upY)
+	}
+	dirX, dirY := engineDirection(spriteSheetFrames / 4)
+	if math.Abs(float64(dirX)) > .001 || math.Abs(float64(dirY-1)) > .001 {
+		t.Fatalf("up-facing rear direction = %.3f,%.3f", dirX, dirY)
+	}
+}
+
 func TestBuildFlameMesh(t *testing.T) {
 	verts, indices := buildFlameMesh(0, 0, -1, 0, 160, 1, 0.3, 10)
 	// 2 layers x 5 spine points x 2 verts; 6 indices per segment per layer.

@@ -28,6 +28,7 @@ var BiomeMode float
 // then the newly selected biome fades in on the far side.
 var EnvironmentAlpha float
 var FTLIntensity float
+var FTLFlow float
 var TravelDirection vec2
 // Finite celestial landmark for the selected biome: xy anchor, z deep-
 // parallax ratio, w scale.
@@ -292,7 +293,7 @@ func ftlStars(pixel vec2) vec3 {
 	direction = normalize(direction)
 	across := vec2(-direction.y, direction.x)
 	p := vec2(dot(pixel, direction), dot(pixel, across))
-	p.x += Time * 980.0
+	p.x += Time * 980.0 * FTLFlow
 	cell := floor(vec2(p.x/240.0, p.y/24.0))
 	local := fract(vec2(p.x/240.0, p.y/24.0))-vec2(0.5)
 	random := hash21(cell+vec2(Seed*41.0, 71.0))
@@ -444,6 +445,10 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	}
 	space += stars
 	space *= EnvironmentAlpha
+	// The seam between radial biomes is a real stretch of dark travel space,
+	// not an effect that disappears with the throttle. When the ship coasts,
+	// retain a restrained pinprick field while the long streaks decelerate.
+	space += stars * (1.0-EnvironmentAlpha) * 0.085
 	space += ftlStars(pixel)
 
 	// Keep edges subtly dark so the HUD remains readable without flattening

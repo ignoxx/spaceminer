@@ -524,6 +524,12 @@ type saveCoordinate struct {
 	value     exploration.SavedCoordinate
 	queuedAt  time.Time
 }
+type deleteCoordinate struct {
+	sessionID string
+	kind      persistence.CoordinateKind
+	id        string
+	queuedAt  time.Time
+}
 type leaveUniverse struct {
 	sessionID string
 	queuedAt  time.Time
@@ -892,6 +898,44 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		}
 		w.progression[connected.accountID] = account
 		ctx.Send(w.persistence, persistCoordinate{accountID: connected.accountID, kind: request.kind, value: request.value})
+		ctx.Send(connected.actor, PersonalMapUpdate{Map: account.PersonalMap.Clone()})
+	case deleteCoordinate:
+		request := message.(deleteCoordinate)
+		connected, ok := w.sessions[request.sessionID]
+		if !ok || request.id == "" {
+			return
+		}
+		account := w.progression[connected.accountID]
+		deleted := false
+		resolvedBeforeDelete, hadResolvedCoordinate := account.PersonalMap.SavedCoordinates()[request.id]
+		var deletedCoordinate exploration.SavedCoordinate
+		switch request.kind {
+		case persistence.Destination:
+			if value, exists := account.PersonalMap.Destinations[request.id]; exists {
+				deletedCoordinate = value
+				delete(account.PersonalMap.Destinations, request.id)
+				deleted = true
+			}
+		case persistence.Marker:
+			if value, exists := account.PersonalMap.Markers[request.id]; exists {
+				deletedCoordinate = value
+				delete(account.PersonalMap.Markers, request.id)
+				deleted = true
+			}
+		}
+		if !deleted {
+			return
+		}
+		w.progression[connected.accountID] = account
+		ctx.Send(w.persistence, persistCoordinate{accountID: connected.accountID, kind: request.kind, value: exploration.SavedCoordinate{ID: request.id}, remove: true})
+		if activeID, active := w.autopilot[connected.shipID]; active && activeID == request.id {
+			// Legacy data may contain the same ID in both typed collections.
+			// SavedCoordinates resolves destinations first, so deleting only a
+			// shadowed marker must not interrupt travel to the destination.
+			if hadResolvedCoordinate && deletedCoordinate == resolvedBeforeDelete {
+				w.interruptAutopilot(ctx, request.sessionID, connected.shipID, time.Now())
+			}
+		}
 		ctx.Send(connected.actor, PersonalMapUpdate{Map: account.PersonalMap.Clone()})
 	case leaveUniverse:
 		request := message.(leaveUniverse)
@@ -1535,6 +1579,7 @@ func (w *worldActor) destroyShip(ctx *actor.Context, shipID string, now time.Tim
 	if journey == nil {
 		return
 	}
+	deathPosition := w.ships[shipID].At(now).Position
 	accountID := strings.TrimPrefix(shipID, "ship:")
 	w.finishExpedition(ctx, shipID, now)
 	account := w.progression[accountID]
@@ -1549,6 +1594,11 @@ func (w *worldActor) destroyShip(ctx *actor.Context, shipID string, now time.Tim
 	}
 	account.Ships[journey.ShipDefinitionID] = ship
 	account.Statistics.Deaths++
+	deathMarker := automaticDeathMarker(account.Statistics.Deaths, deathPosition)
+	if account.PersonalMap.Markers == nil {
+		account.PersonalMap.Markers = make(map[string]exploration.SavedCoordinate)
+	}
+	account.PersonalMap.Markers[deathMarker.ID] = deathMarker
 	w.ensureUsableSelectedShip(&account)
 	w.progression[accountID] = account
 	player := w.miners[shipID]
@@ -1573,12 +1623,22 @@ func (w *worldActor) destroyShip(ctx *actor.Context, shipID string, now time.Tim
 	// a restarted WorldActor cannot load the older periodic expedition state.
 	ctx.Send(w.recovery, storeWorldRecoverySnapshot{snapshot: w.recoverySnapshot(now), preserveProgression: map[string]struct{}{accountID: {}}})
 	ctx.Send(w.persistence, persistAccountFacts{account: account.Clone()})
+	ctx.Send(w.persistence, persistCoordinate{accountID: accountID, kind: persistence.Marker, value: deathMarker})
 	if sessionID, live := w.accounts[accountID]; live {
 		if connected, exists := w.sessions[sessionID]; exists {
+			ctx.Send(connected.actor, PersonalMapUpdate{Map: account.PersonalMap.Clone()})
 			ctx.Send(connected.actor, playerMiningUpdate(player))
 			ctx.Send(connected.actor, cargoUpdate(player))
 			w.publishStationState(ctx, connected)
 		}
+	}
+}
+
+func automaticDeathMarker(deaths uint64, position movement.Point) exploration.SavedCoordinate {
+	return exploration.SavedCoordinate{
+		ID:    fmt.Sprintf("death-%d", deaths),
+		Label: fmt.Sprintf("Wreck #%d", deaths),
+		Point: position,
 	}
 }
 
@@ -1882,40 +1942,7 @@ func (w *worldActor) applyActiveShipBalance(now time.Time) {
 }
 
 func sessionContent(value gamecontent.Public) session.PublicContent {
-	generation := value.World.AsteroidFieldGeneration
-	result := session.PublicContent{Version: value.Version, World: session.WorldDefinition{
-		ID: value.World.ID, StationID: value.World.StationID, StationName: value.World.StationName, StationVisual: value.World.StationVisual,
-		StationX: value.World.StationX, StationY: value.World.StationY, SafeZoneRadius: value.World.SafeZoneRadius,
-		AsteroidFieldGeneration: session.AsteroidFieldGeneration{
-			MinAsteroids: generation.MinAsteroids, MaxAsteroids: generation.MaxAsteroids,
-			PlacementMarginRatio: generation.PlacementMarginRatio, MinimumSeparationRatio: generation.MinimumSeparationRatio,
-			BeltAsteroidRatio: generation.BeltAsteroidRatio, BeltLengthRatio: generation.BeltLengthRatio, BeltThicknessRatio: generation.BeltThicknessRatio,
-			StaticWeight: generation.StaticWeight, OrbitalWeight: generation.OrbitalWeight,
-		},
-	}}
-	for _, v := range value.Ships {
-		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementID, InsuranceMode: v.InsuranceMode, InsurancePricePercent: v.InsurancePricePercent})
-	}
-	for _, v := range value.Biomes {
-		biome := session.BiomeDefinition{ID: v.ID, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}
-		for _, weight := range v.FamilyWeights {
-			biome.AsteroidFamilies = append(biome.AsteroidFamilies, session.AsteroidFamilyWeight{FamilyID: weight.FamilyID, Weight: weight.Weight})
-		}
-		result.Biomes = append(result.Biomes, biome)
-	}
-	for _, v := range value.AsteroidFamilies {
-		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.ID, Name: v.Name, Visual: v.Visual})
-	}
-	for _, v := range value.Asteroids {
-		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.ID, FamilyID: v.FamilyID, Motion: v.Motion, GenerationWeight: v.GenerationWeight, SemiMajorAxis: v.SemiMajorAxis, SemiMinorAxis: v.SemiMinorAxis, PeriodSeconds: v.PeriodSeconds, PhaseRadians: v.PhaseRadians, MaxHP: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
-	}
-	for _, v := range value.Resources {
-		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.ID, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})
-	}
-	for _, v := range value.Achievements {
-		result.Achievements = append(result.Achievements, session.AchievementDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon, Condition: v.Condition, Threshold: v.Threshold, Title: v.Title})
-	}
-	return result
+	return value.SessionContent()
 }
 
 func (w *worldActor) initialInterest(connected *worldSession, now time.Time) []MovementUpdate {

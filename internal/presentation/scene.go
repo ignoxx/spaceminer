@@ -60,6 +60,9 @@ func NewPlaceholderScene(mode string) Scene {
 // instead of making the authored object disappear.
 func NewContentScene(mode string, content session.PublicContent) Scene {
 	scene := NewPlaceholderScene(mode)
+	if scene.Showcase != nil {
+		scene.Showcase.BindShowcaseShips(content.Ships)
+	}
 	objects := make([]PlaceholderObject, 0, 1+len(content.AsteroidFamilies))
 	if len(content.Ships) > 0 {
 		objects = append(objects, PlaceholderObject{Label: content.Ships[0].Name, Asset: content.Ships[0].Visual, At: Point{X: 1310, Y: 760}, Size: 240})

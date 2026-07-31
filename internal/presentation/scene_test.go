@@ -33,7 +33,7 @@ func TestContentSceneKeepsMissingAuthoredVisualVisibleAsPlaceholder(t *testing.T
 
 func TestRequiredAssetsAreUniqueAndStable(t *testing.T) {
 	scene := NewPlaceholderScene(ShowcaseMode)
-	want := []string{"images/ships/starter.png", "images/asteroids/asteroid_1.png", "images/asteroids/asteroid_2.png", "images/ships/missing-showcase.png", "shaders/showcase.kage", "audio/mining.ogg", "audio/discovery.ogg", "audio/cargo_full.ogg", "audio/achievement.ogg", "audio/selling.ogg", "audio/ship_selection.ogg"}
+	want := []string{"images/ships/starter.png", "images/asteroids/asteroid_1.png", "images/asteroids/asteroid_2.png", "images/asteroids/asteroid_021.png", "images/asteroids/asteroid_022.png", "images/asteroids/asteroid_023.png", "images/asteroids/asteroid_024.png", "images/asteroids/asteroid_025.png", "images/asteroids/asteroid_026.png", "images/asteroids/asteroid_030.png", "images/asteroids/asteroid_031.png", "images/asteroids/asteroid_032.png", "shaders/showcase.kage", "audio/mining.ogg", "audio/discovery.ogg", "audio/cargo_full.ogg", "audio/achievement.ogg", "audio/selling.ogg", "audio/ship_selection.ogg"}
 	if got := scene.RequiredAssets(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("RequiredAssets() = %v, want %v", got, want)
 	}
@@ -58,7 +58,7 @@ func TestShowcaseFixtureCloneDoesNotMutateSceneInput(t *testing.T) {
 
 func TestShowcaseFixtureCoversArtistSelectionStates(t *testing.T) {
 	fixture := NewShowcaseFixture()
-	if len(fixture.Ships) < 2 || len(fixture.Asteroids) < 2 || fixture.CrowdSize == 0 || !fixture.Mining {
+	if len(fixture.Ships) < 1 || len(fixture.Asteroids) < 2 || !fixture.Mining {
 		t.Fatalf("incomplete showcase fixture: %+v", fixture)
 	}
 	static, orbital := false, false

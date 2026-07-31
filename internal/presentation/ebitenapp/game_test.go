@@ -64,7 +64,7 @@ func TestAuthoritativeAsteroidLifecycleSelectsWorldAndMinimapPresentation(t *tes
 
 	state.RemainingHp = 0
 	state.Depleted = true
-	if got := worldPresentationForAsteroid(state); got != asteroidWorldDepletedPlaceholder {
+	if got := worldPresentationForAsteroid(state); got != asteroidWorldDepletedCore {
 		t.Fatalf("depleted world presentation = %v", got)
 	}
 	if got := minimapMarkerForAsteroid(state); got != asteroidMinimapDepleted {
@@ -81,12 +81,24 @@ func TestAuthoritativeAsteroidLifecycleSelectsWorldAndMinimapPresentation(t *tes
 	}
 }
 
-func TestDepletedWorldPlaceholderAndMinimapMarkerHaveDistinctStyles(t *testing.T) {
+func TestDepletedWorldCoreAndMinimapMarkerHaveDistinctStyles(t *testing.T) {
 	if depletedAsteroidPlaceholderLabel == "" {
-		t.Fatal("depleted world placeholder has no visible label")
+		t.Fatal("depleted world core fallback has no visible label")
 	}
 	if asteroidMinimapAvailable == asteroidMinimapDepleted {
 		t.Fatal("depleted minimap marker does not select a distinct rendering branch")
+	}
+}
+
+func TestShipWorldLabelUsesLocalDisplayNameAndReadableRemoteIdentity(t *testing.T) {
+	if got := shipWorldLabel("ship:local", "ship:local", "  Star Miner  "); got != "Star Miner" {
+		t.Fatalf("local label = %q", got)
+	}
+	if got := shipWorldLabel("ship:local", "ship:local", " "); got != "PILOT" {
+		t.Fatalf("local fallback = %q", got)
+	}
+	if got := shipWorldLabel("ship:dev:neighbour", "ship:local", "Local"); got != "neighbour" {
+		t.Fatalf("remote label = %q", got)
 	}
 }
 
@@ -314,8 +326,8 @@ func TestWorldOwnedHeldGestureDoesNotActivateCrossedPresentationHandlers(t *test
 		name string
 		x, y int
 	}{
-		{"controls affordance", int(controlsAccessRect(layout.Status).x + 2), int(controlsAccessRect(layout.Status).y + 2)},
-		{"station affordance", int(stationAccessRect(layout.Status).x + 2), int(stationAccessRect(layout.Status).y + 2)},
+		{"flight console", int(layout.Console.x + 2), int(layout.Console.y + 2)},
+		{"diagnostics toggle", int(layout.DiagnosticsButton.x + 2), int(layout.DiagnosticsButton.y + 2)},
 		{"chat", int(layout.Chat.x + 2), int(layout.Chat.y + 50)},
 		{"minimap", int(layout.Minimap.x + 2), int(layout.Minimap.y + 2)},
 	} {
@@ -769,20 +781,27 @@ func TestStationAccessClosesReopensAndPreservesPlayerChoice(t *testing.T) {
 	}
 }
 
-func TestStationAffordanceIsOwnedByStatusPanel(t *testing.T) {
+func TestRenderedStationHasWorldHitAreaWithoutHUDAffordance(t *testing.T) {
 	g := &game{settings: DefaultSettings(), station: &spaceminerpb.StationState{Docked: true}}
 	layout := layoutFor(2560, 1440, 1)
-	access := stationAccessRect(layout.Status)
-	if !layout.Status.contains(access.x, access.y) || !layout.Status.contains(access.x+access.width, access.y+access.height) {
-		t.Fatalf("station affordance escaped status panel: status=%+v access=%+v", layout.Status, access)
+	if stationHitRadius >= stationPresentationSize*.25 {
+		t.Fatalf("station interaction radius %v grew with monumental visual size %v", stationHitRadius, stationPresentationSize)
 	}
-	if !g.uiAt(access.x+1, access.y+1, layout) {
-		t.Fatal("station affordance click leaked to movement or targeting")
+	if !g.uiAt(layout.Console.x+1, layout.Console.y+1, layout) {
+		t.Fatal("flight console leaked its composed input surface")
 	}
-	if !screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 130, Y: 100}, stationHitRadius) {
+	if !screenPointAt(
+		presentation.Point{X: 100, Y: 100},
+		presentation.Point{X: 100 + stationHitRadius - 1, Y: 100},
+		stationHitRadius,
+	) {
 		t.Fatal("rendered station hit area omitted a visible station point")
 	}
-	if screenPointAt(presentation.Point{X: 100, Y: 100}, presentation.Point{X: 141, Y: 100}, stationHitRadius) {
+	if screenPointAt(
+		presentation.Point{X: 100, Y: 100},
+		presentation.Point{X: 100 + stationHitRadius + 1, Y: 100},
+		stationHitRadius,
+	) {
 		t.Fatal("rendered station hit area captured unrelated world input")
 	}
 }
@@ -853,7 +872,7 @@ func TestControlReferenceProjectsCurrentBindingsAndActualActions(t *testing.T) {
 	if len(want) != 0 {
 		t.Fatalf("control reference omitted binding-backed actions: %v", want)
 	}
-	for _, action := range []string{"Travel / retarget destination", "Select asteroid target", "Show / hide nearby minimap context", "Open chat / send message", "Close controls, station, or profile", "Open next station tab"} {
+	for _, action := range []string{"Travel / retarget destination", "Select asteroid target", "Lock the held flight heading", "Open chat / send message", "Close controls, station, or profile", "Open next station tab"} {
 		found := false
 		for _, line := range lines {
 			found = found || line.Action == action
@@ -868,10 +887,6 @@ func TestControlReferenceOverlayOwnsInputAndStaysInViewport(t *testing.T) {
 	g := &game{settings: DefaultSettings()}
 	for _, size := range [][2]int{{1280, 720}, {2560, 1440}} {
 		layout := layoutFor(size[0], size[1], 1)
-		access := controlsAccessRect(layout.Status)
-		if !layout.Status.contains(access.x+1, access.y+1) || !g.uiAt(access.x+1, access.y+1, layout) {
-			t.Fatalf("%dx%d controls affordance leaked input to gameplay: %+v", size[0], size[1], access)
-		}
 		r := layout.Controls
 		if r.x < 0 || r.y < 0 || r.x+r.width > float32(size[0]) || r.y+r.height > float32(size[1]) {
 			t.Fatalf("%dx%d controls outside viewport: %+v", size[0], size[1], r)
@@ -984,7 +999,6 @@ func TestHiddenPanelsAndClosedOverlaysDoNotOwnInput(t *testing.T) {
 		x, y float32
 	}{
 		{name: "chat", hide: func() { g.settings.Panels["chat"] = false }, x: layout.Chat.x + 1, y: layout.Chat.y + 1},
-		{name: "minimap", hide: func() { g.settings.Panels["minimap"] = false }, x: layout.Minimap.x + 1, y: layout.Minimap.y + 1},
 		{name: "diagnostics", hide: func() { g.settings.Diagnostics = false }, x: layout.Diagnostics.x + 1, y: layout.Diagnostics.y + 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -997,8 +1011,12 @@ func TestHiddenPanelsAndClosedOverlaysDoNotOwnInput(t *testing.T) {
 		})
 	}
 	g.settings.Panels["status"] = false
-	if !g.uiAt(layout.Status.x+1, layout.Status.y+1, layout) {
+	if !g.uiAt(layout.Console.x+1, layout.Console.y+1, layout) {
 		t.Fatal("legacy status=false hid the non-collapsible essential flight spine")
+	}
+	g.settings.Panels["minimap"] = false
+	if !g.uiAt(layout.Minimap.x+1, layout.Minimap.y+1, layout) {
+		t.Fatal("collapsed radar punched an input hole through the surrounding console")
 	}
 
 	g.settings = DefaultSettings()

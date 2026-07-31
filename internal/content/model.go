@@ -8,28 +8,40 @@ import (
 )
 
 type Ship struct {
-	ID                    string  `toml:"id"`
-	Name                  string  `toml:"name"`
-	Description           string  `toml:"description"`
-	Role                  string  `toml:"role"`
-	Visual                string  `toml:"visual"`
-	Speed                 float64 `toml:"speed"`
-	CargoCapacity         uint32  `toml:"cargo_capacity"`
-	BatteryCapacity       float64 `toml:"battery_capacity"`
-	MaxHull               float64 `toml:"max_hull"`
-	HullRepairSeconds     float64 `toml:"hull_repair_seconds"`
-	EnergyRegeneration    float64 `toml:"energy_regeneration"`
-	MiningSpeed           float64 `toml:"mining_speed"`
-	MiningEnergyPerSecond float64 `toml:"mining_energy_per_second"`
-	MiningRange           float64 `toml:"mining_range"`
-	DrillStrength         float64 `toml:"drill_strength"`
-	RadiationResistance   float64 `toml:"radiation_resistance"`
-	InsuranceMode         string  `toml:"insurance_mode"`
-	InsurancePricePercent float64 `toml:"insurance_price_percent"`
-	RecoveryHullPercent   float64 `toml:"recovery_hull_percent"`
-	RecoveryEnergyPercent float64 `toml:"recovery_energy_percent"`
-	CreditCost            uint64  `toml:"credit_cost"`
-	RequiredAchievementID string  `toml:"required_achievement_id"`
+	ID                       string                `toml:"id"`
+	Name                     string                `toml:"name"`
+	Description              string                `toml:"description"`
+	Role                     string                `toml:"role"`
+	Visual                   string                `toml:"visual"`
+	DefaultVisualVariationID string                `toml:"default_visual_variation_id"`
+	VisualVariations         []ShipVisualVariation `toml:"visual_variation"`
+	Speed                    float64               `toml:"speed"`
+	CargoCapacity            uint32                `toml:"cargo_capacity"`
+	BatteryCapacity          float64               `toml:"battery_capacity"`
+	MaxHull                  float64               `toml:"max_hull"`
+	HullRepairSeconds        float64               `toml:"hull_repair_seconds"`
+	EnergyRegeneration       float64               `toml:"energy_regeneration"`
+	MiningSpeed              float64               `toml:"mining_speed"`
+	MiningEnergyPerSecond    float64               `toml:"mining_energy_per_second"`
+	MiningRange              float64               `toml:"mining_range"`
+	DrillStrength            float64               `toml:"drill_strength"`
+	RadiationResistance      float64               `toml:"radiation_resistance"`
+	InsuranceMode            string                `toml:"insurance_mode"`
+	InsurancePricePercent    float64               `toml:"insurance_price_percent"`
+	RecoveryHullPercent      float64               `toml:"recovery_hull_percent"`
+	RecoveryEnergyPercent    float64               `toml:"recovery_energy_percent"`
+	CreditCost               uint64                `toml:"credit_cost"`
+	RequiredAchievementID    string                `toml:"required_achievement_id"`
+}
+
+// ShipVisualVariation is an authored ship skin/palette. ShaderUniforms are
+// overrides layered over the presentation shader's established defaults; this
+// keeps a palette compact while retaining a stable ID for future ownership and
+// unlock state.
+type ShipVisualVariation struct {
+	ID             string             `toml:"id"`
+	Name           string             `toml:"name"`
+	ShaderUniforms map[string]float64 `toml:"shader_uniforms"`
 }
 
 type Biome struct {
@@ -184,6 +196,12 @@ func (s *Snapshot) LootTable(id string) (LootTable, bool) {
 
 func clonePublic(value Public) Public {
 	value.Ships = slices.Clone(value.Ships)
+	for i := range value.Ships {
+		value.Ships[i].VisualVariations = slices.Clone(value.Ships[i].VisualVariations)
+		for j := range value.Ships[i].VisualVariations {
+			value.Ships[i].VisualVariations[j].ShaderUniforms = maps.Clone(value.Ships[i].VisualVariations[j].ShaderUniforms)
+		}
+	}
 	value.Biomes = slices.Clone(value.Biomes)
 	for i := range value.Biomes {
 		value.Biomes[i].FamilyWeights = slices.Clone(value.Biomes[i].FamilyWeights)

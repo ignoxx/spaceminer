@@ -28,6 +28,20 @@ func (e *ValidationError) Error() string {
 
 var stableID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
+// Ship palette uniforms are a public authored-content contract. Runtime-only
+// inputs such as Time and Throttle deliberately stay under presentation code's
+// control and cannot be captured by a skin.
+var shipPaletteUniforms = map[string]struct{}{
+	"RecolorOn":    {},
+	"MainHueStart": {}, "MainHueEnd": {}, "MainHueNew": {}, "MainBrightNew": {}, "MainValNew": {}, "MainOn": {},
+	"SecondHueStart": {}, "SecondHueEnd": {}, "SecondHueNew": {}, "SecondBrightNew": {}, "SecondValNew": {}, "SecondOn": {},
+	"ThirdHueStart": {}, "ThirdHueEnd": {}, "ThirdHueNew": {}, "ThirdBrightNew": {}, "ThirdValNew": {}, "ThirdOn": {},
+	"EngineHueStart": {}, "EngineHueEnd": {}, "EngineHueNew": {}, "EngineBrightNew": {}, "EngineValNew": {}, "EngineOn": {},
+	"LightHueStart": {}, "LightHueEnd": {}, "LightHueNew": {}, "LightBrightNew": {}, "LightValNew": {}, "LightOn": {},
+	"OutlineOn": {}, "NormalMapOn": {}, "LightAngle": {}, "LightZ": {}, "ShadowDarkness": {},
+	"RimStrength": {}, "RimColorR": {}, "RimColorG": {}, "RimColorB": {}, "GlowStrength": {}, "GlowRadius": {},
+}
+
 func Load(sourceRoot, assetRoot string) (*Snapshot, error) {
 	files, err := tomlFiles(sourceRoot)
 	if err != nil {
@@ -176,6 +190,26 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 			problems = append(problems, fmt.Sprintf("ship %q: insurance price must be non-negative and recovery percentages must be in (0,1]", value.ID))
 		}
 		problems = append(problems, validateVisual("ship", value.ID, value.Visual)...)
+		variations := make(map[string]struct{}, len(value.VisualVariations))
+		for variationIndex, variation := range value.VisualVariations {
+			checkID(fmt.Sprintf("ship %q visual variation", value.ID), variation.ID, variations)
+			if variation.Name == "" {
+				problems = append(problems, fmt.Sprintf("ship %q visual variation %d: name is required", value.ID, variationIndex))
+			}
+			for uniform, number := range variation.ShaderUniforms {
+				if _, known := shipPaletteUniforms[uniform]; !known {
+					problems = append(problems, fmt.Sprintf("ship %q visual variation %q: unknown or runtime-only shader uniform %q", value.ID, variation.ID, uniform))
+				}
+				if math.IsNaN(number) || math.IsInf(number, 0) {
+					problems = append(problems, fmt.Sprintf("ship %q visual variation %q: shader uniform %q must be finite", value.ID, variation.ID, uniform))
+				}
+			}
+		}
+		if len(value.VisualVariations) == 0 {
+			problems = append(problems, fmt.Sprintf("ship %q: at least one visual_variation is required", value.ID))
+		} else if _, exists := variations[value.DefaultVisualVariationID]; !exists {
+			problems = append(problems, fmt.Sprintf("ship %q: default_visual_variation_id %q must name an authored visual variation", value.ID, value.DefaultVisualVariationID))
+		}
 	}
 	for _, value := range public.Biomes {
 		checkID("biome", value.ID, biomes)

@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 14
+const CurrentCompatibilityVersion uint64 = 15
 
 type TravelMode uint8
 
@@ -39,6 +39,7 @@ type ClientMessage struct {
 	StopMining                                 bool
 	SellCargo                                  bool
 	SaveCoordinate                             *SaveCoordinate
+	DeleteCoordinate                           *DeleteCoordinate
 	PurchaseShip, SelectShip, ProfileAccountID *string
 	ProfileRequestID                           uint64
 	Leaderboard                                *LeaderboardQuery
@@ -92,6 +93,11 @@ type SaveCoordinate struct {
 	Value exploration.SavedCoordinate
 }
 
+type DeleteCoordinate struct {
+	Kind uint8
+	ID   string
+}
+
 func MarshalMoveTo(destination movement.Point) ([]byte, error) {
 	x, y := movement.Quantize(destination)
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_MoveTo{MoveTo: &spaceminerpb.MoveTo{Destination: &spaceminerpb.QuantizedPoint{X: x, Y: y}}}})
@@ -103,6 +109,15 @@ func MarshalStartAutopilot(savedDestinationID string) ([]byte, error) {
 
 func MarshalStopAutopilot() ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_StopAutopilot{StopAutopilot: &spaceminerpb.StopAutopilot{}}})
+}
+
+func MarshalDeleteCoordinate(kind uint8, id string) ([]byte, error) {
+	if id == "" {
+		return nil, fmt.Errorf("coordinate ID is required")
+	}
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_DeleteCoordinate{DeleteCoordinate: &spaceminerpb.DeleteCoordinate{
+		Id: id, Kind: spaceminerpb.CoordinateKind(kind),
+	}}})
 }
 
 func MarshalSelectTarget(asteroidID string) ([]byte, error) {
@@ -218,6 +233,11 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 		}
 		v := exploration.SavedCoordinate{ID: payload.SaveCoordinate.Id, Label: payload.SaveCoordinate.Label, Point: movement.Dequantize(payload.SaveCoordinate.Coordinate.X, payload.SaveCoordinate.Coordinate.Y)}
 		return ClientMessage{SaveCoordinate: &SaveCoordinate{Kind: uint8(payload.SaveCoordinate.Kind), Value: v}}, nil
+	case *spaceminerpb.ClientEnvelope_DeleteCoordinate:
+		if payload.DeleteCoordinate.Id == "" {
+			return ClientMessage{}, fmt.Errorf("DeleteCoordinate has no ID")
+		}
+		return ClientMessage{DeleteCoordinate: &DeleteCoordinate{Kind: uint8(payload.DeleteCoordinate.Kind), ID: payload.DeleteCoordinate.Id}}, nil
 	case *spaceminerpb.ClientEnvelope_PurchaseShip:
 		v := payload.PurchaseShip.ShipId
 		return ClientMessage{PurchaseShip: &v}, nil
@@ -598,7 +618,11 @@ func MarshalPublicContent(value session.PublicContent) ([]byte, error) {
 func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnvelope, error) {
 	ships := make([]*spaceminerpb.ShipDefinition, len(value.Ships))
 	for i, ship := range value.Ships {
-		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, MaxHull: ship.MaxHull, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance, MiningEnergyPerSecond: ship.MiningEnergyPerSecond, CreditCost: ship.CreditCost, RequiredAchievementId: ship.RequiredAchievementID, InsuranceMode: ship.InsuranceMode, InsurancePricePercent: ship.InsurancePricePercent}
+		variations := make([]*spaceminerpb.ShipVisualVariation, len(ship.VisualVariations))
+		for j, variation := range ship.VisualVariations {
+			variations[j] = &spaceminerpb.ShipVisualVariation{Id: variation.ID, Name: variation.Name, ShaderUniforms: variation.ShaderUniforms}
+		}
+		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, MaxHull: ship.MaxHull, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance, MiningEnergyPerSecond: ship.MiningEnergyPerSecond, CreditCost: ship.CreditCost, RequiredAchievementId: ship.RequiredAchievementID, InsuranceMode: ship.InsuranceMode, InsurancePricePercent: ship.InsurancePricePercent, VisualVariations: variations, DefaultVisualVariationId: ship.DefaultVisualVariationID}
 	}
 	biomes := make([]*spaceminerpb.BiomeDefinition, len(value.Biomes))
 	for i, v := range value.Biomes {

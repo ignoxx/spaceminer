@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ebitengine/debugui"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	text "github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -32,6 +33,11 @@ type mapCoordinateSaver interface {
 	SaveDestination(ctx context.Context, value exploration.SavedCoordinate) error
 }
 
+type mapCoordinateDeleter interface {
+	DeleteDestination(context.Context, string) error
+	DeleteMarker(context.Context, string) error
+}
+
 type mapCoordinateKind uint8
 
 const (
@@ -46,8 +52,10 @@ var (
 )
 
 const (
-	stationPresentationSize = float32(80)
-	stationHitRadius        = stationPresentationSize / 2
+	stationPresentationSize = float32(1080)
+	// Interaction is intentionally independent from the monumental art scale.
+	// Otherwise most movement clicks near the origin become station clicks.
+	stationHitRadius = float32(190)
 )
 
 type game struct {
@@ -63,7 +71,10 @@ type game struct {
 	credits              uint64
 	personalMap          exploration.Map
 	travel               gameclient.TravelPresentation
+	headingLocked        bool
+	headingDestination   movement.Point
 	chat                 []*spaceminerpb.ChatMessage
+	chatScroll           int
 	chatInput            string
 	chatTyping           bool
 	moderationAccountID  string
@@ -92,6 +103,8 @@ type game struct {
 	leaderboardCategory  string
 	mutePage             int
 	stationSurface       *ebiten.Image
+	stationSpriteSurface *ebiten.Image
+	stationGlowSurface   *ebiten.Image
 	profileSurface       *ebiten.Image
 	worldMapSurface      *ebiten.Image
 	worldSurface         *ebiten.Image
@@ -104,6 +117,12 @@ type game struct {
 	effectTime           float64
 	lastEffectUpdate     time.Time
 	showcaseBiomeIndex   int
+	showcaseVariation    int
+	showcaseStation      bool
+	showcaseShipAngle    float64
+	showcaseMiningSpeed  float64
+	showcaseDrillPower   float64
+	showcaseWearRate     float64
 	showcaseTransition   bool
 	shipAngles           map[string]float64
 	shipFrames           map[string]int
@@ -115,6 +134,13 @@ type game struct {
 	miningStages         map[string]int
 	miningByAsteroid     map[string]string
 	lastMiningFXUpdate   time.Time
+	currentBiomeID       string
+	biomeIntro           biomeIntroState
+	lastBiomeIntros      map[string]time.Time
+	hullCrisis           hullCrisisState
+	backgroundMotion     backgroundMotionState
+	worldTransition      backgroundTransition
+	debugUI              debugui.DebugUI
 	settings             Settings
 	settingsPath         string
 	worldMapOpen         bool
@@ -123,6 +149,10 @@ type game struct {
 	mapMarkerTyping      bool
 	mapMarkerInput       string
 	mapMarkerKind        mapCoordinateKind
+	mapEditingID         string
+	mapSelectedID        string
+	mapViewCenter        movement.Point
+	mapViewRadius        float64
 	saver                mapCoordinateSaver
 	notifications        []notification
 	seenNotifications    map[string]struct{}
@@ -153,16 +183,16 @@ type asteroidView struct {
 
 type asteroidWorldPresentation uint8
 
-const depletedAsteroidPlaceholderLabel = "DEPLETED"
+const depletedAsteroidPlaceholderLabel = "DEPLETED CORE"
 
 const (
 	asteroidWorldSprite asteroidWorldPresentation = iota
-	asteroidWorldDepletedPlaceholder
+	asteroidWorldDepletedCore
 )
 
 func worldPresentationForAsteroid(state *spaceminerpb.AsteroidState) asteroidWorldPresentation {
 	if asteroidIsDepleted(state) {
-		return asteroidWorldDepletedPlaceholder
+		return asteroidWorldDepletedCore
 	}
 	return asteroidWorldSprite
 }
@@ -192,7 +222,7 @@ func routeControlReference(open bool, input controlReferenceInput) (nextOpen, co
 }
 
 // Run opens a desktop window and draws the supplied renderer-neutral scene.
-func Run(scene presentation.Scene, window foundation.Window, assetRoot string) error {
+func Run(scene presentation.Scene, content session.PublicContent, window foundation.Window, assetRoot string) error {
 	if err := window.Validate(); err != nil {
 		return err
 	}
@@ -204,7 +234,20 @@ func Run(scene presentation.Scene, window foundation.Window, assetRoot string) e
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	runtime := newAssetRuntime(assetRoot)
 	activeFontRuntime = runtime.fonts
-	return ebiten.RunGame(&game{scene: scene, showcase: scene.Showcase.Clone(), settings: DefaultSettings(), width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: runtime})
+	families := make(map[string]string, len(content.AsteroidFamilies))
+	visuals := make(map[string]string, len(content.AsteroidFamilies))
+	for _, family := range content.AsteroidFamilies {
+		families[family.ID], visuals[family.ID] = family.Name, family.Visual
+	}
+	return ebiten.RunGame(&game{
+		scene: scene, showcase: scene.Showcase.Clone(), settings: DefaultSettings(),
+		width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: runtime,
+		content: sessionContent{
+			asteroidFamilies: families, asteroidVisuals: visuals, biomes: content.Biomes,
+			ships: content.Ships, resources: content.Resources, achievements: content.Achievements, world: content.World,
+		},
+		showcaseMiningSpeed: 5, showcaseDrillPower: 15, showcaseWearRate: .9, showcaseStation: true,
+	})
 }
 
 func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession, assetRoot string) error {
@@ -299,7 +342,8 @@ func (g *game) Update() error {
 				if event.Recovery.PersonalMap != nil {
 					g.personalMap = personalMapFromWire(event.Recovery.PersonalMap)
 				}
-				g.mining, g.cargo = event.Recovery.PlayerMining, event.Recovery.Cargo
+				g.applyMiningState(event.Recovery.PlayerMining)
+				g.cargo = event.Recovery.Cargo
 				g.session.AcknowledgeRecovery()
 				continue
 			}
@@ -353,9 +397,13 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.ChatMessage != nil {
+				if g.chatScroll > 0 {
+					g.chatScroll++
+				}
 				g.chat = append(g.chat, event.ChatMessage)
 				if len(g.chat) > 100 {
 					g.chat = g.chat[len(g.chat)-100:]
+					g.chatScroll = min(g.chatScroll, len(g.chat)-1)
 				}
 				continue
 			}
@@ -410,6 +458,7 @@ func (g *game) Update() error {
 	}
 input:
 	g.updateShipAngles(now)
+	g.updateWorldPresentation(now)
 	g.notifications = visibleNotifications(g.notifications, now, g.settings.ReducedEffects)
 	if g.rebindingAction != "" {
 		for _, key := range inpututil.AppendJustPressedKeys(nil) {
@@ -443,8 +492,16 @@ input:
 		if !nextOpen {
 			return nil
 		}
+		_, wheelY := ebiten.Wheel()
+		if wheelY != 0 {
+			g.zoomWorldMap(math.Pow(.84, wheelY))
+		}
 		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 			x, y := ebiten.CursorPosition()
+			if layoutFor(g.width, g.height, g.settings.UIScale).MapButton.contains(float32(x), float32(y)) {
+				g.worldMapOpen = false
+				return nil
+			}
 			return g.handleWorldMapClick(x, y)
 		}
 		return nil
@@ -505,6 +562,15 @@ input:
 		_ = SaveSettings(g.settingsPath, g.settings)
 		return nil
 	}
+	if g.settings.Diagnostics {
+		capturing, err := g.updateDebugUI()
+		if err != nil {
+			return err
+		}
+		if capturing != 0 {
+			return nil
+		}
+	}
 	if g.justPressed("settings") {
 		g.settingsOpen = !g.settingsOpen
 		if g.settingsOpen {
@@ -556,6 +622,16 @@ input:
 func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error {
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	px, py := float32(x), float32(y)
+	if panelExpanded(g.settings, "chat") && layout.Chat.contains(px, py) {
+		_, wheelY := ebiten.Wheel()
+		if wheelY != 0 {
+			step := 3
+			if wheelY < 0 {
+				step = -step
+			}
+			g.chatScroll = min(max(0, g.chatScroll+step), max(0, len(g.chat)-1))
+		}
+	}
 	if pressed && g.returnSummaryOpen {
 		return g.handleReturnSummaryClick(px, py, layout)
 	}
@@ -573,13 +649,6 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 		g.handleSettingsClick(px, py, layout)
 		return nil
 	}
-	if pressed && controlsAccessRect(layout.Status).contains(px, py) {
-		g.controlsOpen, _ = routeControlReference(false, controlReferenceInput{openBinding: true})
-		return nil
-	}
-	if pressed && stationAccessRect(layout.Status).contains(px, py) {
-		return g.activateStation(now)
-	}
 	if pressed {
 		switch {
 		case layout.ChatToggle.contains(px, py):
@@ -588,23 +657,19 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 				_ = SaveSettings(g.settingsPath, g.settings)
 			}
 			return nil
-		case layout.MinimapToggle.contains(px, py):
-			togglePanelExpanded(&g.settings, "minimap")
-			if g.settingsPath != "" {
-				_ = SaveSettings(g.settingsPath, g.settings)
-			}
-			return nil
 		case layout.MapButton.contains(px, py):
-			g.worldMapOpen = true
+			g.worldMapOpen = !g.worldMapOpen
 			g.dismissProfile(profileDismissInput{modalTransition: true})
 			return nil
 		case layout.SettingsButton.contains(px, py):
-			g.settingsOpen = true
+			g.settingsOpen = !g.settingsOpen
 			g.dismissProfile(profileDismissInput{modalTransition: true})
 			return nil
-		case layout.ControlsButton.contains(px, py):
-			g.controlsOpen = true
-			g.dismissProfile(profileDismissInput{modalTransition: true})
+		case layout.DiagnosticsButton.contains(px, py):
+			g.settings.Diagnostics = !g.settings.Diagnostics
+			if g.settingsPath != "" {
+				_ = SaveSettings(g.settingsPath, g.settings)
+			}
 			return nil
 		}
 	}
@@ -633,9 +698,10 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 			}
 		}
 		count := int((layout.Chat.height - 70 - float32(muteHeight)) / 24)
-		start := max(0, len(g.chat)-count)
+		start, end, clamped := chatWindow(len(g.chat), count, g.chatScroll)
+		g.chatScroll = clamped
 		index := start + int((float32(y)-(layout.Chat.y+48))/24)
-		if index >= start && index < len(g.chat) {
+		if index >= start && index < end {
 			accountID := g.chat[index].AccountId
 			g.selectChatIdentity(accountID)
 			return g.requestProfile(accountID)
@@ -657,6 +723,7 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 		}
 	}
 	if pressed && !overInteractive {
+		g.headingLocked = false
 		if savedID, hit := savedDestinationAt(world, g.personalMap.SavedCoordinates(), 28); hit {
 			if g.travel.SelectSaved(g.personalMap, savedID) {
 				if err := g.session.StartAutopilot(context.Background(), savedID); err != nil {
@@ -674,6 +741,25 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 			overInteractive = true
 		}
 	}
+	if g.justPressed("lock_heading") && down && !overInteractive {
+		playerID := g.session.Initial.World.PlayerShipID
+		if flight := g.flights[playerID]; flight != nil {
+			destination, ok := headingLockDestination(flight.PresentedAt(now).Position, world, 250000)
+			if ok {
+				g.headingLocked = true
+				g.headingDestination = destination
+				g.input = gameclient.NewDestinationInput()
+				ship, authored := g.ship(g.currentShipID)
+				if authored {
+					g.predictOrdinaryDestination(playerID, destination, ship.Speed, now)
+				}
+				return g.session.SendMoveTo(context.Background(), destination)
+			}
+		}
+	}
+	if g.headingLocked {
+		return nil
+	}
 	point, send := g.updateDestinationInput(
 		g.session.Initial.World.PlayerShipID,
 		pressed,
@@ -688,6 +774,15 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 		}
 	}
 	return nil
+}
+
+func headingLockDestination(ship, cursor movement.Point, distance float64) (movement.Point, bool) {
+	dx, dy := cursor.X-ship.X, cursor.Y-ship.Y
+	length := math.Hypot(dx, dy)
+	if length < 1e-6 || distance <= 0 {
+		return movement.Point{}, false
+	}
+	return movement.Point{X: ship.X + dx/length*distance, Y: ship.Y + dy/length*distance}, true
 }
 
 func movementState(update *spaceminerpb.MovementUpdate) (movement.State, bool) {
@@ -757,24 +852,108 @@ func (g *game) handleWorldMapClick(x, y int) error {
 		g.worldMapOpen = false
 		return nil
 	}
-	if mapLayout.AddMarker.contains(float32(x), float32(y)) {
+	if mapLayout.SaveLocation.contains(float32(x), float32(y)) {
 		g.mapMarkerTyping = true
 		g.mapMarkerInput = ""
-		g.mapMarkerKind = mapCoordinateMarker
-		return nil
-	}
-	if mapLayout.AddDestination.contains(float32(x), float32(y)) {
-		g.mapMarkerTyping = true
-		g.mapMarkerInput = ""
+		g.mapEditingID = ""
 		g.mapMarkerKind = mapCoordinateDestination
 		return nil
 	}
-	if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
-		if g.travel.SelectSaved(g.personalMap, savedID) {
-			return g.session.StartAutopilot(context.Background(), savedID)
+	if mapLayout.ZoomIn.contains(float32(x), float32(y)) {
+		g.zoomWorldMap(.72)
+		return nil
+	}
+	if mapLayout.ZoomOut.contains(float32(x), float32(y)) {
+		g.zoomWorldMap(1.38)
+		return nil
+	}
+	if mapLayout.ResetView.contains(float32(x), float32(y)) {
+		g.resetWorldMapView()
+		return nil
+	}
+	if mapLayout.Rename.contains(float32(x), float32(y)) {
+		if coordinate, kind, ok := g.selectedMapCoordinate(); ok {
+			g.mapMarkerTyping = true
+			g.mapMarkerInput = coordinate.Label
+			g.mapMarkerKind = kind
+			g.mapEditingID = coordinate.ID
 		}
+		return nil
+	}
+	if mapLayout.Delete.contains(float32(x), float32(y)) {
+		return g.deleteSelectedMapCoordinate()
+	}
+	if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
+		return g.startMapAutopilot(savedID)
+	}
+	if savedID, ok := g.worldMapCoordinateIconAt(float32(x), float32(y), mapLayout); ok {
+		return g.startMapAutopilot(savedID)
 	}
 	return nil
+}
+
+func (g *game) startMapAutopilot(savedID string) error {
+	g.mapSelectedID = savedID
+	if !g.travel.SelectSaved(g.personalMap, savedID) || g.session == nil {
+		return nil
+	}
+	return g.session.StartAutopilot(context.Background(), savedID)
+}
+
+func (g *game) worldMapCoordinateIconAt(x, y float32, layout worldMapLayout) (string, bool) {
+	g.ensureWorldMapView()
+	for id, coordinate := range g.personalMap.SavedCoordinates() {
+		px, py, visible := projectMapPoint(coordinate.Point, g.mapViewCenter, g.mapViewRadius, layout.MapArea)
+		if visible && math.Hypot(float64(px-x), float64(py-y)) <= 13 {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+func (g *game) zoomWorldMap(factor float64) {
+	if factor <= 0 {
+		return
+	}
+	g.ensureWorldMapView()
+	g.mapViewRadius = min(2_000_000, max(250, g.mapViewRadius*factor))
+}
+
+func (g *game) ensureWorldMapView() {
+	if g.mapViewRadius > 0 {
+		return
+	}
+	g.mapViewCenter, g.mapViewRadius = mapBounds(g.personalMap, g.stationPoint())
+}
+
+func (g *game) resetWorldMapView() {
+	g.mapViewCenter, g.mapViewRadius = mapBounds(g.personalMap, g.stationPoint())
+}
+
+func (g *game) selectedMapCoordinate() (exploration.SavedCoordinate, mapCoordinateKind, bool) {
+	if value, ok := g.personalMap.Destinations[g.mapSelectedID]; ok {
+		return value, mapCoordinateDestination, true
+	}
+	if value, ok := g.personalMap.Markers[g.mapSelectedID]; ok {
+		return value, mapCoordinateMarker, true
+	}
+	return exploration.SavedCoordinate{}, 0, false
+}
+
+func (g *game) deleteSelectedMapCoordinate() error {
+	value, kind, ok := g.selectedMapCoordinate()
+	if !ok {
+		return nil
+	}
+	deleter, ok := g.saver.(mapCoordinateDeleter)
+	if !ok {
+		return nil
+	}
+	g.mapSelectedID = ""
+	if kind == mapCoordinateDestination {
+		return deleter.DeleteDestination(context.Background(), value.ID)
+	}
+	return deleter.DeleteMarker(context.Background(), value.ID)
 }
 
 func (g *game) updateMapMarkerInput() error {
@@ -801,6 +980,7 @@ func (g *game) updateMapMarkerInput() error {
 func (g *game) cancelMapMarkerInput() {
 	g.mapMarkerTyping = false
 	g.mapMarkerInput = ""
+	g.mapEditingID = ""
 }
 
 // submitMapMarkerInputAt persists exactly the kind selected by its explicit
@@ -808,20 +988,28 @@ func (g *game) cancelMapMarkerInput() {
 // locations; the kind only controls how the location is organized in storage.
 func (g *game) submitMapMarkerInputAt(now time.Time) error {
 	label := strings.TrimSpace(g.mapMarkerInput)
+	id := g.mapEditingID
 	g.cancelMapMarkerInput()
 	if label == "" || g.saver == nil {
 		return nil
 	}
-	flight := g.flights[g.playerShipID]
-	if flight == nil {
-		return nil
+	var position movement.Point
+	if existing, _, editing := g.selectedMapCoordinate(); editing && existing.ID == id {
+		position = existing.Point
+	} else {
+		flight := g.flights[g.playerShipID]
+		if flight == nil {
+			return nil
+		}
+		position = flight.State.At(now).Position
 	}
-	position := flight.State.At(now).Position
 	prefix := "marker"
 	if g.mapMarkerKind == mapCoordinateDestination {
 		prefix = "destination"
 	}
-	id := fmt.Sprintf("%s-%d", prefix, now.UnixNano())
+	if id == "" {
+		id = fmt.Sprintf("%s-%d", prefix, now.UnixNano())
+	}
 	coord := exploration.SavedCoordinate{ID: id, Label: label, Point: position}
 	if g.mapMarkerKind == mapCoordinateDestination {
 		return g.saver.SaveDestination(context.Background(), coord)
@@ -830,8 +1018,6 @@ func (g *game) submitMapMarkerInputAt(now time.Time) error {
 }
 
 const showcaseHeroFXID = "showcase-hero"
-
-func showcaseCrowdFXID(i int) string { return fmt.Sprintf("showcase-crowd-%d", i) }
 
 // updateShipFX advances visual-only ship effects — engine throttle envelopes,
 // idle hover bob, and trail emitter history — for whichever mode is active.
@@ -863,14 +1049,10 @@ func (g *game) updateShipFX(now time.Time) {
 
 	if g.showcase != nil {
 		fixture := g.showcase
-		ship := fixture.Ships[fixture.SelectedShip]
-		ex, ey := engineEmitter(0, ship.Size)
-		advance(showcaseHeroFXID, ship.At.X+ex, ship.At.Y+ey, 0, ship.Size, fixture.HeroFlying)
-		for i := 0; i < fixture.CrowdSize; i++ {
-			at, angle := showcaseCrowdShip(i, fixture.CrowdSize)
-			ex, ey := engineEmitter(angleToFrame(angle), 120)
-			advance(showcaseCrowdFXID(i), at.X+ex, at.Y+ey, angleToFrame(angle), 120, false)
-		}
+		ship := selectedShowcaseShip(fixture)
+		frame := angleToFrame(g.showcaseShipAngle)
+		ex, ey := engineEmitter(ship.ID, frame, ship.Size)
+		advance(showcaseHeroFXID, ship.At.X+ex, ship.At.Y+ey, frame, ship.Size, fixture.HeroFlying)
 	} else if g.session != nil && g.flights != nil {
 		// History lives in world units so it survives camera pans; the emitter
 		// anchor is defined in screen pixels, so scale it into world units.
@@ -881,11 +1063,12 @@ func (g *game) updateShipFX(now time.Time) {
 		for id, flight := range g.flights {
 			state := flight.PresentedAt(now)
 			frame := g.shipFrame(id, g.shipAngles[id])
-			size := float32(160)
-			if id == g.session.Initial.World.PlayerShipID {
-				size = shipWorldSize(g.currentShipID)
+			shipDefinitionID := g.shipDefinitions[id]
+			if id == g.session.Initial.World.PlayerShipID && g.currentShipID != "" {
+				shipDefinitionID = g.currentShipID
 			}
-			ex, ey := engineEmitter(frame, size)
+			size := shipWorldSize(shipDefinitionID)
+			ex, ey := engineEmitter(shipDefinitionID, frame, size)
 			advance(id, float32(state.Position.X)+ex/scale, float32(state.Position.Y)+ey/scale, frame, size, state.Speed > 0)
 		}
 	}
@@ -918,7 +1101,7 @@ func (g *game) updateMiningFX(now time.Time) {
 
 	active := map[string]struct{}{}
 	g.miningByAsteroid = map[string]string{}
-	advance := func(shipID, asteroidID string, shipX, shipY, astX, astY, radius, hpFraction float32) {
+	advance := func(shipID, asteroidID, biomeID, familyID string, shipX, shipY, astX, astY, radius, hpFraction float32, miningSpeed, drillStrength float64) {
 		key := miningPairKey(shipID, asteroidID)
 		fx := g.miningFXs[key]
 		if fx == nil {
@@ -933,21 +1116,32 @@ func (g *game) updateMiningFX(now time.Time) {
 		g.miningByAsteroid[asteroidID] = key
 		fx.shipID, fx.asteroidID, fx.shipX, fx.shipY = shipID, asteroidID, shipX, shipY
 		fx.astX, fx.astY, fx.radius, fx.stage = astX, astY, radius, stage
-		ix, iy := fx.impactAt(g.effectTime, radius)
+		fx.style = miningVisualStyleFor(biomeID, familyID)
+		fx.beamCount = miningBeamCount(miningSpeed, drillStrength)
+		var impacts [maxMiningBeams][2]float32
+		for head := 0; head < fx.beamCount; head++ {
+			ix, iy := fx.impactAtHead(g.effectTime, radius, head)
+			impacts[head] = [2]float32{astX + ix, astY + iy}
+		}
+		ix, iy := impacts[0][0]-astX, impacts[0][1]-astY
 		fx.advance(dt, shipX, shipY, astX+ix, astY+iy, stage, g.effectTime, true)
+		fx.recordAdditionalBeamImpacts(dt, impacts, fx.beamCount)
 		active[key] = struct{}{}
 	}
 
 	if g.showcase != nil {
 		fixture := g.showcase
 		if fixture.Mining && len(fixture.Ships) > 0 && len(fixture.Asteroids) > 0 {
-			ship := fixture.Ships[fixture.SelectedShip]
+			ship := selectedShowcaseShip(fixture)
 			asteroid := &fixture.Asteroids[fixture.SelectedAsteroid]
 			at := fixturePosition(*asteroid, g.effectTime)
+			biomes := showcaseBackgroundBiomes()
+			biome := biomes[g.showcaseBiomeIndex%len(biomes)]
+			familyID := showcaseAsteroidFamily(biome.ID)
 			// The lab has no server, so the fixture rock slowly wears down to
 			// demo every damage stage, then pops and respawns whole.
 			depleted := false
-			asteroid.HP -= float32(dt) * 0.9
+			asteroid.HP -= float32(dt * g.showcaseWearRate)
 			if asteroid.HP <= 0 {
 				asteroid.HP, depleted = asteroid.MaxHP, true
 			}
@@ -955,10 +1149,10 @@ func (g *game) updateMiningFX(now time.Time) {
 			if asteroid.MaxHP > 0 {
 				fraction = asteroid.HP / asteroid.MaxHP
 			}
-			advance(showcaseHeroFXID, asteroid.ID, ship.At.X, ship.At.Y, at.X, at.Y, asteroid.Size/2, fraction)
+			advance(showcaseHeroFXID, asteroid.ID, biome.ID, familyID, ship.At.X, ship.At.Y, at.X, at.Y, asteroid.Size/2, fraction, g.showcaseMiningSpeed, g.showcaseDrillPower)
 			if depleted {
 				if fx := g.miningFXs[miningPairKey(showcaseHeroFXID, asteroid.ID)]; fx != nil {
-					fx.triggerDepletionBurst(at.X, at.Y)
+					fx.triggerDepletionBurstSized(at.X, at.Y, asteroid.Size/2)
 				}
 			}
 		}
@@ -975,11 +1169,13 @@ func (g *game) updateMiningFX(now time.Time) {
 			if asteroid.state.GetMaxHp() > 0 {
 				fraction = float32(asteroid.state.GetRemainingHp()) / float32(asteroid.state.GetMaxHp())
 			}
+			shipDefinition, _ := g.ship(g.shipDefinitions[shipID])
 			advance(
-				shipID, asteroidID,
+				shipID, asteroidID, asteroid.state.GetBiomeId(), asteroid.state.GetFamilyId(),
 				float32(shipState.Position.X), float32(shipState.Position.Y),
 				float32(position.X), float32(position.Y),
 				asteroidDisplaySize(asteroid.state)*.5, fraction,
+				shipDefinition.MiningSpeed, shipDefinition.DrillStrength,
 			)
 		}
 	}
@@ -988,7 +1184,7 @@ func (g *game) updateMiningFX(now time.Time) {
 			continue
 		}
 		if asteroid, ok := g.asteroids[fx.asteroidID]; ok && asteroid.state.GetRemainingHp() == 0 {
-			fx.triggerDepletionBurst(fx.astX, fx.astY)
+			fx.triggerDepletionBurstSized(fx.astX, fx.astY, fx.radius)
 		}
 		// Mining stopped or the pair vanished: stop spawning, let everything
 		// already in flight finish, then retire the effect when drained.
@@ -1305,6 +1501,12 @@ func (g *game) applyMiningState(next *spaceminerpb.PlayerMiningState) {
 	if next.MiningActive && (g.mining == nil || !g.mining.MiningActive) {
 		g.triggerCue(assets.CueMining)
 	}
+	previousStage := g.hullCrisis.Stage
+	g.hullCrisis.Stage = hullWarningStage(next.Hull, next.MaxHull)
+	if g.hullCrisis.Stage == 4 && previousStage < 4 {
+		g.hullCrisis.FailedAt = time.Now()
+		g.hullCrisis.FailureSeen = true
+	}
 	if g.mining == nil || next.TargetAsteroidId != g.mining.TargetAsteroidId || !next.MiningIntent || next.MiningActive {
 		g.miningRejection = ""
 	}
@@ -1461,54 +1663,50 @@ func (g *game) worldMapDestinationAt(x, y float32, layout interfaceLayout) (stri
 }
 
 func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
-	r := rectangle{x: layout.Map.x + layout.Map.width*.25, y: layout.Map.y + 80, width: layout.Map.width * .5, height: layout.Map.height - 160}
-	if !r.contains(x, y) {
+	l := settingsPanelLayout(layout.Map)
+	if l.Close.contains(x, y) {
 		g.settingsOpen = false
 		return
 	}
-	row := int((y - (r.y + 70)) / settingsRowStep(r))
-	switch row {
-	case 0:
+	if !l.Panel.contains(x, y) {
+		g.settingsOpen = false
+		return
+	}
+	action := ""
+	for name, row := range l.Rows {
+		if row.contains(x, y) {
+			action = name
+			break
+		}
+	}
+	switch action {
+	case "vsync":
 		g.settings.VSync = !g.settings.VSync
 		ebiten.SetVsyncEnabled(g.settings.VSync)
-	case 1:
+	case "volume":
 		g.settings.MasterVolume = math.Mod(g.settings.MasterVolume+.25, 1.25)
-	case 2:
+	case "ui_scale":
 		g.settings.UIScale += .1
 		if g.settings.UIScale > 1.5 {
 			g.settings.UIScale = .75
 		}
-	case 3:
+	case "text_scale":
 		g.settings.TextScale += .1
 		if g.settings.TextScale > 1.4 {
 			g.settings.TextScale = .85
 		}
-	case 4:
+	case "reduced":
 		g.settings.ReducedEffects = !g.settings.ReducedEffects
-	case 5:
+	case "background":
 		g.settings.SpaceBackground = !g.settings.SpaceBackground
-	case 6:
+	case "quality":
 		g.settings.BackgroundQuality = nextBackgroundQuality(g.settings.BackgroundQuality)
-	case 7:
+	case "indicators":
 		g.settings.ColorblindIndicators = !g.settings.ColorblindIndicators
-	case 8:
+	case "chat":
 		g.settings.Panels["chat"] = !g.settings.Panels["chat"]
-	case 9:
-		g.settings.Panels["minimap"] = !g.settings.Panels["minimap"]
-	case 10:
-		g.beginRebind("station")
-	case 11:
-		g.beginRebind("world_map")
-	case 12:
-		g.beginRebind("diagnostics")
-	case 13:
-		g.beginRebind("mine")
-	case 14:
-		g.beginRebind("cancel_autopilot")
-	case 15:
-		g.beginRebind("settings")
-	case 16:
-		g.beginRebind("controls")
+	case "lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls":
+		g.beginRebind(action)
 	}
 	_ = SaveSettings(g.settingsPath, g.settings)
 }
@@ -1539,18 +1737,18 @@ func (g *game) uiAt(x, y float32, layout interfaceLayout) bool {
 	if g.profileOpen && layout.Profile.contains(x, y) {
 		return true
 	}
-	if layout.Status.contains(x, y) {
+	if layout.Console.contains(x, y) {
 		return true
 	}
 	if panelExpanded(g.settings, "chat") && layout.Chat.contains(x, y) {
 		return true
 	}
-	if panelExpanded(g.settings, "minimap") && layout.Minimap.contains(x, y) {
+	if layout.Minimap.contains(x, y) {
 		return true
 	}
-	if layout.ChatToggle.contains(x, y) || layout.MinimapToggle.contains(x, y) ||
+	if layout.ChatToggle.contains(x, y) ||
 		layout.MapButton.contains(x, y) || layout.SettingsButton.contains(x, y) ||
-		layout.ControlsButton.contains(x, y) {
+		layout.DiagnosticsButton.contains(x, y) {
 		return true
 	}
 	if g.settings.Diagnostics && layout.Diagnostics.contains(x, y) {
@@ -1684,16 +1882,11 @@ func (g *game) Draw(screen *ebiten.Image) {
 	camera := g.camera(now)
 	position := camera.Center
 	biome := biomeAt(position, g.content.world, g.content.biomes)
-	velocity := movement.Point{}
-	if controlled := g.flights[g.session.Initial.World.PlayerShipID]; controlled != nil {
-		presented := controlled.PresentedAt(now)
-		dx := presented.Destination.X - presented.Position.X
-		dy := presented.Destination.Y - presented.Position.Y
-		if distance := math.Hypot(dx, dy); distance > 0 && presented.Speed > 0 {
-			velocity = movement.Point{X: dx / distance * presented.Speed, Y: dy / distance * presented.Speed}
-		}
+	transition := g.worldTransition
+	if g.currentBiomeID == "" {
+		transition = backgroundTransitionAt(position, movement.Point{}, g.content.world, g.content.biomes)
 	}
-	g.drawSpaceBackground(screen, position, backgroundTransitionAt(position, velocity, g.content.world, g.content.biomes))
+	g.drawSpaceBackground(screen, position, transition)
 	worldStarted := time.Now()
 	g.render = renderFrameStats{TotalObjects: 1 + len(g.flights) + len(g.asteroids), TotalPlayerShips: len(g.flights)}
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
@@ -1702,7 +1895,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 		vector.StrokeCircle(screen, stationAt.X, stationAt.Y, float32(g.content.world.SafeZoneRadius*camera.Scale), 4, palette.cyanSoft, true)
 	}
 	if visibleInViewport(stationAt, stationPresentationSize, g.width, g.height) {
-		g.drawPresentationObject(screen, stationAt, stationPresentationSize, g.content.world.StationName, g.content.world.StationVisual, palette.cyan, palette)
+		if !g.drawStationSprite(screen, stationAt, stationPresentationSize, g.content.world.StationName, g.content.world.StationVisual, palette) {
+			g.drawPresentationObject(screen, stationAt, stationPresentationSize, g.content.world.StationName, g.content.world.StationVisual, palette.cyan, palette)
+		}
 		g.render.DrawnObjects++
 	}
 	// Decorative rubble belongs to the field, not to gameplay entities. Its
@@ -1710,14 +1905,13 @@ func (g *game) Draw(screen *ebiten.Image) {
 	// children attached to every mineable asteroid.
 	drawBeltStones := func(foreground bool) {
 		for _, asteroid := range g.asteroids {
-			anchor := asteroid.state.GetPosition()
-			if orbit := asteroid.state.GetOrbit(); orbit != nil {
-				anchor = orbit.GetCenter()
-			}
-			if anchor == nil {
+			if asteroid.state.GetPosition() == nil && asteroid.state.GetOrbit() == nil {
 				continue
 			}
-			anchorPosition := movement.Dequantize(anchor.GetX(), anchor.GetY())
+			// The cluster travels with its authoritative parent, while each stud
+			// adds a separate deterministic local drift below.
+			anchorPosition := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+			parentFloatX, parentFloatY := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
 			stones, count := decorativeBeltStones(asteroid.state)
 			for i := 0; i < count; i++ {
 				stone := stones[i]
@@ -1730,18 +1924,34 @@ func (g *game) Draw(screen *ebiten.Image) {
 					X: float32(g.width)*.5 + float32((worldX-camera.Center.X)*camera.Scale)*stone.depth,
 					Y: float32(g.height)*.5 + float32((worldY-camera.Center.Y)*camera.Scale)*stone.depth,
 				}
+				freeX, freeY := asteroidStudFreeOffset(stone, g.effectTime, g.settings.ReducedEffects)
+				stoneAt.X += (parentFloatX + freeX) * stone.depth
+				stoneAt.Y += (parentFloatY + freeY) * stone.depth
 				size := stone.size * stone.depth
 				if !visibleInViewport(stoneAt, size, g.width, g.height) {
 					continue
 				}
-				g.drawAsteroidSpriteHashed(
-					screen, stoneAt, size, g.content.asteroidVisuals[asteroid.state.FamilyId],
+				g.drawAsteroidStudSpriteHashed(
+					screen, stoneAt, size,
 					asteroid.state.FamilyId, asteroid.state.BiomeId, stone.visualHash, 1,
 				)
 			}
 		}
 	}
 	drawBeltStones(false)
+	// Navigation belongs to the world plane. Draw it before ships so a nearby
+	// destination never stamps a bright glyph over the controlled hull.
+	if g.travel.ActiveAutopilot != nil {
+		at := camera.WorldToScreen(*g.travel.ActiveAutopilot)
+		if visibleInViewport(at, 34, g.width, g.height) {
+			drawWaypointIcon(screen, at, 14, palette.cyan, true)
+		}
+	} else if g.travel.OrdinaryDestination != nil {
+		at := camera.WorldToScreen(*g.travel.OrdinaryDestination)
+		if visibleInViewport(at, 30, g.width, g.height) {
+			drawWaypointIcon(screen, at, 13, palette.amber, false)
+		}
+	}
 	drawShip := func(id string, flight *gameclient.Flight) {
 		state := flight.PresentedAt(now)
 		at := camera.WorldToScreen(state.Position)
@@ -1769,7 +1979,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 				if g.settings.ReducedEffects {
 					fxTime = 0
 				}
-				ex, ey := engineEmitter(frame, size)
+				ex, ey := engineEmitter(shipID, frame, size)
 				scale := float32(camera.Scale)
 				if scale <= 0 {
 					scale = 1
@@ -1780,7 +1990,11 @@ func (g *game) Draw(screen *ebiten.Image) {
 				}, float32(state.Position.X)+ex/scale, float32(state.Position.Y)+ey/scale, frame, size, throttle, fxTime)
 				at.Y += fx.bobOffset(size)
 			}
-			g.drawRotatingObject(screen, at, size, "SHIP", shipID, visual, angle, clr, palette, throttle)
+			g.drawRotatingObject(
+				screen, at, size,
+				shipWorldLabel(id, g.session.Initial.World.PlayerShipID, g.session.Initial.Identity.DisplayName),
+				shipID, visual, angle, clr, palette, throttle,
+			)
 			g.render.DrawnObjects++
 			g.render.DrawnPlayerShips++
 		}
@@ -1790,32 +2004,36 @@ func (g *game) Draw(screen *ebiten.Image) {
 		at := camera.WorldToScreen(position)
 		size := asteroidDisplaySize(asteroid.state)
 		floatX, floatY := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
-		at.X += floatX
-		at.Y += floatY
+		shakeX, shakeY := float32(0), float32(0)
 		if !visibleInViewport(at, size, g.width, g.height) {
 			continue
 		}
 		// Mined rocks vibrate; harder as they come apart. Visual only.
 		if key, mined := g.miningByAsteroid[asteroid.state.AsteroidId]; mined && !g.settings.ReducedEffects {
 			if fx := g.miningFXs[key]; fx != nil {
-				sx, sy := fx.shakeOffset(g.effectTime, g.miningStages[asteroid.state.AsteroidId])
-				at.X += sx
-				at.Y += sy
+				shakeX, shakeY = fx.shakeOffset(g.effectTime, g.miningStages[asteroid.state.AsteroidId])
 			}
 		}
-		if worldPresentationForAsteroid(asteroid.state) == asteroidWorldDepletedPlaceholder {
-			hash := stableVisualHash(asteroid.state.GetAsteroidId())
-			for i := 0; i < 3; i++ {
-				angle := float64((hash>>uint(i*5))%6283) / 1000
-				distance := size * (.08 + float32(i)*.07)
+		pose := asteroidPose(at, floatX, floatY, shakeX, shakeY)
+		at, studAnchor := pose.Core, pose.Cluster
+		if worldPresentationForAsteroid(asteroid.state) == asteroidWorldDepletedCore {
+			if !g.drawAsteroidSprite(
+				screen, at, size, g.content.asteroidVisuals[asteroid.state.FamilyId],
+				asteroid.state.FamilyId, asteroid.state.BiomeId, asteroid.state.AsteroidId, 2,
+			) {
+				drawMissingEntity(screen, at, size, depletedAsteroidPlaceholderLabel, palette.muted, palette.panel, palette.text)
+			}
+			fragments, count := depletedAsteroidStuds(asteroid.state)
+			for i := 0; i < count; i++ {
+				fragment := fragments[i]
+				freeX, freeY := asteroidStudFreeOffset(fragment, g.effectTime, g.settings.ReducedEffects)
 				fragmentAt := presentation.Point{
-					X: at.X + float32(math.Cos(angle))*distance,
-					Y: at.Y + float32(math.Sin(angle))*distance,
+					X: studAnchor.X + fragment.offsetX + freeX,
+					Y: studAnchor.Y + fragment.offsetY + freeY,
 				}
-				g.drawAsteroidSpriteHashed(
-					screen, fragmentAt, size*(.27-float32(i)*.045),
-					g.content.asteroidVisuals[asteroid.state.FamilyId],
-					asteroid.state.FamilyId, asteroid.state.BiomeId, hash+uint32(i)*7919, 2,
+				g.drawAsteroidStudSpriteHashed(
+					screen, fragmentAt, fragment.size,
+					asteroid.state.FamilyId, asteroid.state.BiomeId, fragment.visualHash, 1,
 				)
 			}
 			g.render.DrawnObjects++
@@ -1834,6 +2052,16 @@ func (g *game) Draw(screen *ebiten.Image) {
 		) {
 			drawMissingEntity(screen, at, size, label, palette.amber, palette.panel, palette.text)
 		}
+		chips, chipCount := asteroidDamageChips(asteroid.state)
+		for i := 0; i < chipCount; i++ {
+			chip := chips[i]
+			freeX, freeY := asteroidStudFreeOffset(chip, g.effectTime, g.settings.ReducedEffects)
+			chipAt := presentation.Point{X: studAnchor.X + chip.offsetX + freeX, Y: studAnchor.Y + chip.offsetY + freeY}
+			g.drawAsteroidStudSpriteHashed(
+				screen, chipAt, chip.size,
+				asteroid.state.FamilyId, asteroid.state.BiomeId, chip.visualHash, 1,
+			)
+		}
 		g.render.DrawnObjects++
 	}
 	// Real mineable nodes are deliberately below all ships. A minority of
@@ -1842,10 +2070,17 @@ func (g *game) Draw(screen *ebiten.Image) {
 	drawBeltStones(true)
 	effectsStarted := time.Now()
 	for _, fx := range g.miningFXs {
-		from := camera.WorldToScreen(movement.Point{X: float64(fx.shipX), Y: float64(fx.shipY)})
-		if shipFX := g.shipFXs[fx.shipID]; shipFX != nil {
-			from.Y += shipFX.bobOffset(160)
+		shipCenter := camera.WorldToScreen(movement.Point{X: float64(fx.shipX), Y: float64(fx.shipY)})
+		shipDefinitionID := g.shipDefinitions[fx.shipID]
+		if fx.shipID == g.session.Initial.World.PlayerShipID && g.currentShipID != "" {
+			shipDefinitionID = g.currentShipID
 		}
+		shipSize := shipWorldSize(shipDefinitionID)
+		if shipFX := g.shipFXs[fx.shipID]; shipFX != nil {
+			shipCenter.Y += shipFX.bobOffset(shipSize)
+		}
+		frame := g.shipFrame(fx.shipID, g.shipAngles[fx.shipID])
+		hardpoints, hardpointCount := miningLaserHardpoints(shipDefinitionID, frame, shipSize, fx.beamCount)
 		to := camera.WorldToScreen(movement.Point{X: float64(fx.astX), Y: float64(fx.astY)})
 		if asteroid, ok := g.asteroids[fx.asteroidID]; ok {
 			ox, oy := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
@@ -1857,12 +2092,6 @@ func (g *game) Draw(screen *ebiten.Image) {
 			to.X += sx
 			to.Y += sy
 		}
-		// The beam starts at the hull edge facing the rock, not under the ship.
-		dx, dy := to.X-from.X, to.Y-from.Y
-		if l := float32(math.Hypot(float64(dx), float64(dy))); l > 1 {
-			from.X += dx / l * 160 * 0.32
-			from.Y += dy / l * 160 * 0.32
-		}
 		fxTime := g.effectTime
 		if g.settings.ReducedEffects {
 			fxTime = 0
@@ -1871,16 +2100,23 @@ func (g *game) Draw(screen *ebiten.Image) {
 			fx.drawSurfaceHeat(screen, to.X, to.Y, fx.radius, fx.stage, fxTime)
 		}
 		if fx.beamAlpha > 0.02 {
-			ix, iy := fx.impactAt(fxTime, fx.radius)
-			fx.drawBeam(screen, from.X, from.Y, to.X+ix, to.Y+iy, fx.radius, fxTime, float32(fx.beamAlpha))
+			for head := 0; head < hardpointCount; head++ {
+				ix, iy := fx.impactAtHead(fxTime, fx.radius, head)
+				from := presentation.Point{
+					X: shipCenter.X + hardpoints[head][0],
+					Y: shipCenter.Y + hardpoints[head][1],
+				}
+				fx.drawBeam(screen, from.X, from.Y, to.X+ix, to.Y+iy, fx.radius, fxTime+float64(head)*.17, float32(fx.beamAlpha))
+			}
 		}
 		fx.drawDebris(screen, func(x, y float32) (float32, float32) {
 			p := camera.WorldToScreen(movement.Point{X: float64(x), Y: float64(y)})
 			return p.X, p.Y
-		}, from.X, from.Y)
+		}, shipCenter.X, shipCenter.Y)
 		g.render.ActiveEffects++
 	}
 	g.render.Effects = time.Since(effectsStarted)
+	g.drawForegroundSpaceVeil(screen, position, transition)
 	for id, saved := range g.personalMap.SavedCoordinates() {
 		selected := g.travel.SelectedSaved != nil && g.travel.SelectedSaved.ID == id
 		label := destinationWorldLabel(saved.Label, selected)
@@ -1893,22 +2129,16 @@ func (g *game) Draw(screen *ebiten.Image) {
 			drawWorldAnnotation(screen, at, label, accent)
 		}
 	}
-	if g.travel.ActiveAutopilot != nil {
-		at := camera.WorldToScreen(*g.travel.ActiveAutopilot)
-		if visibleInViewport(at, 34, g.width, g.height) {
-			drawWaypointIcon(screen, at, 14, palette.cyan, true)
-		}
-	} else if g.travel.OrdinaryDestination != nil {
-		at := camera.WorldToScreen(*g.travel.OrdinaryDestination)
-		if visibleInViewport(at, 30, g.width, g.height) {
-			drawWaypointIcon(screen, at, 13, palette.amber, false)
-		}
-	}
 
 	g.drawWorldVignette(screen)
 	g.render.World = time.Since(worldStarted)
 	uiStarted := time.Now()
 	g.drawInterface(screen, palette, now, position, biome)
+	g.drawBiomeIntro(screen, palette, now)
+	g.drawHullCrisis(screen, palette, now)
+	if g.settings.Diagnostics {
+		g.debugUI.Draw(screen)
+	}
 	g.render.UI = time.Since(uiStarted)
 	g.frame.Draw = time.Since(drawStarted)
 	g.frame.finish(now)
@@ -1925,6 +2155,23 @@ func visitShipsBackToFront(flights map[string]*gameclient.Flight, playerShipID s
 	if flight := flights[playerShipID]; flight != nil {
 		visit(playerShipID, flight)
 	}
+}
+
+func shipWorldLabel(shipID, playerShipID, localDisplayName string) string {
+	if shipID == playerShipID {
+		if name := strings.TrimSpace(localDisplayName); name != "" {
+			return name
+		}
+		return "PILOT"
+	}
+	identifier := strings.TrimSpace(shipID)
+	if separator := strings.LastIndexByte(identifier, ':'); separator >= 0 && separator+1 < len(identifier) {
+		identifier = identifier[separator+1:]
+	}
+	if identifier == "" {
+		return "PILOT"
+	}
+	return elide(identifier, 24)
 }
 
 func shipVisualForDefinition(shipDefinitionID string, ships []session.ShipDefinition) string {

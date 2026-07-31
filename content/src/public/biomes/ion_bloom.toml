@@ -4,8 +4,8 @@ background = "images/biomes/ion_bloom.png"
 exploration_significance = "An ionized outer ring where mineral currents flower through the dark"
 radiation = 3
 radiation_damage_per_second = 2.5
-min_distance = 17000
-max_distance = 23000
+min_distance = 30000
+max_distance = 40000
 direction_degrees = 0
 arc_degrees = 360
 

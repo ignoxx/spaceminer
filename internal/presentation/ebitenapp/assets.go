@@ -96,13 +96,18 @@ type assetRuntime struct {
 	reported         map[string]string
 	rotatingSprites  map[string]*rotatingSprite
 	asteroidUniforms map[asteroidUniformKey]map[string]any
+	asteroidSurfaces map[asteroidSurfaceKey]*ebiten.Image
+	shipSurfaces     map[shipSurfaceKey]*ebiten.Image
 }
 
 func newAssetRuntime(root string) *assetRuntime {
 	r := &assetRuntime{
 		root: root, images: map[string]*imageResource{}, shaders: map[string]*shaderResource{},
 		audio: map[assets.Cue]*assets.CachedFile[io.ReadSeeker]{}, reported: map[string]string{},
-		rotatingSprites: map[string]*rotatingSprite{}, asteroidUniforms: map[asteroidUniformKey]map[string]any{},
+		rotatingSprites:  map[string]*rotatingSprite{},
+		asteroidUniforms: map[asteroidUniformKey]map[string]any{},
+		asteroidSurfaces: map[asteroidSurfaceKey]*ebiten.Image{},
+		shipSurfaces:     map[shipSurfaceKey]*ebiten.Image{},
 	}
 	r.fonts = newFontRuntime(root)
 	r.fonts.report = r.report

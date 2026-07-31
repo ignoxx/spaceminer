@@ -113,6 +113,17 @@ func (r *MemoryRepository) SaveCoordinate(_ context.Context, accountID string, k
 	return nil
 }
 
+func (r *MemoryRepository) DeleteCoordinate(_ context.Context, accountID string, kind CoordinateKind, id string) error {
+	account, _ := r.LoadAccount(context.Background(), accountID)
+	if kind == Destination {
+		delete(account.PersonalMap.Destinations, id)
+	} else {
+		delete(account.PersonalMap.Markers, id)
+	}
+	r.accounts[accountID] = account
+	return nil
+}
+
 func (r *MemoryRepository) ApplySale(_ context.Context, sale Sale) (SaleResult, error) {
 	if previous, exists := r.operations[sale.OperationID]; exists {
 		if previous.AccountID != sale.AccountID || previous.CreditsEarned != sale.CreditsEarned {

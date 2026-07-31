@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/ignoxx/spaceminer/internal/assets"
+	"github.com/ignoxx/spaceminer/internal/session"
 )
 
 // FixtureObject is deterministic, renderer-neutral presentation input used
@@ -28,7 +29,6 @@ type ShowcaseFixture struct {
 	Asteroids        []FixtureObject
 	Mining           bool
 	HeroFlying       bool
-	CrowdSize        int
 	UIState          string
 	Cue              assets.Cue
 	Bloom            bool
@@ -38,18 +38,43 @@ type ShowcaseFixture struct {
 }
 
 func NewShowcaseFixture() *ShowcaseFixture {
+	asteroids := make([]FixtureObject, 0, 9)
+	for _, number := range []string{"021", "022", "023", "024", "025", "026", "030", "031", "032"} {
+		asteroids = append(asteroids, FixtureObject{
+			ID: "showcase-asteroid-" + number, Label: "ASTEROID " + number,
+			Asset: "images/asteroids/asteroid_" + number + ".png", Kind: "mineable asteroid",
+			At: Point{X: 1670, Y: 680}, Size: 176, HP: 20, MaxHP: 20,
+		})
+	}
+	// Keep one motion scenario in the same catalogue so artists can verify
+	// that mining, orbiting, core shake, and independent stud drift compose.
+	asteroids[1].Orbital = true
+	asteroids[1].OrbitX, asteroids[1].OrbitY, asteroids[1].PeriodSec = 190, 90, 8
 	return &ShowcaseFixture{
 		Ships: []FixtureObject{
-			{ID: "starter", Label: "STARTER SHIP", Asset: "images/ships/starter.png", Kind: "ship", At: Point{X: 1280, Y: 790}, Size: 240, HP: 82, MaxHP: 100},
-			{ID: "missing-ship", Label: "MISSING SHIP", Asset: "images/ships/missing-showcase.png", Kind: "ship", At: Point{X: 1280, Y: 790}, Size: 88, HP: 35, MaxHP: 100},
+			{ID: "starter", Label: "STARTER SHIP", Asset: "images/ships/starter.png", Kind: "ship", At: Point{X: 1280, Y: 790}, Size: 160, HP: 82, MaxHP: 100},
 		},
-		Asteroids: []FixtureObject{
-			{ID: "static-foundation", Label: "STATIC ASTEROID", Asset: "images/asteroids/asteroid_1.png", Kind: "asteroid", At: Point{X: 1670, Y: 680}, Size: 138, HP: 12, MaxHP: 20},
-			{ID: "orbital-crystal", Label: "ORBITAL ASTEROID", Asset: "images/asteroids/asteroid_2.png", Kind: "asteroid", At: Point{X: 1650, Y: 730}, Size: 124, HP: 5, MaxHP: 20, Orbital: true, OrbitX: 190, OrbitY: 90, PeriodSec: 8},
-		},
-		Mining: true, HeroFlying: true, CrowdSize: 8, UIState: "EXPEDITION HUD", Cue: assets.CueMining,
+		Asteroids: asteroids,
+		Mining:    true, HeroFlying: true, UIState: "EXPEDITION HUD", Cue: assets.CueMining,
 		Bloom: true, Shader: "shaders/showcase.kage",
 	}
+}
+
+// BindShowcaseShips replaces fallback fixtures with the authored public ship
+// catalogue. This makes the lab consume the same IDs, names, visuals, and
+// presentation profiles as connected play.
+func (f *ShowcaseFixture) BindShowcaseShips(ships []session.ShipDefinition) {
+	if f == nil || len(ships) == 0 {
+		return
+	}
+	f.Ships = make([]FixtureObject, 0, len(ships))
+	for _, ship := range ships {
+		f.Ships = append(f.Ships, FixtureObject{
+			ID: ship.ID, Label: ship.Name, Asset: ship.Visual, Kind: "ship",
+			At: Point{X: 1280, Y: 790}, Size: 160, HP: float32(ship.MaxHull), MaxHP: float32(ship.MaxHull),
+		})
+	}
+	f.SelectedShip = min(f.SelectedShip, len(f.Ships)-1)
 }
 
 func (f *ShowcaseFixture) Clone() *ShowcaseFixture {

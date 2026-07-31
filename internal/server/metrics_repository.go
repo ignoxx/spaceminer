@@ -43,6 +43,11 @@ func (r metricsRepository) SaveCoordinate(ctx context.Context, id string, kind p
 	defer r.observed(time.Now())
 	return r.next.SaveCoordinate(ctx, id, kind, value)
 }
+
+func (r metricsRepository) DeleteCoordinate(ctx context.Context, accountID string, kind persistence.CoordinateKind, id string) (err error) {
+	defer r.observed(time.Now())
+	return r.next.DeleteCoordinate(ctx, accountID, kind, id)
+}
 func (r metricsRepository) SaveAccountFacts(ctx context.Context, value persistence.Account) (err error) {
 	defer r.observed(time.Now())
 	return r.next.SaveAccountFacts(ctx, value)

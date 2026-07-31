@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	text "github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
 )
@@ -49,6 +48,9 @@ func TestBindingRejectsConflictAndPersistsUniqueAssignment(t *testing.T) {
 	if s.Bindings["controls"] != "F4" {
 		t.Fatalf("controls binding = %q, want F4", s.Bindings["controls"])
 	}
+	if s.Bindings["lock_heading"] != "Shift" {
+		t.Fatalf("heading lock binding = %q, want Shift", s.Bindings["lock_heading"])
+	}
 	if err := assignBinding(&s, "mine", "Tab"); err == nil {
 		t.Fatal("accepted duplicate binding")
 	}
@@ -83,12 +85,10 @@ func TestSettingsNormalizationRepairsPersistedCollisionsDeterministically(t *tes
 func TestResponsiveLayoutKeepsPanelsEdgeAnchored(t *testing.T) {
 	standard := layoutFor(2560, 1440, 1)
 	wide := layoutFor(3440, 1440, 1)
-	if standard.Status.x != wide.Status.x || standard.Chat.x != wide.Chat.x {
-		if standard.Chat.x != wide.Chat.x {
-			t.Fatal("chat moved away from its edge anchor on ultrawide layout")
-		}
+	if standard.Chat.x != wide.Chat.x {
+		t.Fatal("chat moved away from its edge anchor on ultrawide layout")
 	}
-	if got := (wide.Status.x + wide.Minimap.x + wide.Minimap.width) / 2; math.Abs(float64(got-1720)) > .001 {
+	if got := wide.Console.x + wide.Console.width/2; math.Abs(float64(got-1720)) > .001 {
 		t.Fatalf("bottom console center = %.1f, want 1720", got)
 	}
 	if got := 3440 - int(wide.MapButton.x+wide.MapButton.width); got != 48 {
@@ -99,17 +99,19 @@ func TestResponsiveLayoutKeepsPanelsEdgeAnchored(t *testing.T) {
 func TestFlightConsoleIsBottomCenteredAndUtilityControlsAreFortyFourPixels(t *testing.T) {
 	for _, size := range [][2]int{{1280, 720}, {1506, 947}, {2560, 1440}, {3440, 1440}} {
 		layout := layoutFor(size[0], size[1], 1)
-		clusterLeft := layout.Status.x
-		clusterRight := layout.Minimap.x + layout.Minimap.width
-		if got := (clusterLeft + clusterRight) / 2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
+		if got := layout.Console.x + layout.Console.width/2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
 			t.Fatalf("%dx%d console center %.1f, want %.1f", size[0], size[1], got, float32(size[0])/2)
 		}
-		if gap := layout.Minimap.x - (layout.Status.x + layout.Status.width); gap != 12 {
-			t.Fatalf("%dx%d status/radar gap %.1f, want 12", size[0], size[1], gap)
+		if got := layout.Minimap.x + layout.Minimap.width/2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
+			t.Fatalf("%dx%d radar center %.1f, want %.1f", size[0], size[1], got, float32(size[0])/2)
+		}
+		if !layout.Console.contains(layout.Minimap.x, layout.Minimap.y) ||
+			!layout.Console.contains(layout.Minimap.x+layout.Minimap.width, layout.Minimap.y+layout.Minimap.height) {
+			t.Fatalf("%dx%d radar escaped composed console: console=%+v radar=%+v", size[0], size[1], layout.Console, layout.Minimap)
 		}
 		for name, control := range map[string]rectangle{
-			"chat": layout.ChatToggle, "radar": layout.MinimapToggle, "map": layout.MapButton,
-			"settings": layout.SettingsButton, "controls": layout.ControlsButton,
+			"chat": layout.ChatToggle, "map": layout.MapButton,
+			"settings": layout.SettingsButton, "diagnostics": layout.DiagnosticsButton,
 		} {
 			if control.width != 44 || control.height != 44 {
 				t.Fatalf("%dx%d %s control = %+v, want 44px square", size[0], size[1], name, control)
@@ -127,10 +129,19 @@ func TestPanelModesNormalizeAndToggleWithoutLosingPersistedChoice(t *testing.T) 
 	if !togglePanelExpanded(&settings, "chat") || !panelExpanded(settings, "chat") {
 		t.Fatal("chat did not return to expanded mode")
 	}
-	delete(settings.Panels, "minimap")
 	settings.normalize()
-	if !panelExpanded(settings, "minimap") {
-		t.Fatal("older settings did not acquire the default radar mode")
+	if _, configurable := settings.Panels["minimap"]; configurable {
+		t.Fatal("always-visible flight scope remained a configurable panel")
+	}
+}
+
+func TestSettingsLayoutExposesGameCategoriesAndHeadingBinding(t *testing.T) {
+	layout := settingsPanelLayout(layoutFor(1280, 720, 1).Map)
+	for _, action := range []string{"vsync", "volume", "ui_scale", "chat", "lock_heading", "mine", "world_map"} {
+		row, ok := layout.Rows[action]
+		if !ok || !layout.Panel.contains(row.x, row.y) || !layout.Panel.contains(row.x+row.width, row.y+row.height) {
+			t.Fatalf("%s row missing or outside settings panel: %+v", action, row)
+		}
 	}
 }
 
@@ -143,7 +154,7 @@ func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
 		for _, scale := range []float64{.75, 1, 1.5} {
 			layout := layoutFor(size[0], size[1], scale)
 			panels := map[string]rectangle{
-				"status": layout.Status, "chat": layout.Chat, "minimap": layout.Minimap,
+				"console": layout.Console, "chat": layout.Chat, "minimap": layout.Minimap,
 				"map": layout.Map, "diagnostics": layout.Diagnostics, "station": layout.Station,
 				"profile": layout.Profile, "controls": layout.Controls, "notifications": layout.Notifications,
 			}
@@ -153,16 +164,14 @@ func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
 					t.Fatalf("%dx%d scale %.2f %s outside viewport: %+v", size[0], size[1], scale, name, panel)
 				}
 			}
-			for _, pair := range [][2]string{{"status", "chat"}, {"status", "minimap"}, {"chat", "minimap"}} {
+			for _, pair := range [][2]string{{"console", "chat"}, {"chat", "minimap"}} {
 				if overlaps(panels[pair[0]], panels[pair[1]]) {
 					t.Fatalf("%dx%d scale %.2f default panels overlap: %s/%s", size[0], size[1], scale, pair[0], pair[1])
 				}
 			}
-			worldCenter := rectangle{x: float32(size[0])/2 - 60, y: float32(size[1])/2 - 40, width: 120, height: 80}
-			for _, name := range []string{"status", "chat", "minimap"} {
-				if overlaps(worldCenter, panels[name]) {
-					t.Fatalf("%dx%d scale %.2f %s obscures minimum world center: %+v", size[0], size[1], scale, name, panels[name])
-				}
+			centerX, centerY := float32(size[0])/2, float32(size[1])/2
+			if layout.Console.contains(centerX, centerY) || layout.Chat.contains(centerX, centerY) {
+				t.Fatalf("%dx%d scale %.2f essential panel obscures exact world center", size[0], size[1], scale)
 			}
 		}
 	}
@@ -187,18 +196,14 @@ func TestPublicProfileKeepsReferenceGeometryAtSupportedSizes(t *testing.T) {
 	}
 }
 
-func TestSmallViewportMinimapLegendFitsRenderedPanelWidth(t *testing.T) {
+func TestSmallViewportRadarRemainsLargeAndInsideConsole(t *testing.T) {
 	layout := layoutFor(1280, 720, 1)
-	scale := .95 * responsiveTextScale(1, layout.Minimap.width, 360)
-	lines := minimapLegendLines(true, layout.Minimap.width-32, scale)
-	if len(lines) < 2 {
-		t.Fatalf("small colorblind legend was not wrapped: %q", lines)
+	if layout.Minimap.width < 280 {
+		t.Fatalf("small radar diameter %.1f is no longer the console focus", layout.Minimap.width)
 	}
-	for _, line := range lines {
-		width, _ := text.Measure(line, activeFontRuntime.face(scale), 0)
-		if width > float64(layout.Minimap.width-32) {
-			t.Fatalf("legend line %q width %.1f exceeds panel content width %.1f", line, width, layout.Minimap.width-32)
-		}
+	if !layout.Console.contains(layout.Minimap.x, layout.Minimap.y) ||
+		!layout.Console.contains(layout.Minimap.x+layout.Minimap.width, layout.Minimap.y+layout.Minimap.height) {
+		t.Fatalf("small radar escaped console: console=%+v radar=%+v", layout.Console, layout.Minimap)
 	}
 }
 

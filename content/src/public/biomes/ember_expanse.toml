@@ -4,8 +4,8 @@ background = "images/biomes/ember_expanse.png"
 exploration_significance = "A deep-space ring rich with ember stone"
 radiation = 2
 radiation_damage_per_second = 2.5
-min_distance = 9000
-max_distance = 12000
+min_distance = 13000
+max_distance = 21000
 # Route/simulator hint only; the 360-degree arc keeps the biome radial.
 direction_degrees = 45
 arc_degrees = 360

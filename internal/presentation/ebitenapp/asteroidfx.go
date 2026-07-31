@@ -15,16 +15,62 @@ import (
 
 const AsteroidShaderPath = "shaders/asteroid.kage"
 
-var asteroidAssetVariants = [...]string{
-	"images/asteroids/asteroid_1.png",
-	"images/asteroids/asteroid_2.png",
+var asteroidMineableAssetVariants = [...]string{
+	"images/asteroids/asteroid_021.png",
+	"images/asteroids/asteroid_022.png",
+	"images/asteroids/asteroid_023.png",
+	"images/asteroids/asteroid_024.png",
+	"images/asteroids/asteroid_025.png",
+	"images/asteroids/asteroid_026.png",
+	"images/asteroids/asteroid_030.png",
+	"images/asteroids/asteroid_031.png",
+	"images/asteroids/asteroid_032.png",
+}
+
+// Decorative asteroids are split by authored resolution so their silhouettes
+// stay crisp at their intended on-screen scale. None of these paths is ever
+// used for an authoritative, selectable mining node.
+var asteroidMediumStudAssetVariants = [...]string{
+	"images/asteroids/asteroid_001.png", "images/asteroids/asteroid_002.png",
+	"images/asteroids/asteroid_003.png", "images/asteroids/asteroid_004.png",
+	"images/asteroids/asteroid_005.png", "images/asteroids/asteroid_006.png",
+	"images/asteroids/asteroid_007.png", "images/asteroids/asteroid_008.png",
+	"images/asteroids/asteroid_009.png", "images/asteroids/asteroid_010.png",
+	"images/asteroids/asteroid_011.png", "images/asteroids/asteroid_012.png",
+	"images/asteroids/asteroid_013.png", "images/asteroids/asteroid_014.png",
+	"images/asteroids/asteroid_015.png", "images/asteroids/asteroid_016.png",
+	"images/asteroids/asteroid_017.png", "images/asteroids/asteroid_018.png",
+	"images/asteroids/asteroid_019.png", "images/asteroids/asteroid_020.png",
+}
+
+var asteroidSmallStudAssetVariants = [...]string{
+	"images/asteroids/asteroid_050.png", "images/asteroids/asteroid_051.png",
+	"images/asteroids/asteroid_052.png", "images/asteroids/asteroid_053.png",
+	"images/asteroids/asteroid_054.png", "images/asteroids/asteroid_055.png",
+	"images/asteroids/asteroid_056.png", "images/asteroids/asteroid_057.png",
+	"images/asteroids/asteroid_058.png", "images/asteroids/asteroid_059.png",
+}
+
+var asteroidMicroStudAssetVariants = [...]string{
+	"images/asteroids/asteroid_090.png", "images/asteroids/asteroid_091.png",
+	"images/asteroids/asteroid_092.png", "images/asteroids/asteroid_093.png",
+	"images/asteroids/asteroid_094.png", "images/asteroids/asteroid_095.png",
+	"images/asteroids/asteroid_096.png",
 }
 
 func AsteroidAssetReferences() []string {
-	references := make([]string, 0, len(asteroidAssetVariants)*2+1)
-	for _, logicalPath := range asteroidAssetVariants {
-		references = append(references, logicalPath, normalMapPath(logicalPath))
+	total := len(asteroidMineableAssetVariants) + len(asteroidMediumStudAssetVariants) +
+		len(asteroidSmallStudAssetVariants) + len(asteroidMicroStudAssetVariants)
+	references := make([]string, 0, total*2+1)
+	appendPairs := func(paths []string) {
+		for _, logicalPath := range paths {
+			references = append(references, logicalPath, normalMapPath(logicalPath))
+		}
 	}
+	appendPairs(asteroidMineableAssetVariants[:])
+	appendPairs(asteroidMediumStudAssetVariants[:])
+	appendPairs(asteroidSmallStudAssetVariants[:])
+	appendPairs(asteroidMicroStudAssetVariants[:])
 	return append(references, AsteroidShaderPath)
 }
 
@@ -38,12 +84,42 @@ type asteroidUniformKey struct {
 	appearance        uint8
 }
 
+type asteroidSurfaceKey struct {
+	logicalAsset, familyID, biomeID string
+	appearance                      uint8
+	base, normal                    *ebiten.Image
+	shader                          *ebiten.Shader
+}
+
 type beltStone struct {
 	offsetX, offsetY float32
 	size             float32
 	visualHash       uint32
 	depth            float32
+	kind             beltStoneKind
 }
+
+// asteroidPresentationPose keeps the travelling cluster transform separate
+// from the impact transform. The core may shake while it is being cut, but
+// nearby chips and decorative studs continue along their own stable drift.
+// Both connected play and the offline showcase use this seam.
+type asteroidPresentationPose struct {
+	Core, Cluster presentation.Point
+}
+
+func asteroidPose(base presentation.Point, floatX, floatY, shakeX, shakeY float32) asteroidPresentationPose {
+	cluster := presentation.Point{X: base.X + floatX, Y: base.Y + floatY}
+	return asteroidPresentationPose{
+		Core:    presentation.Point{X: cluster.X + shakeX, Y: cluster.Y + shakeY},
+		Cluster: cluster,
+	}
+}
+
+type beltStoneKind uint8
+
+const (
+	beltStoneSprite beltStoneKind = iota
+)
 
 func stableVisualHash(value string) uint32 {
 	h := fnv.New32a()
@@ -126,9 +202,20 @@ func asteroidVisualFor(id, authored string) string {
 
 func asteroidVisualForHash(visualHash uint32, authored string) string {
 	if authored == "" || strings.HasPrefix(authored, "images/asteroids/asteroid_") {
-		return asteroidAssetVariants[visualHash%uint32(len(asteroidAssetVariants))]
+		return asteroidMineableAssetVariants[visualHash%uint32(len(asteroidMineableAssetVariants))]
 	}
 	return authored
+}
+
+func asteroidStudVisualForHash(visualHash uint32, size float32) string {
+	switch {
+	case size >= 28:
+		return asteroidMediumStudAssetVariants[visualHash%uint32(len(asteroidMediumStudAssetVariants))]
+	case size >= 10:
+		return asteroidSmallStudAssetVariants[visualHash%uint32(len(asteroidSmallStudAssetVariants))]
+	default:
+		return asteroidMicroStudAssetVariants[visualHash%uint32(len(asteroidMicroStudAssetVariants))]
+	}
 }
 
 func asteroidDisplaySize(state *spaceminerpb.AsteroidState) float32 {
@@ -142,33 +229,40 @@ func asteroidHitRadius(state *spaceminerpb.AsteroidState) float64 {
 	return float64(max(24, asteroidDisplaySize(state)*0.52))
 }
 
-func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([12]beltStone, int) {
+func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([30]beltStone, int) {
 	if state == nil || state.GetFieldId() == "" {
-		return [12]beltStone{}, 0
+		return [30]beltStone{}, 0
 	}
 	seed := stableVisualHash(state.GetFieldId())
 	rockSeed := stableVisualHash(state.GetAsteroidId())
 	axis := float64(seed%6283) / 1000
 	c, s := float32(math.Cos(axis)), float32(math.Sin(axis))
 	nx, ny := -s, c
-	stones := [12]beltStone{}
-	count := 7 + int(rockSeed%6)
+	stones := [30]beltStone{}
+	count := 18 + int(rockSeed%13)
 	for i := 0; i < count; i++ {
 		mixSeed := rockSeed ^ uint32(i+1)*0x9e3779b9
-		along := float32(100 + mixSeed%460)
+		// A nonlinear distribution makes several convincing knots with quiet
+		// gaps between them, instead of an evenly dotted UI line.
+		alongSeed := float32(mixSeed%1000) / 999
+		along := 120 + alongSeed*alongSeed*730
 		if mixSeed&1 != 0 {
 			along *= -1
 		}
-		across := float32(int((mixSeed/97)%230) - 115)
-		depth := float32(0.78) + float32((mixSeed/31)%17)/100
-		if (mixSeed/11)%4 == 0 {
-			depth = 1.06 + float32((mixSeed/41)%15)/100
+		across := float32(int((mixSeed/97)%441) - 220)
+		depth := float32(0.70) + float32((mixSeed/31)%27)/100
+		if (mixSeed/11)%5 == 0 {
+			depth = 1.05 + float32((mixSeed/41)%20)/100
 		}
-		// Most belt mass reads as fine fragments, with irregular mid-size
-		// silhouettes and rare larger foreground rocks rather than fixed pairs.
-		size := float32(6 + (mixSeed/13)%22)
-		if mixSeed%19 == 0 {
-			size = float32(34 + (mixSeed/17)%38)
+		// Every belt body uses the authored asteroid silhouette. The old
+		// triangles and quads read as abstract HUD debris rather than a belt.
+		// Most remain tiny; occasional medium bodies give the belt rhythm.
+		size := float32(7 + (mixSeed/13)%15)
+		switch mixSeed % 12 {
+		case 9, 10:
+			size = float32(22 + (mixSeed/17)%25)
+		case 11:
+			size = float32(42 + (mixSeed/23)%35)
 		}
 		stones[i] = beltStone{
 			offsetX:    c*along + nx*across,
@@ -176,9 +270,66 @@ func decorativeBeltStones(state *spaceminerpb.AsteroidState) ([12]beltStone, int
 			size:       size,
 			visualHash: mixSeed ^ seed,
 			depth:      depth,
+			kind:       beltStoneSprite,
 		}
 	}
 	return stones, count
+}
+
+// asteroidDamageChips derives persistent presentation rubble entirely from
+// authoritative HP. It survives aggregated updates and reconnect snapshots,
+// then disappears automatically when the server restores the asteroid.
+func asteroidDamageChips(state *spaceminerpb.AsteroidState) ([10]beltStone, int) {
+	if state == nil || state.GetMaxHp() == 0 || state.GetRemainingHp() >= state.GetMaxHp() {
+		return [10]beltStone{}, 0
+	}
+	damage := 1 - float32(state.GetRemainingHp())/float32(state.GetMaxHp())
+	count := min(10, max(1, int(math.Floor(float64(damage*10)))))
+	seed := stableVisualHash(state.GetAsteroidId() + "\x00damage")
+	size := asteroidDisplaySize(state)
+	var chips [10]beltStone
+	for i := 0; i < count; i++ {
+		h := seed ^ uint32(i+1)*0x85ebca6b
+		angle := float64(h%6283) / 1000
+		distance := size * (.54 + float32((h/17)%45)/100)
+		chips[i] = beltStone{
+			offsetX:    float32(math.Cos(angle)) * distance,
+			offsetY:    float32(math.Sin(angle)) * distance,
+			size:       7 + float32((h/29)%16),
+			visualHash: h,
+			depth:      .92 + float32((h/47)%17)/100,
+			kind:       beltStoneSprite,
+		}
+	}
+	return chips, count
+}
+
+// depletedAsteroidStuds are the material thrown free around the coal-black
+// residual core. The core itself remains intact and unmistakably exhausted;
+// these deterministic bodies persist until the authoritative respawn restores
+// full HP, at which point they disappear without extra replicated state.
+func depletedAsteroidStuds(state *spaceminerpb.AsteroidState) ([12]beltStone, int) {
+	if state == nil || state.GetRemainingHp() != 0 {
+		return [12]beltStone{}, 0
+	}
+	seed := stableVisualHash(state.GetAsteroidId() + "\x00husk")
+	size := asteroidDisplaySize(state)
+	count := 8 + int(seed%5)
+	var fragments [12]beltStone
+	for i := 0; i < count; i++ {
+		h := seed ^ uint32(i+1)*0xc2b2ae35
+		angle := float64(h%6283) / 1000
+		distance := size * (.57 + float32((h/19)%42)/100)
+		fragments[i] = beltStone{
+			offsetX:    float32(math.Cos(angle)) * distance,
+			offsetY:    float32(math.Sin(angle)) * distance,
+			size:       max(8, size*(.055+float32((h/31)%12)/100)),
+			visualHash: h,
+			depth:      .90 + float32((h/43)%21)/100,
+			kind:       beltStoneSprite,
+		}
+	}
+	return fragments, count
 }
 
 func (r *assetRuntime) asteroidShaderUniforms(familyID, biomeID string, appearance float32) map[string]any {
@@ -202,35 +353,81 @@ func (g *game) drawAsteroidSprite(screen *ebiten.Image, at presentation.Point, s
 
 func (g *game) drawAsteroidSpriteHashed(screen *ebiten.Image, at presentation.Point, size float32, authored, familyID, biomeID string, visualHash uint32, appearance float32) bool {
 	logicalAsset := asteroidVisualForHash(visualHash, authored)
+	return g.drawAsteroidAsset(screen, at, size, logicalAsset, familyID, biomeID, visualHash, appearance)
+}
+
+func (g *game) drawAsteroidStudSpriteHashed(screen *ebiten.Image, at presentation.Point, size float32, familyID, biomeID string, visualHash uint32, appearance float32) bool {
+	logicalAsset := asteroidStudVisualForHash(visualHash, size)
+	return g.drawAsteroidAsset(screen, at, size, logicalAsset, familyID, biomeID, visualHash, appearance)
+}
+
+func (g *game) drawAsteroidAsset(screen *ebiten.Image, at presentation.Point, size float32, logicalAsset, familyID, biomeID string, visualHash uint32, appearance float32) bool {
 	base := g.assets.image(logicalAsset)
 	normal := g.assets.image(normalMapPath(logicalAsset))
 	shader := g.assets.shader(AsteroidShaderPath)
 	if base == nil || normal == nil || shader == nil {
 		return false
 	}
-	bounds := base.Bounds()
+	key := asteroidSurfaceKey{
+		logicalAsset: logicalAsset, familyID: familyID, biomeID: biomeID,
+		appearance: uint8(appearance + .5), base: base, normal: normal, shader: shader,
+	}
+	surface := g.assets.asteroidSurfaces[key]
+	if surface == nil {
+		bounds := base.Bounds()
+		surface = ebiten.NewImage(bounds.Dx(), bounds.Dy())
+		op := &ebiten.DrawRectShaderOptions{}
+		op.Images[0], op.Images[1] = base, normal
+		op.Uniforms = g.assets.asteroidShaderUniforms(familyID, biomeID, appearance)
+		surface.DrawRectShader(bounds.Dx(), bounds.Dy(), shader, op)
+		g.assets.asteroidSurfaces[key] = surface
+	}
+	bounds := surface.Bounds()
 	scale := float64(size) / float64(max(bounds.Dx(), bounds.Dy()))
 	angle := float64(visualHash%6283) / 1000
-	op := &ebiten.DrawRectShaderOptions{}
-	op.Images[0], op.Images[1] = base, normal
-	op.Uniforms = g.assets.asteroidShaderUniforms(familyID, biomeID, appearance)
+	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 	op.GeoM.Translate(-float64(bounds.Dx())/2, -float64(bounds.Dy())/2)
 	op.GeoM.Rotate(angle)
 	op.GeoM.Scale(scale, scale)
 	op.GeoM.Translate(float64(at.X), float64(at.Y))
-	screen.DrawRectShader(bounds.Dx(), bounds.Dy(), shader, op)
+	screen.DrawImage(surface, op)
 	return true
 }
 
 func asteroidFloatOffset(state *spaceminerpb.AsteroidState, elapsed float64, reduced bool) (float32, float32) {
-	if state == nil || state.GetOrbit() != nil || reduced {
+	if state == nil {
 		return 0, 0
 	}
-	seed := stableVisualHash(state.GetAsteroidId())
+	return asteroidFloatOffsetFor(state.GetAsteroidId(), state.GetOrbit() != nil, elapsed, reduced)
+}
+
+func asteroidFloatOffsetFor(id string, orbital bool, elapsed float64, reduced bool) (float32, float32) {
+	if orbital || reduced {
+		return 0, 0
+	}
+	seed := stableVisualHash(id)
 	phase := float64(seed%6283) / 1000
 	amplitude := 2.2 + float64((seed/17)%25)/10
 	return float32(math.Sin(elapsed*.34+phase) * amplitude),
 		float32(math.Cos(elapsed*.27+phase*1.37) * amplitude * .62)
+}
+
+// asteroidStudFreeOffset gives every decorative body its own loose orbit
+// around the parent node. The parent still transports the belt cluster, but
+// no two studs share its motion 1:1 or remain glued to a fixed local point.
+// It is deterministic presentation state, so reconnects never make the field
+// pop into a different arrangement and the server owns no extra simulation.
+func asteroidStudFreeOffset(stone beltStone, elapsed float64, reduced bool) (float32, float32) {
+	if reduced {
+		return 0, 0
+	}
+	seed := stone.visualHash
+	phase := float64(seed%6283) / 1000
+	speed := .065 + float64((seed/17)%91)/1000
+	radius := float64(2.8 + min(12, stone.size*.19))
+	x := math.Cos(elapsed*speed+phase)*radius + math.Sin(elapsed*speed*.43+phase*1.71)*radius*.34
+	y := math.Sin(elapsed*speed*.81+phase)*radius*.62 + math.Cos(elapsed*speed*.31+phase*.73)*radius*.22
+	return float32(x), float32(y)
 }
 
 func drawTargetIndicator(screen *ebiten.Image, at presentation.Point, size float32, elapsed float64, reduced bool, clr color.RGBA) {

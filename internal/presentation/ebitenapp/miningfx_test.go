@@ -20,11 +20,79 @@ func TestMiningStageForBoundaries(t *testing.T) {
 func TestMiningFXImpactStaysOnRock(t *testing.T) {
 	fx := newMiningFX("ship→rock")
 	radius := float32(69)
-	for i := 0; i < 400; i++ {
-		x, y := fx.impactAt(float64(i)*0.05, radius)
-		if d := math.Hypot(float64(x), float64(y)); d > float64(radius)*0.55 {
-			t.Fatalf("impact escaped the rock: %v", d)
+	for head := 0; head < maxMiningBeams; head++ {
+		var previousX, previousY float32
+		for i := 0; i < 400; i++ {
+			x, y := fx.impactAtHead(float64(i)*0.05, radius, head)
+			if d := math.Hypot(float64(x), float64(y)); d > float64(radius)*0.55 {
+				t.Fatalf("head %d impact escaped the rock: %v", head, d)
+			}
+			if i > 0 {
+				if step := math.Hypot(float64(x-previousX), float64(y-previousY)); step > float64(radius)*.15 {
+					t.Fatalf("head %d teleported %.2f pixels between samples", head, step)
+				}
+			}
+			previousX, previousY = x, y
 		}
+	}
+}
+
+func TestMiningFXHeadsFollowIndependentPaths(t *testing.T) {
+	fx := newMiningFX("ship→many-heads")
+	aX, aY := fx.impactAtHead(1.25, 80, 0)
+	bX, bY := fx.impactAtHead(1.25, 80, 1)
+	if aX == bX && aY == bY {
+		t.Fatal("independent mining heads shared one impact path")
+	}
+}
+
+func TestMiningBeamCountReflectsAuthoredMiningCapability(t *testing.T) {
+	if got := miningBeamCount(3.5, 8); got != 1 {
+		t.Fatalf("starter beam count = %d", got)
+	}
+	if got := miningBeamCount(4.5, 12); got != 2 {
+		t.Fatalf("hauler beam count = %d", got)
+	}
+	if got := miningBeamCount(7, 30); got != 3 {
+		t.Fatalf("deep miner beam count = %d", got)
+	}
+}
+
+func TestMiningLaserHardpointsStayFixedToDirectionalShipFrames(t *testing.T) {
+	right, count := miningLaserHardpoints("starter", 0, 256, 1)
+	if count != 1 || right[0][0] < 68 || right[0][0] > 72 || math.Abs(float64(right[0][1])) > .001 {
+		t.Fatalf("right-facing nose socket = %+v count=%d", right[0], count)
+	}
+	up, _ := miningLaserHardpoints("starter", spriteSheetFrames/4, 256, 1)
+	if up[0][1] > -68 || math.Abs(float64(up[0][0])) > .001 {
+		t.Fatalf("up-facing nose socket = %+v", up[0])
+	}
+	again, _ := miningLaserHardpoints("starter", 0, 256, 1)
+	if right != again {
+		t.Fatalf("fixed hardpoint moved between calls: %+v != %+v", right, again)
+	}
+}
+
+func TestMiningLaserHardpointsExpressShipProfilesAndBeamCount(t *testing.T) {
+	hauler, count := miningLaserHardpoints("prototype_hauler", 0, 190, 2)
+	if count != 2 || hauler[0][1] >= 0 || hauler[1][1] <= 0 || hauler[0][0] != hauler[1][0] {
+		t.Fatalf("hauler shoulder sockets = %+v count=%d", hauler, count)
+	}
+	miner, count := miningLaserHardpoints("prototype_deep_miner", 0, 174, 3)
+	if count != 3 || miner[0][0] <= miner[1][0] || miner[1][1] >= 0 || miner[2][1] <= 0 {
+		t.Fatalf("deep miner cutter sockets = %+v count=%d", miner, count)
+	}
+}
+
+func TestBiomeMiningStylesAreDistinct(t *testing.T) {
+	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier", "ion_bloom", "ashfall_verge", "verdigris_shoals", "eventide_halo"}
+	seen := map[miningVisualStyle]string{}
+	for _, id := range ids {
+		style := miningVisualStyleFor(id, "foundation")
+		if previous := seen[style]; previous != "" {
+			t.Fatalf("%s and %s share a mining style", id, previous)
+		}
+		seen[style] = id
 	}
 }
 
@@ -144,9 +212,28 @@ func TestMiningFXSurfaceScarsFollowActualImpactAndFade(t *testing.T) {
 	if !scar.alive {
 		t.Fatal("surface scar vanished immediately when mining stopped")
 	}
-	fx.advance(1.1, 0, 0, 109, 205, miningStagePristine, 1.55, false)
+	fx.advance(3.7, 0, 0, 109, 205, miningStagePristine, 4.15, false)
 	if scar.alive {
 		t.Fatal("surface scar did not cool and fade")
+	}
+}
+
+func TestAdditionalMiningHeadsLeaveIndependentScars(t *testing.T) {
+	fx := newMiningFX("ship→multi-cut")
+	fx.astX, fx.astY = 100, 200
+	var impacts [maxMiningBeams][2]float32
+	impacts[1] = [2]float32{106, 204}
+	fx.recordAdditionalBeamImpacts(.05, impacts, 2)
+	impacts[1] = [2]float32{111, 208}
+	fx.recordAdditionalBeamImpacts(.05, impacts, 2)
+	alive := 0
+	for i := range fx.scars {
+		if fx.scars[i].alive {
+			alive++
+		}
+	}
+	if alive == 0 {
+		t.Fatal("secondary mining head left no surface cut")
 	}
 }
 
@@ -175,6 +262,62 @@ func TestMiningFXDepletionBurstIsDistinctAndIdempotent(t *testing.T) {
 	}
 	if !fx.depleted() {
 		t.Fatal("depletion burst did not drain")
+	}
+}
+
+func TestMiningFXDepletionBurstScalesWithAsteroidSizeAndClearsCuts(t *testing.T) {
+	small := newMiningFX("small")
+	small.scars[0] = surfaceScar{alive: true}
+	small.triggerDepletionBurstSized(0, 0, 30)
+	large := newMiningFX("large")
+	large.triggerDepletionBurstSized(0, 0, 110)
+	if small.scars[0].alive {
+		t.Fatal("depletion retained a laser scar on a disintegrated asteroid")
+	}
+	if large.depletionScale <= small.depletionScale {
+		t.Fatalf("large burst scale %.2f <= small %.2f", large.depletionScale, small.depletionScale)
+	}
+	if large.chunks[0].size <= small.chunks[0].size {
+		t.Fatalf("large asteroid chunk %.2f <= small %.2f", large.chunks[0].size, small.chunks[0].size)
+	}
+}
+
+func TestDepletionCoronaIsRadialIrregularAndFadesWithoutAQuad(t *testing.T) {
+	vertices, indices := buildDepletionCoronaMesh(50, 60, 1.4, .25, 42)
+	if len(vertices) != 15 || len(indices) != 42 {
+		t.Fatalf("corona geometry vertices=%d indices=%d", len(vertices), len(indices))
+	}
+	radii := map[int]bool{}
+	for _, vertex := range vertices[1:] {
+		radius := int(math.Round(math.Hypot(float64(vertex.DstX-50), float64(vertex.DstY-60))))
+		radii[radius] = true
+		if vertex.ColorA >= vertices[0].ColorA {
+			t.Fatal("corona edge is not softer than its center")
+		}
+	}
+	if len(radii) < 4 {
+		t.Fatalf("corona perimeter is too regular: %v", radii)
+	}
+	if vertices, indices := buildDepletionCoronaMesh(0, 0, 1, 1, 1); vertices != nil || indices != nil {
+		t.Fatal("finished corona retained geometry")
+	}
+}
+
+func TestMiningGlowTextureHasFullyTransparentBorder(t *testing.T) {
+	source := newSoftDotSource()
+	bounds := source.Bounds()
+	for x := bounds.Min.X; x < bounds.Max.X; x++ {
+		if source.RGBAAt(x, bounds.Min.Y).A != 0 || source.RGBAAt(x, bounds.Max.Y-1).A != 0 {
+			t.Fatalf("glow has visible horizontal border at x=%d", x)
+		}
+	}
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		if source.RGBAAt(bounds.Min.X, y).A != 0 || source.RGBAAt(bounds.Max.X-1, y).A != 0 {
+			t.Fatalf("glow has visible vertical border at y=%d", y)
+		}
+	}
+	if source.RGBAAt(bounds.Dx()/2, bounds.Dy()/2).A < 240 {
+		t.Fatal("glow center lost its bright core")
 	}
 }
 
