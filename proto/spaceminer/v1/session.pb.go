@@ -2493,25 +2493,27 @@ type ShipDefinition struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	Id                    string  `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name                  string  `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Description           string  `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	Role                  string  `protobuf:"bytes,4,opt,name=role,proto3" json:"role,omitempty"`
-	Visual                string  `protobuf:"bytes,5,opt,name=visual,proto3" json:"visual,omitempty"`
-	Speed                 float64 `protobuf:"fixed64,6,opt,name=speed,proto3" json:"speed,omitempty"`
-	CargoCapacity         uint32  `protobuf:"varint,7,opt,name=cargo_capacity,json=cargoCapacity,proto3" json:"cargo_capacity,omitempty"`
-	BatteryCapacity       float64 `protobuf:"fixed64,8,opt,name=battery_capacity,json=batteryCapacity,proto3" json:"battery_capacity,omitempty"`
-	EnergyRegeneration    float64 `protobuf:"fixed64,9,opt,name=energy_regeneration,json=energyRegeneration,proto3" json:"energy_regeneration,omitempty"`
-	MiningSpeed           float64 `protobuf:"fixed64,10,opt,name=mining_speed,json=miningSpeed,proto3" json:"mining_speed,omitempty"`
-	MiningRange           float64 `protobuf:"fixed64,11,opt,name=mining_range,json=miningRange,proto3" json:"mining_range,omitempty"`
-	DrillStrength         float64 `protobuf:"fixed64,12,opt,name=drill_strength,json=drillStrength,proto3" json:"drill_strength,omitempty"`
-	RadiationResistance   float64 `protobuf:"fixed64,13,opt,name=radiation_resistance,json=radiationResistance,proto3" json:"radiation_resistance,omitempty"`
-	MiningEnergyPerSecond float64 `protobuf:"fixed64,14,opt,name=mining_energy_per_second,json=miningEnergyPerSecond,proto3" json:"mining_energy_per_second,omitempty"`
-	MaxHull               float64 `protobuf:"fixed64,15,opt,name=max_hull,json=maxHull,proto3" json:"max_hull,omitempty"`
-	CreditCost            uint64  `protobuf:"varint,16,opt,name=credit_cost,json=creditCost,proto3" json:"credit_cost,omitempty"`
-	RequiredAchievementId string  `protobuf:"bytes,17,opt,name=required_achievement_id,json=requiredAchievementId,proto3" json:"required_achievement_id,omitempty"`
-	InsuranceMode         string  `protobuf:"bytes,18,opt,name=insurance_mode,json=insuranceMode,proto3" json:"insurance_mode,omitempty"`
-	InsurancePricePercent float64 `protobuf:"fixed64,19,opt,name=insurance_price_percent,json=insurancePricePercent,proto3" json:"insurance_price_percent,omitempty"`
+	Id                       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name                     string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description              string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Role                     string                 `protobuf:"bytes,4,opt,name=role,proto3" json:"role,omitempty"`
+	Visual                   string                 `protobuf:"bytes,5,opt,name=visual,proto3" json:"visual,omitempty"`
+	Speed                    float64                `protobuf:"fixed64,6,opt,name=speed,proto3" json:"speed,omitempty"`
+	CargoCapacity            uint32                 `protobuf:"varint,7,opt,name=cargo_capacity,json=cargoCapacity,proto3" json:"cargo_capacity,omitempty"`
+	BatteryCapacity          float64                `protobuf:"fixed64,8,opt,name=battery_capacity,json=batteryCapacity,proto3" json:"battery_capacity,omitempty"`
+	EnergyRegeneration       float64                `protobuf:"fixed64,9,opt,name=energy_regeneration,json=energyRegeneration,proto3" json:"energy_regeneration,omitempty"`
+	MiningSpeed              float64                `protobuf:"fixed64,10,opt,name=mining_speed,json=miningSpeed,proto3" json:"mining_speed,omitempty"`
+	MiningRange              float64                `protobuf:"fixed64,11,opt,name=mining_range,json=miningRange,proto3" json:"mining_range,omitempty"`
+	DrillStrength            float64                `protobuf:"fixed64,12,opt,name=drill_strength,json=drillStrength,proto3" json:"drill_strength,omitempty"`
+	RadiationResistance      float64                `protobuf:"fixed64,13,opt,name=radiation_resistance,json=radiationResistance,proto3" json:"radiation_resistance,omitempty"`
+	MiningEnergyPerSecond    float64                `protobuf:"fixed64,14,opt,name=mining_energy_per_second,json=miningEnergyPerSecond,proto3" json:"mining_energy_per_second,omitempty"`
+	MaxHull                  float64                `protobuf:"fixed64,15,opt,name=max_hull,json=maxHull,proto3" json:"max_hull,omitempty"`
+	CreditCost               uint64                 `protobuf:"varint,16,opt,name=credit_cost,json=creditCost,proto3" json:"credit_cost,omitempty"`
+	RequiredAchievementId    string                 `protobuf:"bytes,17,opt,name=required_achievement_id,json=requiredAchievementId,proto3" json:"required_achievement_id,omitempty"`
+	InsuranceMode            string                 `protobuf:"bytes,18,opt,name=insurance_mode,json=insuranceMode,proto3" json:"insurance_mode,omitempty"`
+	InsurancePricePercent    float64                `protobuf:"fixed64,19,opt,name=insurance_price_percent,json=insurancePricePercent,proto3" json:"insurance_price_percent,omitempty"`
+	VisualVariations         []*ShipVisualVariation `protobuf:"bytes,20,rep,name=visual_variations,json=visualVariations,proto3" json:"visual_variations,omitempty"`
+	DefaultVisualVariationId string                 `protobuf:"bytes,21,opt,name=default_visual_variation_id,json=defaultVisualVariationId,proto3" json:"default_visual_variation_id,omitempty"`
 }
 
 func (x *ShipDefinition) Reset() {
@@ -2679,6 +2681,83 @@ func (x *ShipDefinition) GetInsurancePricePercent() float64 {
 	return 0
 }
 
+func (x *ShipDefinition) GetVisualVariations() []*ShipVisualVariation {
+	if x != nil {
+		return x.VisualVariations
+	}
+	return nil
+}
+
+func (x *ShipDefinition) GetDefaultVisualVariationId() string {
+	if x != nil {
+		return x.DefaultVisualVariationId
+	}
+	return ""
+}
+
+type ShipVisualVariation struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	Id             string             `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name           string             `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	ShaderUniforms map[string]float64 `protobuf:"bytes,3,rep,name=shader_uniforms,json=shaderUniforms,proto3" json:"shader_uniforms,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"fixed64,2,opt,name=value,proto3"`
+}
+
+func (x *ShipVisualVariation) Reset() {
+	*x = ShipVisualVariation{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[31]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *ShipVisualVariation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShipVisualVariation) ProtoMessage() {}
+
+func (x *ShipVisualVariation) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[31]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShipVisualVariation.ProtoReflect.Descriptor instead.
+func (*ShipVisualVariation) Descriptor() ([]byte, []int) {
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ShipVisualVariation) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ShipVisualVariation) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ShipVisualVariation) GetShaderUniforms() map[string]float64 {
+	if x != nil {
+		return x.ShaderUniforms
+	}
+	return nil
+}
+
 type BiomeDefinition struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
@@ -2699,7 +2778,7 @@ type BiomeDefinition struct {
 func (x *BiomeDefinition) Reset() {
 	*x = BiomeDefinition{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[31]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[32]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -2712,7 +2791,7 @@ func (x *BiomeDefinition) String() string {
 func (*BiomeDefinition) ProtoMessage() {}
 
 func (x *BiomeDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[31]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[32]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2725,7 +2804,7 @@ func (x *BiomeDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BiomeDefinition.ProtoReflect.Descriptor instead.
 func (*BiomeDefinition) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{31}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *BiomeDefinition) GetId() string {
@@ -2810,7 +2889,7 @@ type AsteroidFamilyWeight struct {
 func (x *AsteroidFamilyWeight) Reset() {
 	*x = AsteroidFamilyWeight{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[32]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[33]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -2823,7 +2902,7 @@ func (x *AsteroidFamilyWeight) String() string {
 func (*AsteroidFamilyWeight) ProtoMessage() {}
 
 func (x *AsteroidFamilyWeight) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[32]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[33]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2836,7 +2915,7 @@ func (x *AsteroidFamilyWeight) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AsteroidFamilyWeight.ProtoReflect.Descriptor instead.
 func (*AsteroidFamilyWeight) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{32}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *AsteroidFamilyWeight) GetFamilyId() string {
@@ -2870,7 +2949,7 @@ type WorldDefinition struct {
 func (x *WorldDefinition) Reset() {
 	*x = WorldDefinition{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[33]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[34]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -2883,7 +2962,7 @@ func (x *WorldDefinition) String() string {
 func (*WorldDefinition) ProtoMessage() {}
 
 func (x *WorldDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[33]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[34]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2896,7 +2975,7 @@ func (x *WorldDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldDefinition.ProtoReflect.Descriptor instead.
 func (*WorldDefinition) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{33}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *WorldDefinition) GetId() string {
@@ -2961,7 +3040,7 @@ type AsteroidFamilyDefinition struct {
 func (x *AsteroidFamilyDefinition) Reset() {
 	*x = AsteroidFamilyDefinition{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[34]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[35]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -2974,7 +3053,7 @@ func (x *AsteroidFamilyDefinition) String() string {
 func (*AsteroidFamilyDefinition) ProtoMessage() {}
 
 func (x *AsteroidFamilyDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[34]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[35]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2987,7 +3066,7 @@ func (x *AsteroidFamilyDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AsteroidFamilyDefinition.ProtoReflect.Descriptor instead.
 func (*AsteroidFamilyDefinition) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{34}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *AsteroidFamilyDefinition) GetId() string {
@@ -3032,7 +3111,7 @@ type AsteroidDefinition struct {
 func (x *AsteroidDefinition) Reset() {
 	*x = AsteroidDefinition{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[35]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[36]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3045,7 +3124,7 @@ func (x *AsteroidDefinition) String() string {
 func (*AsteroidDefinition) ProtoMessage() {}
 
 func (x *AsteroidDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[35]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[36]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3058,7 +3137,7 @@ func (x *AsteroidDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AsteroidDefinition.ProtoReflect.Descriptor instead.
 func (*AsteroidDefinition) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{35}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *AsteroidDefinition) GetId() string {
@@ -3152,7 +3231,7 @@ type ResourceDefinition struct {
 func (x *ResourceDefinition) Reset() {
 	*x = ResourceDefinition{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[36]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[37]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3165,7 +3244,7 @@ func (x *ResourceDefinition) String() string {
 func (*ResourceDefinition) ProtoMessage() {}
 
 func (x *ResourceDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[36]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[37]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3178,7 +3257,7 @@ func (x *ResourceDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceDefinition.ProtoReflect.Descriptor instead.
 func (*ResourceDefinition) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{36}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ResourceDefinition) GetId() string {
@@ -3226,7 +3305,7 @@ type AchievementDefinition struct {
 func (x *AchievementDefinition) Reset() {
 	*x = AchievementDefinition{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[37]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[38]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3239,7 +3318,7 @@ func (x *AchievementDefinition) String() string {
 func (*AchievementDefinition) ProtoMessage() {}
 
 func (x *AchievementDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[37]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[38]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3252,7 +3331,7 @@ func (x *AchievementDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AchievementDefinition.ProtoReflect.Descriptor instead.
 func (*AchievementDefinition) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{37}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *AchievementDefinition) GetId() string {
@@ -3321,7 +3400,7 @@ type WorldSnapshot struct {
 func (x *WorldSnapshot) Reset() {
 	*x = WorldSnapshot{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[38]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[39]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3334,7 +3413,7 @@ func (x *WorldSnapshot) String() string {
 func (*WorldSnapshot) ProtoMessage() {}
 
 func (x *WorldSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[38]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[39]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3347,7 +3426,7 @@ func (x *WorldSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorldSnapshot.ProtoReflect.Descriptor instead.
 func (*WorldSnapshot) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{38}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *WorldSnapshot) GetUniverseId() string {
@@ -3408,7 +3487,7 @@ type InputEnabled struct {
 func (x *InputEnabled) Reset() {
 	*x = InputEnabled{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[39]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[40]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3421,7 +3500,7 @@ func (x *InputEnabled) String() string {
 func (*InputEnabled) ProtoMessage() {}
 
 func (x *InputEnabled) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[39]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[40]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3434,7 +3513,7 @@ func (x *InputEnabled) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputEnabled.ProtoReflect.Descriptor instead.
 func (*InputEnabled) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{39}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{40}
 }
 
 type MovementUpdate struct {
@@ -3456,7 +3535,7 @@ type MovementUpdate struct {
 func (x *MovementUpdate) Reset() {
 	*x = MovementUpdate{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[40]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[41]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3469,7 +3548,7 @@ func (x *MovementUpdate) String() string {
 func (*MovementUpdate) ProtoMessage() {}
 
 func (x *MovementUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[40]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[41]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3482,7 +3561,7 @@ func (x *MovementUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MovementUpdate.ProtoReflect.Descriptor instead.
 func (*MovementUpdate) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{40}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *MovementUpdate) GetShipId() string {
@@ -3559,7 +3638,7 @@ type EntityLeft struct {
 func (x *EntityLeft) Reset() {
 	*x = EntityLeft{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[41]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[42]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3572,7 +3651,7 @@ func (x *EntityLeft) String() string {
 func (*EntityLeft) ProtoMessage() {}
 
 func (x *EntityLeft) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[41]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[42]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3585,7 +3664,7 @@ func (x *EntityLeft) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EntityLeft.ProtoReflect.Descriptor instead.
 func (*EntityLeft) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{41}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *EntityLeft) GetEntityId() string {
@@ -3608,7 +3687,7 @@ type InterestSnapshot struct {
 func (x *InterestSnapshot) Reset() {
 	*x = InterestSnapshot{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[42]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[43]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3621,7 +3700,7 @@ func (x *InterestSnapshot) String() string {
 func (*InterestSnapshot) ProtoMessage() {}
 
 func (x *InterestSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[42]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[43]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3634,7 +3713,7 @@ func (x *InterestSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterestSnapshot.ProtoReflect.Descriptor instead.
 func (*InterestSnapshot) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{42}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *InterestSnapshot) GetEntities() []*MovementUpdate {
@@ -3679,7 +3758,7 @@ type AsteroidState struct {
 func (x *AsteroidState) Reset() {
 	*x = AsteroidState{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[43]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[44]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3692,7 +3771,7 @@ func (x *AsteroidState) String() string {
 func (*AsteroidState) ProtoMessage() {}
 
 func (x *AsteroidState) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[43]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[44]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3705,7 +3784,7 @@ func (x *AsteroidState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AsteroidState.ProtoReflect.Descriptor instead.
 func (*AsteroidState) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{43}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *AsteroidState) GetAsteroidId() string {
@@ -3800,7 +3879,7 @@ type OrbitParameters struct {
 func (x *OrbitParameters) Reset() {
 	*x = OrbitParameters{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[44]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[45]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3813,7 +3892,7 @@ func (x *OrbitParameters) String() string {
 func (*OrbitParameters) ProtoMessage() {}
 
 func (x *OrbitParameters) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[44]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[45]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3826,7 +3905,7 @@ func (x *OrbitParameters) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrbitParameters.ProtoReflect.Descriptor instead.
 func (*OrbitParameters) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{44}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *OrbitParameters) GetCenter() *QuantizedPoint {
@@ -3882,7 +3961,7 @@ type PlayerMiningState struct {
 func (x *PlayerMiningState) Reset() {
 	*x = PlayerMiningState{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[45]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[46]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3895,7 +3974,7 @@ func (x *PlayerMiningState) String() string {
 func (*PlayerMiningState) ProtoMessage() {}
 
 func (x *PlayerMiningState) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[45]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[46]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3908,7 +3987,7 @@ func (x *PlayerMiningState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerMiningState.ProtoReflect.Descriptor instead.
 func (*PlayerMiningState) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{45}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *PlayerMiningState) GetTargetAsteroidId() string {
@@ -3980,7 +4059,7 @@ type MiningUpdate struct {
 func (x *MiningUpdate) Reset() {
 	*x = MiningUpdate{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[46]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[47]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -3993,7 +4072,7 @@ func (x *MiningUpdate) String() string {
 func (*MiningUpdate) ProtoMessage() {}
 
 func (x *MiningUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[46]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[47]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4006,7 +4085,7 @@ func (x *MiningUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MiningUpdate.ProtoReflect.Descriptor instead.
 func (*MiningUpdate) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{46}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *MiningUpdate) GetShipId() string {
@@ -4042,7 +4121,7 @@ type CargoItem struct {
 func (x *CargoItem) Reset() {
 	*x = CargoItem{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[47]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[48]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4055,7 +4134,7 @@ func (x *CargoItem) String() string {
 func (*CargoItem) ProtoMessage() {}
 
 func (x *CargoItem) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[47]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[48]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4068,7 +4147,7 @@ func (x *CargoItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CargoItem.ProtoReflect.Descriptor instead.
 func (*CargoItem) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{47}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *CargoItem) GetResourceId() string {
@@ -4098,7 +4177,7 @@ type CargoUpdate struct {
 func (x *CargoUpdate) Reset() {
 	*x = CargoUpdate{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[48]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[49]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4111,7 +4190,7 @@ func (x *CargoUpdate) String() string {
 func (*CargoUpdate) ProtoMessage() {}
 
 func (x *CargoUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[48]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[49]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4124,7 +4203,7 @@ func (x *CargoUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CargoUpdate.ProtoReflect.Descriptor instead.
 func (*CargoUpdate) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{48}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *CargoUpdate) GetUsed() uint32 {
@@ -4159,7 +4238,7 @@ type LootUpdate struct {
 func (x *LootUpdate) Reset() {
 	*x = LootUpdate{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[49]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[50]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4172,7 +4251,7 @@ func (x *LootUpdate) String() string {
 func (*LootUpdate) ProtoMessage() {}
 
 func (x *LootUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[49]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[50]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4185,7 +4264,7 @@ func (x *LootUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LootUpdate.ProtoReflect.Descriptor instead.
 func (*LootUpdate) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{49}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *LootUpdate) GetExtracted() []*CargoItem {
@@ -4204,7 +4283,7 @@ type SellCargo struct {
 func (x *SellCargo) Reset() {
 	*x = SellCargo{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[50]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[51]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4217,7 +4296,7 @@ func (x *SellCargo) String() string {
 func (*SellCargo) ProtoMessage() {}
 
 func (x *SellCargo) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[50]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[51]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4230,7 +4309,7 @@ func (x *SellCargo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SellCargo.ProtoReflect.Descriptor instead.
 func (*SellCargo) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{50}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{51}
 }
 
 type AccountProgression struct {
@@ -4245,7 +4324,7 @@ type AccountProgression struct {
 func (x *AccountProgression) Reset() {
 	*x = AccountProgression{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[51]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[52]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4258,7 +4337,7 @@ func (x *AccountProgression) String() string {
 func (*AccountProgression) ProtoMessage() {}
 
 func (x *AccountProgression) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[51]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[52]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4271,7 +4350,7 @@ func (x *AccountProgression) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountProgression.ProtoReflect.Descriptor instead.
 func (*AccountProgression) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{51}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *AccountProgression) GetCredits() uint64 {
@@ -4306,7 +4385,7 @@ type AccountStatistics struct {
 func (x *AccountStatistics) Reset() {
 	*x = AccountStatistics{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[52]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[53]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4319,7 +4398,7 @@ func (x *AccountStatistics) String() string {
 func (*AccountStatistics) ProtoMessage() {}
 
 func (x *AccountStatistics) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[52]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[53]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4332,7 +4411,7 @@ func (x *AccountStatistics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountStatistics.ProtoReflect.Descriptor instead.
 func (*AccountStatistics) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{52}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *AccountStatistics) GetExpeditions() uint64 {
@@ -4406,7 +4485,7 @@ type OwnedShip struct {
 func (x *OwnedShip) Reset() {
 	*x = OwnedShip{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[53]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[54]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4419,7 +4498,7 @@ func (x *OwnedShip) String() string {
 func (*OwnedShip) ProtoMessage() {}
 
 func (x *OwnedShip) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[53]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[54]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4432,7 +4511,7 @@ func (x *OwnedShip) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OwnedShip.ProtoReflect.Descriptor instead.
 func (*OwnedShip) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{53}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *OwnedShip) GetShipId() string {
@@ -4484,7 +4563,7 @@ type AchievementProgress struct {
 func (x *AchievementProgress) Reset() {
 	*x = AchievementProgress{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[54]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[55]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4497,7 +4576,7 @@ func (x *AchievementProgress) String() string {
 func (*AchievementProgress) ProtoMessage() {}
 
 func (x *AchievementProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[54]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[55]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4510,7 +4589,7 @@ func (x *AchievementProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AchievementProgress.ProtoReflect.Descriptor instead.
 func (*AchievementProgress) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{54}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *AchievementProgress) GetAchievementId() string {
@@ -4562,7 +4641,7 @@ type StationState struct {
 func (x *StationState) Reset() {
 	*x = StationState{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[55]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[56]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4575,7 +4654,7 @@ func (x *StationState) String() string {
 func (*StationState) ProtoMessage() {}
 
 func (x *StationState) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[55]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[56]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4588,7 +4667,7 @@ func (x *StationState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StationState.ProtoReflect.Descriptor instead.
 func (*StationState) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{55}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *StationState) GetDocked() bool {
@@ -4695,7 +4774,7 @@ type ExpeditionSummary struct {
 func (x *ExpeditionSummary) Reset() {
 	*x = ExpeditionSummary{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[56]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[57]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4708,7 +4787,7 @@ func (x *ExpeditionSummary) String() string {
 func (*ExpeditionSummary) ProtoMessage() {}
 
 func (x *ExpeditionSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[56]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[57]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4721,7 +4800,7 @@ func (x *ExpeditionSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExpeditionSummary.ProtoReflect.Descriptor instead.
 func (*ExpeditionSummary) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{56}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ExpeditionSummary) GetId() string {
@@ -4854,7 +4933,7 @@ type ChatPermissions struct {
 func (x *ChatPermissions) Reset() {
 	*x = ChatPermissions{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[57]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[58]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4867,7 +4946,7 @@ func (x *ChatPermissions) String() string {
 func (*ChatPermissions) ProtoMessage() {}
 
 func (x *ChatPermissions) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[57]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[58]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4880,7 +4959,7 @@ func (x *ChatPermissions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatPermissions.ProtoReflect.Descriptor instead.
 func (*ChatPermissions) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{57}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ChatPermissions) GetAdministrator() bool {
@@ -4906,7 +4985,7 @@ type SaleResult struct {
 func (x *SaleResult) Reset() {
 	*x = SaleResult{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[58]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[59]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4919,7 +4998,7 @@ func (x *SaleResult) String() string {
 func (*SaleResult) ProtoMessage() {}
 
 func (x *SaleResult) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[58]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[59]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4932,7 +5011,7 @@ func (x *SaleResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaleResult.ProtoReflect.Descriptor instead.
 func (*SaleResult) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{58}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *SaleResult) GetAccepted() bool {
@@ -4993,7 +5072,7 @@ type PurchaseResult struct {
 func (x *PurchaseResult) Reset() {
 	*x = PurchaseResult{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[59]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[60]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5006,7 +5085,7 @@ func (x *PurchaseResult) String() string {
 func (*PurchaseResult) ProtoMessage() {}
 
 func (x *PurchaseResult) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[59]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[60]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5019,7 +5098,7 @@ func (x *PurchaseResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurchaseResult.ProtoReflect.Descriptor instead.
 func (*PurchaseResult) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{59}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *PurchaseResult) GetAccepted() bool {
@@ -5077,7 +5156,7 @@ type ShipSelectionResult struct {
 func (x *ShipSelectionResult) Reset() {
 	*x = ShipSelectionResult{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[60]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[61]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5090,7 +5169,7 @@ func (x *ShipSelectionResult) String() string {
 func (*ShipSelectionResult) ProtoMessage() {}
 
 func (x *ShipSelectionResult) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[60]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[61]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5103,7 +5182,7 @@ func (x *ShipSelectionResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShipSelectionResult.ProtoReflect.Descriptor instead.
 func (*ShipSelectionResult) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{60}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ShipSelectionResult) GetAccepted() bool {
@@ -5147,7 +5226,7 @@ type PublicProfile struct {
 func (x *PublicProfile) Reset() {
 	*x = PublicProfile{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[61]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[62]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5160,7 +5239,7 @@ func (x *PublicProfile) String() string {
 func (*PublicProfile) ProtoMessage() {}
 
 func (x *PublicProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[61]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[62]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5173,7 +5252,7 @@ func (x *PublicProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublicProfile.ProtoReflect.Descriptor instead.
 func (*PublicProfile) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{61}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *PublicProfile) GetDisplayName() string {
@@ -5260,7 +5339,7 @@ type LeaderboardRank struct {
 func (x *LeaderboardRank) Reset() {
 	*x = LeaderboardRank{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[62]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[63]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5273,7 +5352,7 @@ func (x *LeaderboardRank) String() string {
 func (*LeaderboardRank) ProtoMessage() {}
 
 func (x *LeaderboardRank) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[62]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[63]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5286,7 +5365,7 @@ func (x *LeaderboardRank) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeaderboardRank.ProtoReflect.Descriptor instead.
 func (*LeaderboardRank) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{62}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *LeaderboardRank) GetRank() uint64 {
@@ -5329,7 +5408,7 @@ type Leaderboard struct {
 func (x *Leaderboard) Reset() {
 	*x = Leaderboard{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[63]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[64]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5342,7 +5421,7 @@ func (x *Leaderboard) String() string {
 func (*Leaderboard) ProtoMessage() {}
 
 func (x *Leaderboard) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[63]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[64]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5355,7 +5434,7 @@ func (x *Leaderboard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Leaderboard.ProtoReflect.Descriptor instead.
 func (*Leaderboard) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{63}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *Leaderboard) GetCategory() string {
@@ -5387,7 +5466,7 @@ type ChatMessage struct {
 func (x *ChatMessage) Reset() {
 	*x = ChatMessage{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[64]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[65]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5400,7 +5479,7 @@ func (x *ChatMessage) String() string {
 func (*ChatMessage) ProtoMessage() {}
 
 func (x *ChatMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[64]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[65]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5413,7 +5492,7 @@ func (x *ChatMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatMessage.ProtoReflect.Descriptor instead.
 func (*ChatMessage) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{64}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ChatMessage) GetId() uint64 {
@@ -5462,7 +5541,7 @@ type ChatHistory struct {
 func (x *ChatHistory) Reset() {
 	*x = ChatHistory{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[65]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[66]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5475,7 +5554,7 @@ func (x *ChatHistory) String() string {
 func (*ChatHistory) ProtoMessage() {}
 
 func (x *ChatHistory) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[65]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[66]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5488,7 +5567,7 @@ func (x *ChatHistory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatHistory.ProtoReflect.Descriptor instead.
 func (*ChatHistory) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{65}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ChatHistory) GetMessages() []*ChatMessage {
@@ -5509,7 +5588,7 @@ type ChatRejected struct {
 func (x *ChatRejected) Reset() {
 	*x = ChatRejected{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[66]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[67]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5522,7 +5601,7 @@ func (x *ChatRejected) String() string {
 func (*ChatRejected) ProtoMessage() {}
 
 func (x *ChatRejected) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[66]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[67]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5535,7 +5614,7 @@ func (x *ChatRejected) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatRejected.ProtoReflect.Descriptor instead.
 func (*ChatRejected) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{66}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *ChatRejected) GetReason() string {
@@ -5558,7 +5637,7 @@ type ActiveMute struct {
 func (x *ActiveMute) Reset() {
 	*x = ActiveMute{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[67]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[68]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5571,7 +5650,7 @@ func (x *ActiveMute) String() string {
 func (*ActiveMute) ProtoMessage() {}
 
 func (x *ActiveMute) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[67]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[68]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5584,7 +5663,7 @@ func (x *ActiveMute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActiveMute.ProtoReflect.Descriptor instead.
 func (*ActiveMute) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{67}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ActiveMute) GetAccountId() string {
@@ -5619,7 +5698,7 @@ type ActiveMutes struct {
 func (x *ActiveMutes) Reset() {
 	*x = ActiveMutes{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[68]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[69]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5632,7 +5711,7 @@ func (x *ActiveMutes) String() string {
 func (*ActiveMutes) ProtoMessage() {}
 
 func (x *ActiveMutes) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[68]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[69]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5645,7 +5724,7 @@ func (x *ActiveMutes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActiveMutes.ProtoReflect.Descriptor instead.
 func (*ActiveMutes) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{68}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ActiveMutes) GetMutes() []*ActiveMute {
@@ -5667,7 +5746,7 @@ type ExplorationTile struct {
 func (x *ExplorationTile) Reset() {
 	*x = ExplorationTile{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[69]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[70]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5680,7 +5759,7 @@ func (x *ExplorationTile) String() string {
 func (*ExplorationTile) ProtoMessage() {}
 
 func (x *ExplorationTile) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[69]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[70]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5693,7 +5772,7 @@ func (x *ExplorationTile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExplorationTile.ProtoReflect.Descriptor instead.
 func (*ExplorationTile) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{69}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ExplorationTile) GetX() int64 {
@@ -5723,7 +5802,7 @@ type SavedCoordinate struct {
 func (x *SavedCoordinate) Reset() {
 	*x = SavedCoordinate{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[70]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[71]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5736,7 +5815,7 @@ func (x *SavedCoordinate) String() string {
 func (*SavedCoordinate) ProtoMessage() {}
 
 func (x *SavedCoordinate) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[70]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[71]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5749,7 +5828,7 @@ func (x *SavedCoordinate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SavedCoordinate.ProtoReflect.Descriptor instead.
 func (*SavedCoordinate) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{70}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *SavedCoordinate) GetId() string {
@@ -5788,7 +5867,7 @@ type PersonalMap struct {
 func (x *PersonalMap) Reset() {
 	*x = PersonalMap{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[71]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[72]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5801,7 +5880,7 @@ func (x *PersonalMap) String() string {
 func (*PersonalMap) ProtoMessage() {}
 
 func (x *PersonalMap) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[71]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[72]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5814,7 +5893,7 @@ func (x *PersonalMap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PersonalMap.ProtoReflect.Descriptor instead.
 func (*PersonalMap) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{71}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *PersonalMap) GetExplorationTileSize() float64 {
@@ -5863,7 +5942,7 @@ type MiningCommandRejected struct {
 func (x *MiningCommandRejected) Reset() {
 	*x = MiningCommandRejected{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[72]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[73]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5876,7 +5955,7 @@ func (x *MiningCommandRejected) String() string {
 func (*MiningCommandRejected) ProtoMessage() {}
 
 func (x *MiningCommandRejected) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[72]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[73]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5889,7 +5968,7 @@ func (x *MiningCommandRejected) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MiningCommandRejected.ProtoReflect.Descriptor instead.
 func (*MiningCommandRejected) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{72}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *MiningCommandRejected) GetReason() string {
@@ -5918,7 +5997,7 @@ type AsteroidFieldGeneration struct {
 func (x *AsteroidFieldGeneration) Reset() {
 	*x = AsteroidFieldGeneration{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[73]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[74]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -5931,7 +6010,7 @@ func (x *AsteroidFieldGeneration) String() string {
 func (*AsteroidFieldGeneration) ProtoMessage() {}
 
 func (x *AsteroidFieldGeneration) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[73]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[74]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5944,7 +6023,7 @@ func (x *AsteroidFieldGeneration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AsteroidFieldGeneration.ProtoReflect.Descriptor instead.
 func (*AsteroidFieldGeneration) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{73}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *AsteroidFieldGeneration) GetMinAsteroids() uint32 {
@@ -6022,7 +6101,7 @@ type DeleteCoordinate struct {
 func (x *DeleteCoordinate) Reset() {
 	*x = DeleteCoordinate{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[74]
+		mi := &file_proto_spaceminer_v1_session_proto_msgTypes[75]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -6035,7 +6114,7 @@ func (x *DeleteCoordinate) String() string {
 func (*DeleteCoordinate) ProtoMessage() {}
 
 func (x *DeleteCoordinate) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[74]
+	mi := &file_proto_spaceminer_v1_session_proto_msgTypes[75]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6048,7 +6127,7 @@ func (x *DeleteCoordinate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCoordinate.ProtoReflect.Descriptor instead.
 func (*DeleteCoordinate) Descriptor() ([]byte, []int) {
-	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{74}
+	return file_proto_spaceminer_v1_session_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *DeleteCoordinate) GetId() string {
@@ -6456,7 +6535,7 @@ var file_proto_spaceminer_v1_session_proto_rawDesc = []byte{
 	0x77, 0x6f, 0x72, 0x6c, 0x64, 0x18, 0x08, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x1e, 0x2e, 0x73, 0x70,
 	0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65, 0x72, 0x2e, 0x76, 0x31, 0x2e, 0x57, 0x6f, 0x72, 0x6c,
 	0x64, 0x44, 0x65, 0x66, 0x69, 0x6e, 0x69, 0x74, 0x69, 0x6f, 0x6e, 0x52, 0x05, 0x77, 0x6f, 0x72,
-	0x6c, 0x64, 0x22, 0xc7, 0x05, 0x0a, 0x0e, 0x53, 0x68, 0x69, 0x70, 0x44, 0x65, 0x66, 0x69, 0x6e,
+	0x6c, 0x64, 0x22, 0xd7, 0x06, 0x0a, 0x0e, 0x53, 0x68, 0x69, 0x70, 0x44, 0x65, 0x66, 0x69, 0x6e,
 	0x69, 0x74, 0x69, 0x6f, 0x6e, 0x12, 0x0e, 0x0a, 0x02, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28,
 	0x09, 0x52, 0x02, 0x69, 0x64, 0x12, 0x12, 0x0a, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x02, 0x20,
 	0x01, 0x28, 0x09, 0x52, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x12, 0x20, 0x0a, 0x0b, 0x64, 0x65, 0x73,
@@ -6500,7 +6579,30 @@ var file_proto_spaceminer_v1_session_proto_rawDesc = []byte{
 	0x4d, 0x6f, 0x64, 0x65, 0x12, 0x36, 0x0a, 0x17, 0x69, 0x6e, 0x73, 0x75, 0x72, 0x61, 0x6e, 0x63,
 	0x65, 0x5f, 0x70, 0x72, 0x69, 0x63, 0x65, 0x5f, 0x70, 0x65, 0x72, 0x63, 0x65, 0x6e, 0x74, 0x18,
 	0x13, 0x20, 0x01, 0x28, 0x01, 0x52, 0x15, 0x69, 0x6e, 0x73, 0x75, 0x72, 0x61, 0x6e, 0x63, 0x65,
-	0x50, 0x72, 0x69, 0x63, 0x65, 0x50, 0x65, 0x72, 0x63, 0x65, 0x6e, 0x74, 0x22, 0x94, 0x03, 0x0a,
+	0x50, 0x72, 0x69, 0x63, 0x65, 0x50, 0x65, 0x72, 0x63, 0x65, 0x6e, 0x74, 0x12, 0x4f, 0x0a, 0x11,
+	0x76, 0x69, 0x73, 0x75, 0x61, 0x6c, 0x5f, 0x76, 0x61, 0x72, 0x69, 0x61, 0x74, 0x69, 0x6f, 0x6e,
+	0x73, 0x18, 0x14, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x22, 0x2e, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d,
+	0x69, 0x6e, 0x65, 0x72, 0x2e, 0x76, 0x31, 0x2e, 0x53, 0x68, 0x69, 0x70, 0x56, 0x69, 0x73, 0x75,
+	0x61, 0x6c, 0x56, 0x61, 0x72, 0x69, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x52, 0x10, 0x76, 0x69, 0x73,
+	0x75, 0x61, 0x6c, 0x56, 0x61, 0x72, 0x69, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x73, 0x12, 0x3d, 0x0a,
+	0x1b, 0x64, 0x65, 0x66, 0x61, 0x75, 0x6c, 0x74, 0x5f, 0x76, 0x69, 0x73, 0x75, 0x61, 0x6c, 0x5f,
+	0x76, 0x61, 0x72, 0x69, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x5f, 0x69, 0x64, 0x18, 0x15, 0x20, 0x01,
+	0x28, 0x09, 0x52, 0x18, 0x64, 0x65, 0x66, 0x61, 0x75, 0x6c, 0x74, 0x56, 0x69, 0x73, 0x75, 0x61,
+	0x6c, 0x56, 0x61, 0x72, 0x69, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x49, 0x64, 0x22, 0xdd, 0x01, 0x0a,
+	0x13, 0x53, 0x68, 0x69, 0x70, 0x56, 0x69, 0x73, 0x75, 0x61, 0x6c, 0x56, 0x61, 0x72, 0x69, 0x61,
+	0x74, 0x69, 0x6f, 0x6e, 0x12, 0x0e, 0x0a, 0x02, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09,
+	0x52, 0x02, 0x69, 0x64, 0x12, 0x12, 0x0a, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x02, 0x20, 0x01,
+	0x28, 0x09, 0x52, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x12, 0x5f, 0x0a, 0x0f, 0x73, 0x68, 0x61, 0x64,
+	0x65, 0x72, 0x5f, 0x75, 0x6e, 0x69, 0x66, 0x6f, 0x72, 0x6d, 0x73, 0x18, 0x03, 0x20, 0x03, 0x28,
+	0x0b, 0x32, 0x36, 0x2e, 0x73, 0x70, 0x61, 0x63, 0x65, 0x6d, 0x69, 0x6e, 0x65, 0x72, 0x2e, 0x76,
+	0x31, 0x2e, 0x53, 0x68, 0x69, 0x70, 0x56, 0x69, 0x73, 0x75, 0x61, 0x6c, 0x56, 0x61, 0x72, 0x69,
+	0x61, 0x74, 0x69, 0x6f, 0x6e, 0x2e, 0x53, 0x68, 0x61, 0x64, 0x65, 0x72, 0x55, 0x6e, 0x69, 0x66,
+	0x6f, 0x72, 0x6d, 0x73, 0x45, 0x6e, 0x74, 0x72, 0x79, 0x52, 0x0e, 0x73, 0x68, 0x61, 0x64, 0x65,
+	0x72, 0x55, 0x6e, 0x69, 0x66, 0x6f, 0x72, 0x6d, 0x73, 0x1a, 0x41, 0x0a, 0x13, 0x53, 0x68, 0x61,
+	0x64, 0x65, 0x72, 0x55, 0x6e, 0x69, 0x66, 0x6f, 0x72, 0x6d, 0x73, 0x45, 0x6e, 0x74, 0x72, 0x79,
+	0x12, 0x10, 0x0a, 0x03, 0x6b, 0x65, 0x79, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x03, 0x6b,
+	0x65, 0x79, 0x12, 0x14, 0x0a, 0x05, 0x76, 0x61, 0x6c, 0x75, 0x65, 0x18, 0x02, 0x20, 0x01, 0x28,
+	0x01, 0x52, 0x05, 0x76, 0x61, 0x6c, 0x75, 0x65, 0x3a, 0x02, 0x38, 0x01, 0x22, 0x94, 0x03, 0x0a,
 	0x0f, 0x42, 0x69, 0x6f, 0x6d, 0x65, 0x44, 0x65, 0x66, 0x69, 0x6e, 0x69, 0x74, 0x69, 0x6f, 0x6e,
 	0x12, 0x0e, 0x0a, 0x02, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x02, 0x69, 0x64,
 	0x12, 0x12, 0x0a, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x04,
@@ -7082,7 +7184,7 @@ func file_proto_spaceminer_v1_session_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_spaceminer_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_proto_spaceminer_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 75)
+var file_proto_spaceminer_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 77)
 var file_proto_spaceminer_v1_session_proto_goTypes = []interface{}{
 	(CoordinateKind)(0),              // 0: spaceminer.v1.CoordinateKind
 	(ProgressNotificationKind)(0),    // 1: spaceminer.v1.ProgressNotificationKind
@@ -7118,50 +7220,52 @@ var file_proto_spaceminer_v1_session_proto_goTypes = []interface{}{
 	(*Authenticated)(nil),            // 31: spaceminer.v1.Authenticated
 	(*PublicContentSnapshot)(nil),    // 32: spaceminer.v1.PublicContentSnapshot
 	(*ShipDefinition)(nil),           // 33: spaceminer.v1.ShipDefinition
-	(*BiomeDefinition)(nil),          // 34: spaceminer.v1.BiomeDefinition
-	(*AsteroidFamilyWeight)(nil),     // 35: spaceminer.v1.AsteroidFamilyWeight
-	(*WorldDefinition)(nil),          // 36: spaceminer.v1.WorldDefinition
-	(*AsteroidFamilyDefinition)(nil), // 37: spaceminer.v1.AsteroidFamilyDefinition
-	(*AsteroidDefinition)(nil),       // 38: spaceminer.v1.AsteroidDefinition
-	(*ResourceDefinition)(nil),       // 39: spaceminer.v1.ResourceDefinition
-	(*AchievementDefinition)(nil),    // 40: spaceminer.v1.AchievementDefinition
-	(*WorldSnapshot)(nil),            // 41: spaceminer.v1.WorldSnapshot
-	(*InputEnabled)(nil),             // 42: spaceminer.v1.InputEnabled
-	(*MovementUpdate)(nil),           // 43: spaceminer.v1.MovementUpdate
-	(*EntityLeft)(nil),               // 44: spaceminer.v1.EntityLeft
-	(*InterestSnapshot)(nil),         // 45: spaceminer.v1.InterestSnapshot
-	(*AsteroidState)(nil),            // 46: spaceminer.v1.AsteroidState
-	(*OrbitParameters)(nil),          // 47: spaceminer.v1.OrbitParameters
-	(*PlayerMiningState)(nil),        // 48: spaceminer.v1.PlayerMiningState
-	(*MiningUpdate)(nil),             // 49: spaceminer.v1.MiningUpdate
-	(*CargoItem)(nil),                // 50: spaceminer.v1.CargoItem
-	(*CargoUpdate)(nil),              // 51: spaceminer.v1.CargoUpdate
-	(*LootUpdate)(nil),               // 52: spaceminer.v1.LootUpdate
-	(*SellCargo)(nil),                // 53: spaceminer.v1.SellCargo
-	(*AccountProgression)(nil),       // 54: spaceminer.v1.AccountProgression
-	(*AccountStatistics)(nil),        // 55: spaceminer.v1.AccountStatistics
-	(*OwnedShip)(nil),                // 56: spaceminer.v1.OwnedShip
-	(*AchievementProgress)(nil),      // 57: spaceminer.v1.AchievementProgress
-	(*StationState)(nil),             // 58: spaceminer.v1.StationState
-	(*ExpeditionSummary)(nil),        // 59: spaceminer.v1.ExpeditionSummary
-	(*ChatPermissions)(nil),          // 60: spaceminer.v1.ChatPermissions
-	(*SaleResult)(nil),               // 61: spaceminer.v1.SaleResult
-	(*PurchaseResult)(nil),           // 62: spaceminer.v1.PurchaseResult
-	(*ShipSelectionResult)(nil),      // 63: spaceminer.v1.ShipSelectionResult
-	(*PublicProfile)(nil),            // 64: spaceminer.v1.PublicProfile
-	(*LeaderboardRank)(nil),          // 65: spaceminer.v1.LeaderboardRank
-	(*Leaderboard)(nil),              // 66: spaceminer.v1.Leaderboard
-	(*ChatMessage)(nil),              // 67: spaceminer.v1.ChatMessage
-	(*ChatHistory)(nil),              // 68: spaceminer.v1.ChatHistory
-	(*ChatRejected)(nil),             // 69: spaceminer.v1.ChatRejected
-	(*ActiveMute)(nil),               // 70: spaceminer.v1.ActiveMute
-	(*ActiveMutes)(nil),              // 71: spaceminer.v1.ActiveMutes
-	(*ExplorationTile)(nil),          // 72: spaceminer.v1.ExplorationTile
-	(*SavedCoordinate)(nil),          // 73: spaceminer.v1.SavedCoordinate
-	(*PersonalMap)(nil),              // 74: spaceminer.v1.PersonalMap
-	(*MiningCommandRejected)(nil),    // 75: spaceminer.v1.MiningCommandRejected
-	(*AsteroidFieldGeneration)(nil),  // 76: spaceminer.v1.AsteroidFieldGeneration
-	(*DeleteCoordinate)(nil),         // 77: spaceminer.v1.DeleteCoordinate
+	(*ShipVisualVariation)(nil),      // 34: spaceminer.v1.ShipVisualVariation
+	(*BiomeDefinition)(nil),          // 35: spaceminer.v1.BiomeDefinition
+	(*AsteroidFamilyWeight)(nil),     // 36: spaceminer.v1.AsteroidFamilyWeight
+	(*WorldDefinition)(nil),          // 37: spaceminer.v1.WorldDefinition
+	(*AsteroidFamilyDefinition)(nil), // 38: spaceminer.v1.AsteroidFamilyDefinition
+	(*AsteroidDefinition)(nil),       // 39: spaceminer.v1.AsteroidDefinition
+	(*ResourceDefinition)(nil),       // 40: spaceminer.v1.ResourceDefinition
+	(*AchievementDefinition)(nil),    // 41: spaceminer.v1.AchievementDefinition
+	(*WorldSnapshot)(nil),            // 42: spaceminer.v1.WorldSnapshot
+	(*InputEnabled)(nil),             // 43: spaceminer.v1.InputEnabled
+	(*MovementUpdate)(nil),           // 44: spaceminer.v1.MovementUpdate
+	(*EntityLeft)(nil),               // 45: spaceminer.v1.EntityLeft
+	(*InterestSnapshot)(nil),         // 46: spaceminer.v1.InterestSnapshot
+	(*AsteroidState)(nil),            // 47: spaceminer.v1.AsteroidState
+	(*OrbitParameters)(nil),          // 48: spaceminer.v1.OrbitParameters
+	(*PlayerMiningState)(nil),        // 49: spaceminer.v1.PlayerMiningState
+	(*MiningUpdate)(nil),             // 50: spaceminer.v1.MiningUpdate
+	(*CargoItem)(nil),                // 51: spaceminer.v1.CargoItem
+	(*CargoUpdate)(nil),              // 52: spaceminer.v1.CargoUpdate
+	(*LootUpdate)(nil),               // 53: spaceminer.v1.LootUpdate
+	(*SellCargo)(nil),                // 54: spaceminer.v1.SellCargo
+	(*AccountProgression)(nil),       // 55: spaceminer.v1.AccountProgression
+	(*AccountStatistics)(nil),        // 56: spaceminer.v1.AccountStatistics
+	(*OwnedShip)(nil),                // 57: spaceminer.v1.OwnedShip
+	(*AchievementProgress)(nil),      // 58: spaceminer.v1.AchievementProgress
+	(*StationState)(nil),             // 59: spaceminer.v1.StationState
+	(*ExpeditionSummary)(nil),        // 60: spaceminer.v1.ExpeditionSummary
+	(*ChatPermissions)(nil),          // 61: spaceminer.v1.ChatPermissions
+	(*SaleResult)(nil),               // 62: spaceminer.v1.SaleResult
+	(*PurchaseResult)(nil),           // 63: spaceminer.v1.PurchaseResult
+	(*ShipSelectionResult)(nil),      // 64: spaceminer.v1.ShipSelectionResult
+	(*PublicProfile)(nil),            // 65: spaceminer.v1.PublicProfile
+	(*LeaderboardRank)(nil),          // 66: spaceminer.v1.LeaderboardRank
+	(*Leaderboard)(nil),              // 67: spaceminer.v1.Leaderboard
+	(*ChatMessage)(nil),              // 68: spaceminer.v1.ChatMessage
+	(*ChatHistory)(nil),              // 69: spaceminer.v1.ChatHistory
+	(*ChatRejected)(nil),             // 70: spaceminer.v1.ChatRejected
+	(*ActiveMute)(nil),               // 71: spaceminer.v1.ActiveMute
+	(*ActiveMutes)(nil),              // 72: spaceminer.v1.ActiveMutes
+	(*ExplorationTile)(nil),          // 73: spaceminer.v1.ExplorationTile
+	(*SavedCoordinate)(nil),          // 74: spaceminer.v1.SavedCoordinate
+	(*PersonalMap)(nil),              // 75: spaceminer.v1.PersonalMap
+	(*MiningCommandRejected)(nil),    // 76: spaceminer.v1.MiningCommandRejected
+	(*AsteroidFieldGeneration)(nil),  // 77: spaceminer.v1.AsteroidFieldGeneration
+	(*DeleteCoordinate)(nil),         // 78: spaceminer.v1.DeleteCoordinate
+	nil,                              // 79: spaceminer.v1.ShipVisualVariation.ShaderUniformsEntry
 }
 var file_proto_spaceminer_v1_session_proto_depIdxs = []int32{
 	4,   // 0: spaceminer.v1.ClientEnvelope.hello:type_name -> spaceminer.v1.ClientHello
@@ -7170,7 +7274,7 @@ var file_proto_spaceminer_v1_session_proto_depIdxs = []int32{
 	16,  // 3: spaceminer.v1.ClientEnvelope.select_target:type_name -> spaceminer.v1.SelectTarget
 	17,  // 4: spaceminer.v1.ClientEnvelope.start_mining:type_name -> spaceminer.v1.StartMining
 	18,  // 5: spaceminer.v1.ClientEnvelope.stop_mining:type_name -> spaceminer.v1.StopMining
-	53,  // 6: spaceminer.v1.ClientEnvelope.sell_cargo:type_name -> spaceminer.v1.SellCargo
+	54,  // 6: spaceminer.v1.ClientEnvelope.sell_cargo:type_name -> spaceminer.v1.SellCargo
 	15,  // 7: spaceminer.v1.ClientEnvelope.save_coordinate:type_name -> spaceminer.v1.SaveCoordinate
 	21,  // 8: spaceminer.v1.ClientEnvelope.purchase_ship:type_name -> spaceminer.v1.PurchaseShip
 	22,  // 9: spaceminer.v1.ClientEnvelope.select_ship:type_name -> spaceminer.v1.SelectShip
@@ -7185,91 +7289,93 @@ var file_proto_spaceminer_v1_session_proto_depIdxs = []int32{
 	6,   // 18: spaceminer.v1.ClientEnvelope.steam_auth:type_name -> spaceminer.v1.SteamAuth
 	19,  // 19: spaceminer.v1.ClientEnvelope.safe_logout:type_name -> spaceminer.v1.SafeLogout
 	20,  // 20: spaceminer.v1.ClientEnvelope.get_station_state:type_name -> spaceminer.v1.GetStationState
-	77,  // 21: spaceminer.v1.ClientEnvelope.delete_coordinate:type_name -> spaceminer.v1.DeleteCoordinate
+	78,  // 21: spaceminer.v1.ClientEnvelope.delete_coordinate:type_name -> spaceminer.v1.DeleteCoordinate
 	7,   // 22: spaceminer.v1.MoveTo.destination:type_name -> spaceminer.v1.QuantizedPoint
 	7,   // 23: spaceminer.v1.SaveCoordinate.coordinate:type_name -> spaceminer.v1.QuantizedPoint
 	0,   // 24: spaceminer.v1.SaveCoordinate.kind:type_name -> spaceminer.v1.CoordinateKind
 	30,  // 25: spaceminer.v1.ServerEnvelope.handshake_rejected:type_name -> spaceminer.v1.HandshakeRejected
 	31,  // 26: spaceminer.v1.ServerEnvelope.authenticated:type_name -> spaceminer.v1.Authenticated
 	32,  // 27: spaceminer.v1.ServerEnvelope.public_content:type_name -> spaceminer.v1.PublicContentSnapshot
-	41,  // 28: spaceminer.v1.ServerEnvelope.world:type_name -> spaceminer.v1.WorldSnapshot
-	42,  // 29: spaceminer.v1.ServerEnvelope.input_enabled:type_name -> spaceminer.v1.InputEnabled
-	43,  // 30: spaceminer.v1.ServerEnvelope.movement:type_name -> spaceminer.v1.MovementUpdate
-	44,  // 31: spaceminer.v1.ServerEnvelope.entity_left:type_name -> spaceminer.v1.EntityLeft
-	45,  // 32: spaceminer.v1.ServerEnvelope.interest_snapshot:type_name -> spaceminer.v1.InterestSnapshot
-	46,  // 33: spaceminer.v1.ServerEnvelope.asteroid:type_name -> spaceminer.v1.AsteroidState
-	48,  // 34: spaceminer.v1.ServerEnvelope.player_mining:type_name -> spaceminer.v1.PlayerMiningState
-	49,  // 35: spaceminer.v1.ServerEnvelope.mining:type_name -> spaceminer.v1.MiningUpdate
-	51,  // 36: spaceminer.v1.ServerEnvelope.cargo:type_name -> spaceminer.v1.CargoUpdate
-	52,  // 37: spaceminer.v1.ServerEnvelope.loot:type_name -> spaceminer.v1.LootUpdate
-	54,  // 38: spaceminer.v1.ServerEnvelope.progression:type_name -> spaceminer.v1.AccountProgression
-	61,  // 39: spaceminer.v1.ServerEnvelope.sale_result:type_name -> spaceminer.v1.SaleResult
-	74,  // 40: spaceminer.v1.ServerEnvelope.personal_map:type_name -> spaceminer.v1.PersonalMap
-	62,  // 41: spaceminer.v1.ServerEnvelope.purchase_result:type_name -> spaceminer.v1.PurchaseResult
-	63,  // 42: spaceminer.v1.ServerEnvelope.ship_selection_result:type_name -> spaceminer.v1.ShipSelectionResult
-	64,  // 43: spaceminer.v1.ServerEnvelope.profile:type_name -> spaceminer.v1.PublicProfile
-	66,  // 44: spaceminer.v1.ServerEnvelope.leaderboard:type_name -> spaceminer.v1.Leaderboard
-	68,  // 45: spaceminer.v1.ServerEnvelope.chat_history:type_name -> spaceminer.v1.ChatHistory
-	67,  // 46: spaceminer.v1.ServerEnvelope.chat_message:type_name -> spaceminer.v1.ChatMessage
-	69,  // 47: spaceminer.v1.ServerEnvelope.chat_rejected:type_name -> spaceminer.v1.ChatRejected
-	71,  // 48: spaceminer.v1.ServerEnvelope.active_mutes:type_name -> spaceminer.v1.ActiveMutes
+	42,  // 28: spaceminer.v1.ServerEnvelope.world:type_name -> spaceminer.v1.WorldSnapshot
+	43,  // 29: spaceminer.v1.ServerEnvelope.input_enabled:type_name -> spaceminer.v1.InputEnabled
+	44,  // 30: spaceminer.v1.ServerEnvelope.movement:type_name -> spaceminer.v1.MovementUpdate
+	45,  // 31: spaceminer.v1.ServerEnvelope.entity_left:type_name -> spaceminer.v1.EntityLeft
+	46,  // 32: spaceminer.v1.ServerEnvelope.interest_snapshot:type_name -> spaceminer.v1.InterestSnapshot
+	47,  // 33: spaceminer.v1.ServerEnvelope.asteroid:type_name -> spaceminer.v1.AsteroidState
+	49,  // 34: spaceminer.v1.ServerEnvelope.player_mining:type_name -> spaceminer.v1.PlayerMiningState
+	50,  // 35: spaceminer.v1.ServerEnvelope.mining:type_name -> spaceminer.v1.MiningUpdate
+	52,  // 36: spaceminer.v1.ServerEnvelope.cargo:type_name -> spaceminer.v1.CargoUpdate
+	53,  // 37: spaceminer.v1.ServerEnvelope.loot:type_name -> spaceminer.v1.LootUpdate
+	55,  // 38: spaceminer.v1.ServerEnvelope.progression:type_name -> spaceminer.v1.AccountProgression
+	62,  // 39: spaceminer.v1.ServerEnvelope.sale_result:type_name -> spaceminer.v1.SaleResult
+	75,  // 40: spaceminer.v1.ServerEnvelope.personal_map:type_name -> spaceminer.v1.PersonalMap
+	63,  // 41: spaceminer.v1.ServerEnvelope.purchase_result:type_name -> spaceminer.v1.PurchaseResult
+	64,  // 42: spaceminer.v1.ServerEnvelope.ship_selection_result:type_name -> spaceminer.v1.ShipSelectionResult
+	65,  // 43: spaceminer.v1.ServerEnvelope.profile:type_name -> spaceminer.v1.PublicProfile
+	67,  // 44: spaceminer.v1.ServerEnvelope.leaderboard:type_name -> spaceminer.v1.Leaderboard
+	69,  // 45: spaceminer.v1.ServerEnvelope.chat_history:type_name -> spaceminer.v1.ChatHistory
+	68,  // 46: spaceminer.v1.ServerEnvelope.chat_message:type_name -> spaceminer.v1.ChatMessage
+	70,  // 47: spaceminer.v1.ServerEnvelope.chat_rejected:type_name -> spaceminer.v1.ChatRejected
+	72,  // 48: spaceminer.v1.ServerEnvelope.active_mutes:type_name -> spaceminer.v1.ActiveMutes
 	26,  // 49: spaceminer.v1.ServerEnvelope.safe_logout_result:type_name -> spaceminer.v1.SafeLogoutResult
 	28,  // 50: spaceminer.v1.ServerEnvelope.recovery_started:type_name -> spaceminer.v1.RecoveryStarted
 	29,  // 51: spaceminer.v1.ServerEnvelope.recovery_snapshot:type_name -> spaceminer.v1.RecoverySnapshot
 	27,  // 52: spaceminer.v1.ServerEnvelope.progress_notification:type_name -> spaceminer.v1.ProgressNotification
-	58,  // 53: spaceminer.v1.ServerEnvelope.station_state:type_name -> spaceminer.v1.StationState
-	59,  // 54: spaceminer.v1.ServerEnvelope.expedition_summary:type_name -> spaceminer.v1.ExpeditionSummary
-	60,  // 55: spaceminer.v1.ServerEnvelope.chat_permissions:type_name -> spaceminer.v1.ChatPermissions
-	75,  // 56: spaceminer.v1.ServerEnvelope.mining_command_rejected:type_name -> spaceminer.v1.MiningCommandRejected
+	59,  // 53: spaceminer.v1.ServerEnvelope.station_state:type_name -> spaceminer.v1.StationState
+	60,  // 54: spaceminer.v1.ServerEnvelope.expedition_summary:type_name -> spaceminer.v1.ExpeditionSummary
+	61,  // 55: spaceminer.v1.ServerEnvelope.chat_permissions:type_name -> spaceminer.v1.ChatPermissions
+	76,  // 56: spaceminer.v1.ServerEnvelope.mining_command_rejected:type_name -> spaceminer.v1.MiningCommandRejected
 	1,   // 57: spaceminer.v1.ProgressNotification.kind:type_name -> spaceminer.v1.ProgressNotificationKind
-	45,  // 58: spaceminer.v1.RecoverySnapshot.interest:type_name -> spaceminer.v1.InterestSnapshot
-	48,  // 59: spaceminer.v1.RecoverySnapshot.player_mining:type_name -> spaceminer.v1.PlayerMiningState
-	51,  // 60: spaceminer.v1.RecoverySnapshot.cargo:type_name -> spaceminer.v1.CargoUpdate
-	54,  // 61: spaceminer.v1.RecoverySnapshot.progression:type_name -> spaceminer.v1.AccountProgression
-	74,  // 62: spaceminer.v1.RecoverySnapshot.personal_map:type_name -> spaceminer.v1.PersonalMap
+	46,  // 58: spaceminer.v1.RecoverySnapshot.interest:type_name -> spaceminer.v1.InterestSnapshot
+	49,  // 59: spaceminer.v1.RecoverySnapshot.player_mining:type_name -> spaceminer.v1.PlayerMiningState
+	52,  // 60: spaceminer.v1.RecoverySnapshot.cargo:type_name -> spaceminer.v1.CargoUpdate
+	55,  // 61: spaceminer.v1.RecoverySnapshot.progression:type_name -> spaceminer.v1.AccountProgression
+	75,  // 62: spaceminer.v1.RecoverySnapshot.personal_map:type_name -> spaceminer.v1.PersonalMap
 	33,  // 63: spaceminer.v1.PublicContentSnapshot.ships:type_name -> spaceminer.v1.ShipDefinition
-	34,  // 64: spaceminer.v1.PublicContentSnapshot.biomes:type_name -> spaceminer.v1.BiomeDefinition
-	37,  // 65: spaceminer.v1.PublicContentSnapshot.asteroid_families:type_name -> spaceminer.v1.AsteroidFamilyDefinition
-	39,  // 66: spaceminer.v1.PublicContentSnapshot.resources:type_name -> spaceminer.v1.ResourceDefinition
-	40,  // 67: spaceminer.v1.PublicContentSnapshot.achievements:type_name -> spaceminer.v1.AchievementDefinition
-	38,  // 68: spaceminer.v1.PublicContentSnapshot.asteroids:type_name -> spaceminer.v1.AsteroidDefinition
-	36,  // 69: spaceminer.v1.PublicContentSnapshot.world:type_name -> spaceminer.v1.WorldDefinition
-	35,  // 70: spaceminer.v1.BiomeDefinition.asteroid_families:type_name -> spaceminer.v1.AsteroidFamilyWeight
-	7,   // 71: spaceminer.v1.WorldDefinition.station:type_name -> spaceminer.v1.QuantizedPoint
-	76,  // 72: spaceminer.v1.WorldDefinition.asteroid_field_generation:type_name -> spaceminer.v1.AsteroidFieldGeneration
-	36,  // 73: spaceminer.v1.WorldSnapshot.world:type_name -> spaceminer.v1.WorldDefinition
-	7,   // 74: spaceminer.v1.MovementUpdate.start:type_name -> spaceminer.v1.QuantizedPoint
-	7,   // 75: spaceminer.v1.MovementUpdate.destination:type_name -> spaceminer.v1.QuantizedPoint
-	2,   // 76: spaceminer.v1.MovementUpdate.travel_mode:type_name -> spaceminer.v1.TravelMode
-	43,  // 77: spaceminer.v1.InterestSnapshot.entities:type_name -> spaceminer.v1.MovementUpdate
-	46,  // 78: spaceminer.v1.InterestSnapshot.asteroids:type_name -> spaceminer.v1.AsteroidState
-	49,  // 79: spaceminer.v1.InterestSnapshot.mining:type_name -> spaceminer.v1.MiningUpdate
-	7,   // 80: spaceminer.v1.AsteroidState.position:type_name -> spaceminer.v1.QuantizedPoint
-	47,  // 81: spaceminer.v1.AsteroidState.orbit:type_name -> spaceminer.v1.OrbitParameters
-	7,   // 82: spaceminer.v1.OrbitParameters.center:type_name -> spaceminer.v1.QuantizedPoint
-	50,  // 83: spaceminer.v1.CargoUpdate.items:type_name -> spaceminer.v1.CargoItem
-	50,  // 84: spaceminer.v1.LootUpdate.extracted:type_name -> spaceminer.v1.CargoItem
-	55,  // 85: spaceminer.v1.OwnedShip.statistics:type_name -> spaceminer.v1.AccountStatistics
-	56,  // 86: spaceminer.v1.StationState.owned_ships:type_name -> spaceminer.v1.OwnedShip
-	55,  // 87: spaceminer.v1.StationState.statistics:type_name -> spaceminer.v1.AccountStatistics
-	57,  // 88: spaceminer.v1.StationState.achievement_progress:type_name -> spaceminer.v1.AchievementProgress
-	50,  // 89: spaceminer.v1.ExpeditionSummary.cargo:type_name -> spaceminer.v1.CargoItem
-	55,  // 90: spaceminer.v1.ExpeditionSummary.account_statistics:type_name -> spaceminer.v1.AccountStatistics
-	55,  // 91: spaceminer.v1.ExpeditionSummary.ship_statistics:type_name -> spaceminer.v1.AccountStatistics
-	57,  // 92: spaceminer.v1.ExpeditionSummary.achievement_progress:type_name -> spaceminer.v1.AchievementProgress
-	65,  // 93: spaceminer.v1.Leaderboard.ranks:type_name -> spaceminer.v1.LeaderboardRank
-	67,  // 94: spaceminer.v1.ChatHistory.messages:type_name -> spaceminer.v1.ChatMessage
-	70,  // 95: spaceminer.v1.ActiveMutes.mutes:type_name -> spaceminer.v1.ActiveMute
-	7,   // 96: spaceminer.v1.SavedCoordinate.coordinate:type_name -> spaceminer.v1.QuantizedPoint
-	72,  // 97: spaceminer.v1.PersonalMap.revealed_tiles:type_name -> spaceminer.v1.ExplorationTile
-	73,  // 98: spaceminer.v1.PersonalMap.destinations:type_name -> spaceminer.v1.SavedCoordinate
-	73,  // 99: spaceminer.v1.PersonalMap.markers:type_name -> spaceminer.v1.SavedCoordinate
-	0,   // 100: spaceminer.v1.DeleteCoordinate.kind:type_name -> spaceminer.v1.CoordinateKind
-	101, // [101:101] is the sub-list for method output_type
-	101, // [101:101] is the sub-list for method input_type
-	101, // [101:101] is the sub-list for extension type_name
-	101, // [101:101] is the sub-list for extension extendee
-	0,   // [0:101] is the sub-list for field type_name
+	35,  // 64: spaceminer.v1.PublicContentSnapshot.biomes:type_name -> spaceminer.v1.BiomeDefinition
+	38,  // 65: spaceminer.v1.PublicContentSnapshot.asteroid_families:type_name -> spaceminer.v1.AsteroidFamilyDefinition
+	40,  // 66: spaceminer.v1.PublicContentSnapshot.resources:type_name -> spaceminer.v1.ResourceDefinition
+	41,  // 67: spaceminer.v1.PublicContentSnapshot.achievements:type_name -> spaceminer.v1.AchievementDefinition
+	39,  // 68: spaceminer.v1.PublicContentSnapshot.asteroids:type_name -> spaceminer.v1.AsteroidDefinition
+	37,  // 69: spaceminer.v1.PublicContentSnapshot.world:type_name -> spaceminer.v1.WorldDefinition
+	34,  // 70: spaceminer.v1.ShipDefinition.visual_variations:type_name -> spaceminer.v1.ShipVisualVariation
+	79,  // 71: spaceminer.v1.ShipVisualVariation.shader_uniforms:type_name -> spaceminer.v1.ShipVisualVariation.ShaderUniformsEntry
+	36,  // 72: spaceminer.v1.BiomeDefinition.asteroid_families:type_name -> spaceminer.v1.AsteroidFamilyWeight
+	7,   // 73: spaceminer.v1.WorldDefinition.station:type_name -> spaceminer.v1.QuantizedPoint
+	77,  // 74: spaceminer.v1.WorldDefinition.asteroid_field_generation:type_name -> spaceminer.v1.AsteroidFieldGeneration
+	37,  // 75: spaceminer.v1.WorldSnapshot.world:type_name -> spaceminer.v1.WorldDefinition
+	7,   // 76: spaceminer.v1.MovementUpdate.start:type_name -> spaceminer.v1.QuantizedPoint
+	7,   // 77: spaceminer.v1.MovementUpdate.destination:type_name -> spaceminer.v1.QuantizedPoint
+	2,   // 78: spaceminer.v1.MovementUpdate.travel_mode:type_name -> spaceminer.v1.TravelMode
+	44,  // 79: spaceminer.v1.InterestSnapshot.entities:type_name -> spaceminer.v1.MovementUpdate
+	47,  // 80: spaceminer.v1.InterestSnapshot.asteroids:type_name -> spaceminer.v1.AsteroidState
+	50,  // 81: spaceminer.v1.InterestSnapshot.mining:type_name -> spaceminer.v1.MiningUpdate
+	7,   // 82: spaceminer.v1.AsteroidState.position:type_name -> spaceminer.v1.QuantizedPoint
+	48,  // 83: spaceminer.v1.AsteroidState.orbit:type_name -> spaceminer.v1.OrbitParameters
+	7,   // 84: spaceminer.v1.OrbitParameters.center:type_name -> spaceminer.v1.QuantizedPoint
+	51,  // 85: spaceminer.v1.CargoUpdate.items:type_name -> spaceminer.v1.CargoItem
+	51,  // 86: spaceminer.v1.LootUpdate.extracted:type_name -> spaceminer.v1.CargoItem
+	56,  // 87: spaceminer.v1.OwnedShip.statistics:type_name -> spaceminer.v1.AccountStatistics
+	57,  // 88: spaceminer.v1.StationState.owned_ships:type_name -> spaceminer.v1.OwnedShip
+	56,  // 89: spaceminer.v1.StationState.statistics:type_name -> spaceminer.v1.AccountStatistics
+	58,  // 90: spaceminer.v1.StationState.achievement_progress:type_name -> spaceminer.v1.AchievementProgress
+	51,  // 91: spaceminer.v1.ExpeditionSummary.cargo:type_name -> spaceminer.v1.CargoItem
+	56,  // 92: spaceminer.v1.ExpeditionSummary.account_statistics:type_name -> spaceminer.v1.AccountStatistics
+	56,  // 93: spaceminer.v1.ExpeditionSummary.ship_statistics:type_name -> spaceminer.v1.AccountStatistics
+	58,  // 94: spaceminer.v1.ExpeditionSummary.achievement_progress:type_name -> spaceminer.v1.AchievementProgress
+	66,  // 95: spaceminer.v1.Leaderboard.ranks:type_name -> spaceminer.v1.LeaderboardRank
+	68,  // 96: spaceminer.v1.ChatHistory.messages:type_name -> spaceminer.v1.ChatMessage
+	71,  // 97: spaceminer.v1.ActiveMutes.mutes:type_name -> spaceminer.v1.ActiveMute
+	7,   // 98: spaceminer.v1.SavedCoordinate.coordinate:type_name -> spaceminer.v1.QuantizedPoint
+	73,  // 99: spaceminer.v1.PersonalMap.revealed_tiles:type_name -> spaceminer.v1.ExplorationTile
+	74,  // 100: spaceminer.v1.PersonalMap.destinations:type_name -> spaceminer.v1.SavedCoordinate
+	74,  // 101: spaceminer.v1.PersonalMap.markers:type_name -> spaceminer.v1.SavedCoordinate
+	0,   // 102: spaceminer.v1.DeleteCoordinate.kind:type_name -> spaceminer.v1.CoordinateKind
+	103, // [103:103] is the sub-list for method output_type
+	103, // [103:103] is the sub-list for method input_type
+	103, // [103:103] is the sub-list for extension type_name
+	103, // [103:103] is the sub-list for extension extendee
+	0,   // [0:103] is the sub-list for field type_name
 }
 
 func init() { file_proto_spaceminer_v1_session_proto_init() }
@@ -7651,7 +7757,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[31].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*BiomeDefinition); i {
+			switch v := v.(*ShipVisualVariation); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7663,7 +7769,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[32].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*AsteroidFamilyWeight); i {
+			switch v := v.(*BiomeDefinition); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7675,7 +7781,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[33].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*WorldDefinition); i {
+			switch v := v.(*AsteroidFamilyWeight); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7687,7 +7793,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[34].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*AsteroidFamilyDefinition); i {
+			switch v := v.(*WorldDefinition); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7699,7 +7805,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[35].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*AsteroidDefinition); i {
+			switch v := v.(*AsteroidFamilyDefinition); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7711,7 +7817,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[36].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ResourceDefinition); i {
+			switch v := v.(*AsteroidDefinition); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7723,7 +7829,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[37].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*AchievementDefinition); i {
+			switch v := v.(*ResourceDefinition); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7735,7 +7841,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[38].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*WorldSnapshot); i {
+			switch v := v.(*AchievementDefinition); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7747,7 +7853,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[39].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*InputEnabled); i {
+			switch v := v.(*WorldSnapshot); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7759,7 +7865,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[40].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*MovementUpdate); i {
+			switch v := v.(*InputEnabled); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7771,7 +7877,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[41].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*EntityLeft); i {
+			switch v := v.(*MovementUpdate); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7783,7 +7889,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[42].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*InterestSnapshot); i {
+			switch v := v.(*EntityLeft); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7795,7 +7901,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[43].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*AsteroidState); i {
+			switch v := v.(*InterestSnapshot); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7807,7 +7913,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[44].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*OrbitParameters); i {
+			switch v := v.(*AsteroidState); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7819,7 +7925,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[45].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*PlayerMiningState); i {
+			switch v := v.(*OrbitParameters); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7831,7 +7937,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[46].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*MiningUpdate); i {
+			switch v := v.(*PlayerMiningState); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7843,7 +7949,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[47].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*CargoItem); i {
+			switch v := v.(*MiningUpdate); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7855,7 +7961,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[48].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*CargoUpdate); i {
+			switch v := v.(*CargoItem); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7867,7 +7973,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[49].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*LootUpdate); i {
+			switch v := v.(*CargoUpdate); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7879,7 +7985,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[50].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*SellCargo); i {
+			switch v := v.(*LootUpdate); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7891,7 +7997,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[51].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*AccountProgression); i {
+			switch v := v.(*SellCargo); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7903,7 +8009,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[52].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*AccountStatistics); i {
+			switch v := v.(*AccountProgression); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7915,7 +8021,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[53].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*OwnedShip); i {
+			switch v := v.(*AccountStatistics); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7927,7 +8033,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[54].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*AchievementProgress); i {
+			switch v := v.(*OwnedShip); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7939,7 +8045,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[55].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*StationState); i {
+			switch v := v.(*AchievementProgress); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7951,7 +8057,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[56].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ExpeditionSummary); i {
+			switch v := v.(*StationState); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7963,7 +8069,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[57].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ChatPermissions); i {
+			switch v := v.(*ExpeditionSummary); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7975,7 +8081,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[58].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*SaleResult); i {
+			switch v := v.(*ChatPermissions); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7987,7 +8093,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[59].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*PurchaseResult); i {
+			switch v := v.(*SaleResult); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -7999,7 +8105,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[60].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ShipSelectionResult); i {
+			switch v := v.(*PurchaseResult); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8011,7 +8117,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[61].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*PublicProfile); i {
+			switch v := v.(*ShipSelectionResult); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8023,7 +8129,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[62].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*LeaderboardRank); i {
+			switch v := v.(*PublicProfile); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8035,7 +8141,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[63].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*Leaderboard); i {
+			switch v := v.(*LeaderboardRank); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8047,7 +8153,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[64].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ChatMessage); i {
+			switch v := v.(*Leaderboard); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8059,7 +8165,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[65].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ChatHistory); i {
+			switch v := v.(*ChatMessage); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8071,7 +8177,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[66].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ChatRejected); i {
+			switch v := v.(*ChatHistory); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8083,7 +8189,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[67].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ActiveMute); i {
+			switch v := v.(*ChatRejected); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8095,7 +8201,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[68].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ActiveMutes); i {
+			switch v := v.(*ActiveMute); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8107,7 +8213,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[69].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ExplorationTile); i {
+			switch v := v.(*ActiveMutes); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8119,7 +8225,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[70].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*SavedCoordinate); i {
+			switch v := v.(*ExplorationTile); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8131,7 +8237,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[71].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*PersonalMap); i {
+			switch v := v.(*SavedCoordinate); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8143,7 +8249,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[72].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*MiningCommandRejected); i {
+			switch v := v.(*PersonalMap); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8155,7 +8261,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[73].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*AsteroidFieldGeneration); i {
+			switch v := v.(*MiningCommandRejected); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -8167,6 +8273,18 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			}
 		}
 		file_proto_spaceminer_v1_session_proto_msgTypes[74].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*AsteroidFieldGeneration); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_proto_spaceminer_v1_session_proto_msgTypes[75].Exporter = func(v interface{}, i int) interface{} {
 			switch v := v.(*DeleteCoordinate); i {
 			case 0:
 				return &v.state
@@ -8243,7 +8361,7 @@ func file_proto_spaceminer_v1_session_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: file_proto_spaceminer_v1_session_proto_rawDesc,
 			NumEnums:      3,
-			NumMessages:   75,
+			NumMessages:   77,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -739,7 +739,8 @@ func TestShipPurchaseSelectionAndSocialQueriesUseAuthoritativeWorldState(t *test
 	if err = os.WriteFile(filepath.Join(source, "public/ships/scout.toml"), []byte(scout), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	locked := strings.ReplaceAll(scout, `id = "scout"`, `id = "locked"`) + "required_achievement_id = \"first_haul\"\n"
+	locked := strings.ReplaceAll(scout, `id = "scout"`, `id = "locked"`)
+	locked = strings.Replace(locked, "[[visual_variation]]", "required_achievement_id = \"first_haul\"\n\n[[visual_variation]]", 1)
 	if err = os.WriteFile(filepath.Join(source, "public/ships/locked.toml"), []byte(locked), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -523,7 +523,15 @@ func mapPersonalMap(value *spaceminerpb.PersonalMap) exploration.Map {
 func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicContent {
 	result := session.PublicContent{Version: value.Version, World: mapWorldDefinition(value.World)}
 	for _, v := range value.Ships {
-		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementId, InsuranceMode: v.InsuranceMode, InsurancePricePercent: v.InsurancePricePercent})
+		ship := session.ShipDefinition{ID: v.Id, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementId, InsuranceMode: v.InsuranceMode, InsurancePricePercent: v.InsurancePricePercent, DefaultVisualVariationID: v.DefaultVisualVariationId}
+		for _, variation := range v.VisualVariations {
+			uniforms := make(map[string]float64, len(variation.ShaderUniforms))
+			for name, number := range variation.ShaderUniforms {
+				uniforms[name] = number
+			}
+			ship.VisualVariations = append(ship.VisualVariations, session.ShipVisualVariation{ID: variation.Id, Name: variation.Name, ShaderUniforms: uniforms})
+		}
+		result.Ships = append(result.Ships, ship)
 	}
 	for _, v := range value.Biomes {
 		biome := session.BiomeDefinition{ID: v.Id, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}

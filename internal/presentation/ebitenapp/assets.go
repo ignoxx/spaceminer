@@ -97,6 +97,7 @@ type assetRuntime struct {
 	rotatingSprites  map[string]*rotatingSprite
 	asteroidUniforms map[asteroidUniformKey]map[string]any
 	asteroidSurfaces map[asteroidSurfaceKey]*ebiten.Image
+	shipSurfaces     map[shipSurfaceKey]*ebiten.Image
 }
 
 func newAssetRuntime(root string) *assetRuntime {
@@ -106,6 +107,7 @@ func newAssetRuntime(root string) *assetRuntime {
 		rotatingSprites:  map[string]*rotatingSprite{},
 		asteroidUniforms: map[asteroidUniformKey]map[string]any{},
 		asteroidSurfaces: map[asteroidSurfaceKey]*ebiten.Image{},
+		shipSurfaces:     map[shipSurfaceKey]*ebiten.Image{},
 	}
 	r.fonts = newFontRuntime(root)
 	r.fonts.report = r.report

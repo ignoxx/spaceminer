@@ -81,20 +81,32 @@ func TestAuthoredPlaceholderTrancheExercisesHorizontalProgression(t *testing.T) 
 	}
 }
 
-func TestAuthoredProvisionalShipsShareStarterArt(t *testing.T) {
+func TestAuthoredProvisionalShipsUseRoleSpecificArtAndPalettes(t *testing.T) {
 	snapshot := loadAuthoredContent(t)
 	ships := make(map[string]Ship, len(snapshot.Public().Ships))
 	for _, ship := range snapshot.Public().Ships {
 		ships[ship.ID] = ship
 	}
-	for _, id := range []string{"starter", "prototype_scout", "prototype_hauler", "prototype_deep_miner"} {
+	wantVisual := map[string]string{
+		"starter":              "images/ships/ship_024.png",
+		"prototype_scout":      "images/ships/ship_023.png",
+		"prototype_hauler":     "images/ships/ship_021.png",
+		"prototype_deep_miner": "images/ships/ship_025.png",
+	}
+	for id, visual := range wantVisual {
 		ship, ok := ships[id]
 		if !ok {
 			t.Errorf("provisional ship %q is missing", id)
 			continue
 		}
-		if ship.Visual != "images/ships/starter.png" {
-			t.Errorf("provisional ship %q visual = %q, want shared starter art until its authored sprite arrives", ship.ID, ship.Visual)
+		if ship.Visual != visual {
+			t.Errorf("provisional ship %q visual = %q, want %q", ship.ID, ship.Visual, visual)
+		}
+		if len(ship.VisualVariations) != 4 {
+			t.Errorf("provisional ship %q visual variations = %d, want all 4 preserved prototype palettes", ship.ID, len(ship.VisualVariations))
+		}
+		if ship.DefaultVisualVariationID == "" {
+			t.Errorf("provisional ship %q has no default visual variation", ship.ID)
 		}
 	}
 }

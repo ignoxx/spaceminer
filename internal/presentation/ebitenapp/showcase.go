@@ -18,6 +18,12 @@ import (
 
 var showcaseUIStates = []string{"EXPEDITION HUD", "CARGO FULL", "DISCOVERY", "ACHIEVEMENT"}
 
+func selectedShowcaseShip(fixture *presentation.ShowcaseFixture) presentation.FixtureObject {
+	ship := fixture.Ships[fixture.SelectedShip]
+	ship.Size = shipWorldSize(ship.ID)
+	return ship
+}
+
 type showcaseHUDState struct {
 	Hull, MaxHull        float32
 	Energy, MaxEnergy    float32
@@ -45,8 +51,16 @@ func (g *game) updateShowcase() error {
 	if fixture == nil {
 		return nil
 	}
+	capturing, err := g.updateShowcaseDebugUI()
+	if err != nil {
+		return err
+	}
+	if capturing != 0 {
+		return nil
+	}
 	if inpututil.IsKeyJustPressed(ebiten.Key1) {
 		fixture.SelectedShip = (fixture.SelectedShip + 1) % len(fixture.Ships)
+		g.showcaseVariation = 0
 		fixture.Cue = assets.CueShipSelection
 	}
 	if inpututil.IsKeyJustPressed(ebiten.Key2) {
@@ -57,16 +71,6 @@ func (g *game) updateShowcase() error {
 	}
 	if inpututil.IsKeyJustPressed(ebiten.Key7) {
 		fixture.HeroFlying = !fixture.HeroFlying
-	}
-	if inpututil.IsKeyJustPressed(ebiten.Key4) {
-		switch fixture.CrowdSize {
-		case 0:
-			fixture.CrowdSize = 8
-		case 8:
-			fixture.CrowdSize = 32
-		default:
-			fixture.CrowdSize = 0
-		}
 	}
 	if inpututil.IsKeyJustPressed(ebiten.Key5) {
 		for i, state := range showcaseUIStates {
@@ -139,7 +143,7 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 	g.drawSpaceBackground(g.worldSurface, backgroundCamera, transition)
 	g.worldSurface.DrawImage(g.starsSurface, nil)
 
-	ship := fixture.Ships[fixture.SelectedShip]
+	ship := selectedShowcaseShip(fixture)
 	asteroid := fixture.Asteroids[fixture.SelectedAsteroid]
 	asteroid.At = fixturePosition(asteroid, g.effectTime)
 
@@ -151,23 +155,25 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 
 	heroAt := ship.At
 	heroThrottle := float32(1.0)
+	shipFrame := angleToFrame(g.showcaseShipAngle)
 	if fx := g.shipFXs[showcaseHeroFXID]; fx != nil {
-		ex, ey := engineEmitter(0, ship.Size)
-		fx.drawTrail(g.worldSurface, identity, ship.At.X+ex, ship.At.Y+ey, 0, ship.Size, float32(fx.throttle), fxTime)
+		ex, ey := engineEmitter(shipFrame, ship.Size)
+		fx.drawTrail(g.worldSurface, identity, ship.At.X+ex, ship.At.Y+ey, shipFrame, ship.Size, float32(fx.throttle), fxTime)
 		heroAt.Y += fx.bobOffset(ship.Size)
 		heroThrottle = float32(fx.throttle)
 	}
 	if visibleInViewport(heroAt, ship.Size, foundation.ReferenceWidth, foundation.ReferenceHeight) {
-		g.drawRotatingObject(g.worldSurface, heroAt, ship.Size, ship.Label, ship.ID, ship.Asset, 0, p.cyan, p, heroThrottle)
+		g.drawRotatingObject(g.worldSurface, heroAt, ship.Size, ship.Label, ship.ID, ship.Asset, g.showcaseShipAngle, p.cyan, p, heroThrottle)
 	}
-	asteroidAt := asteroid.At
+	shakeX, shakeY := float32(0), float32(0)
 	if fixture.Mining && !g.settings.ReducedEffects {
 		if fx := g.miningFXs[miningPairKey(showcaseHeroFXID, asteroid.ID)]; fx != nil {
-			sx, sy := fx.shakeOffset(g.effectTime, g.miningStages[asteroid.ID])
-			asteroidAt.X += sx
-			asteroidAt.Y += sy
+			shakeX, shakeY = fx.shakeOffset(g.effectTime, g.miningStages[asteroid.ID])
 		}
 	}
+	floatX, floatY := asteroidFloatOffsetFor(asteroid.ID, asteroid.Orbital, g.effectTime, g.settings.ReducedEffects)
+	pose := asteroidPose(asteroid.At, floatX, floatY, shakeX, shakeY)
+	asteroidAt, studAnchor := pose.Core, pose.Cluster
 	if visibleInViewport(asteroidAt, asteroid.Size, foundation.ReferenceWidth, foundation.ReferenceHeight) {
 		familyID := showcaseAsteroidFamily(biome.ID)
 		for i, offset := range []presentation.Point{
@@ -176,11 +182,11 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 			stoneSize := asteroid.Size * (0.24 + float32(i%3)*0.07)
 			visualHash := stableVisualHash(asteroid.ID) ^ uint32(i+1)*0x9e3779b9
 			freeX, freeY := asteroidStudFreeOffset(beltStone{size: stoneSize, visualHash: visualHash}, fxTime, g.settings.ReducedEffects)
-			stoneAt := presentation.Point{X: asteroidAt.X + offset.X + freeX, Y: asteroidAt.Y + offset.Y + freeY}
+			stoneAt := presentation.Point{X: studAnchor.X + offset.X + freeX, Y: studAnchor.Y + offset.Y + freeY}
 			g.drawAsteroidStudSpriteHashed(g.worldSurface, stoneAt, stoneSize, familyID, biome.ID, visualHash, 1)
 		}
 		drawTargetIndicator(g.worldSurface, asteroidAt, asteroid.Size, fxTime, g.settings.ReducedEffects, p.cyan)
-		if !g.drawAsteroidSprite(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Asset, familyID, biome.ID, asteroid.ID, 0) {
+		if !g.drawAsteroidAsset(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Asset, familyID, biome.ID, stableVisualHash(asteroid.ID), 0) {
 			drawMissingEntity(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Label, p.amber, p.panel, p.text)
 		}
 	}
@@ -190,8 +196,8 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		if shipFX := g.shipFXs[fx.shipID]; shipFX != nil {
 			fromCenter.Y += shipFX.bobOffset(ship.Size)
 		}
-		hardpoints, hardpointCount := miningLaserHardpoints(ship.ID, 0, ship.Size, fx.beamCount)
-		to := presentation.Point{X: fx.astX, Y: fx.astY}
+		hardpoints, hardpointCount := miningLaserHardpoints(ship.ID, shipFrame, ship.Size, fx.beamCount)
+		to := presentation.Point{X: fx.astX + floatX, Y: fx.astY + floatY}
 		if !g.settings.ReducedEffects && fx.mining {
 			sx, sy := fx.shakeOffset(g.effectTime, fx.stage)
 			to.X += sx
@@ -211,17 +217,6 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 			}
 		}
 		fx.drawDebris(g.worldSurface, identity, fromCenter.X, fromCenter.Y)
-	}
-	for i := 0; i < fixture.CrowdSize; i++ {
-		at, shipAngle := showcaseCrowdShip(i, fixture.CrowdSize)
-		if visibleInViewport(at, 120, foundation.ReferenceWidth, foundation.ReferenceHeight) {
-			crowdThrottle := float32(1.0)
-			if fx := g.shipFXs[showcaseCrowdFXID(i)]; fx != nil {
-				at.Y += fx.bobOffset(120)
-				crowdThrottle = float32(fx.throttle)
-			}
-			g.drawRotatingObject(g.worldSurface, at, 120, "PLAYER", ship.ID, ship.Asset, shipAngle, p.text, p, crowdThrottle)
-		}
 	}
 
 	if shader := g.assets.shader(fixture.Shader); shader != nil {
@@ -249,6 +244,7 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 	op.GeoM.Scale(scale, scale)
 	op.GeoM.Translate((float64(g.width)-foundation.ReferenceWidth*scale)/2, (float64(g.height)-foundation.ReferenceHeight*scale)/2)
 	screen.DrawImage(canvas, op)
+	g.debugUI.Draw(screen)
 }
 
 func showcaseBackgroundBiomes() []session.BiomeDefinition {
@@ -316,14 +312,6 @@ func (g *game) drawPresentationObject(screen *ebiten.Image, at presentation.Poin
 	drawTextCentered(screen, label, float64(at.X), float64(at.Y+size/2+20), 1.1, p.text)
 }
 
-// showcaseCrowdShip is the deterministic fixture placement for crowd ships;
-// shared by the FX updater and the draw pass so both agree on positions.
-func showcaseCrowdShip(i, crowdSize int) (presentation.Point, float64) {
-	orbitAngle := float64(i) * 2 * math.Pi / float64(max(1, crowdSize))
-	at := presentation.Point{X: 1270 + float32(math.Cos(orbitAngle))*float32(260+i%3*55), Y: 800 + float32(math.Sin(orbitAngle))*float32(185+i%4*24)}
-	return at, math.Mod(orbitAngle+math.Pi/2, 2*math.Pi)
-}
-
 func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, size float32, label, shipID, logicalAsset string, angle float64, accent color.RGBA, p uiPalette, throttle float32) {
 	sprite := g.assets.rotatingSprite(logicalAsset)
 	if sprite == nil {
@@ -358,34 +346,46 @@ func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, s
 
 func (g *game) applyShipShader(shipID, logicalAsset string, frameIdx int, img *ebiten.Image, time float64, throttle float32) *ebiten.Image {
 	fw, fh := img.Bounds().Dx(), img.Bounds().Dy()
-
-	spriteCopy := ebiten.NewImage(fw, fh)
-	spriteCopy.DrawImage(img, nil)
-
-	var normalCopy *ebiten.Image
-	if normalSprite := g.assets.rotatingSprite(normalMapPath(logicalAsset)); normalSprite != nil {
-		normalFrame := normalSprite.Frame(frameIdx)
-		normalCopy = ebiten.NewImage(fw, fh)
-		normalCopy.DrawImage(normalFrame, nil)
+	ship, _ := g.ship(shipID)
+	variationID := ship.DefaultVisualVariationID
+	if g.showcase != nil && len(ship.VisualVariations) > 0 {
+		g.showcaseVariation = min(max(0, g.showcaseVariation), len(ship.VisualVariations)-1)
+		variationID = ship.VisualVariations[g.showcaseVariation].ID
+	}
+	key := shipSurfaceKey{shipID: shipID, logicalAsset: logicalAsset, variationID: variationID, width: fw, height: fh}
+	result := g.assets.shipSurfaces[key]
+	if result == nil {
+		result = ebiten.NewImage(fw, fh)
+		g.assets.shipSurfaces[key] = result
 	}
 
-	result := ebiten.NewImage(fw, fh)
+	var normalFrame *ebiten.Image
+	if normalSprite := g.assets.rotatingSprite(normalMapPath(logicalAsset)); normalSprite != nil {
+		normalFrame = normalSprite.Frame(frameIdx)
+	}
+
 	op := &ebiten.DrawRectShaderOptions{}
-	uniforms := shipUniforms(shipID)
+	uniforms := shipUniforms(ship, variationID)
 	uniforms["Time"] = float32(time)
 	uniforms["Throttle"] = throttle
 	op.Uniforms = uniforms
-	op.Images[0] = spriteCopy
-	if normalCopy != nil {
-		op.Images[1] = normalCopy
+	op.Images[0] = img
+	if normalFrame != nil {
+		op.Images[1] = normalFrame
 	} else {
 		uniforms["NormalMapOn"] = float32(0)
 	}
 	shader := g.assets.shader(ShipShaderPath)
 	if shader != nil {
+		result.Clear()
 		result.DrawRectShader(fw, fh, shader, op)
 	}
 	return result
+}
+
+type shipSurfaceKey struct {
+	shipID, logicalAsset, variationID string
+	width, height                     int
 }
 
 // drawShipPresentationIcon uses the same shader and normal-map path as the
@@ -448,30 +448,13 @@ func (g *game) drawPresentationIcon(screen *ebiten.Image, at presentation.Point,
 }
 
 func (g *game) drawShowcaseLab(screen *ebiten.Image, p uiPalette, ship, asteroid presentation.FixtureObject, biome session.BiomeDefinition) {
-	panel := rectangle{x: 54, y: 46, width: 760, height: 390}
+	panel := rectangle{x: 54, y: 46, width: 820, height: 150}
 	fillPanel(screen, panel, p.panel, p.cyanSoft)
 	drawText(screen, "PRESENTATION LAB", 84, 72, 2.0, p.text)
-	drawText(screen, "OFFLINE · DETERMINISTIC · NO SERVER STATE", 84, 116, 1.0, p.cyan)
-	lines := []string{
-		"[1] SHIP  " + ship.Label,
-		"[2] ASTEROID  " + asteroid.Label,
-		fmt.Sprintf("[3] MINING  %t    [4] CROWD  %d    [7] FLYING  %t", g.showcase.Mining, g.showcase.CrowdSize, g.showcase.HeroFlying),
-		"[5] UI  " + g.showcase.UIState,
-		"[6] AUDIO  " + string(g.showcase.Cue) + "    [SPACE] PLAY",
-		fmt.Sprintf("[B] BLOOM  %t    KAGE + AA + OFFSCREEN", g.showcase.Bloom),
-		fmt.Sprintf("[G] SPACE BACKGROUND  %t    [Q] QUALITY  %s", g.settings.SpaceBackground, backgroundQualityLabel(g.settings.BackgroundQuality)),
-		fmt.Sprintf("[N] BIOME  %s    [T] TRANSITION  %t", biome.Name, g.showcaseTransition),
-		g.assets.status(),
-	}
-	for i, line := range lines {
-		clr := p.text
-		if i == len(lines)-1 {
-			clr = p.amber
-		}
-		drawText(screen, line, 84, float64(158+i*28), .98, clr)
-	}
+	drawText(screen, "OFFLINE · SAME AUTHORED OBJECTS + EFFECT PATHS AS CONNECTED PLAY", 84, 116, 1.0, p.cyan)
+	drawText(screen, ship.Label+"  /  "+asteroid.Label+"  /  "+biome.Name, 84, 154, .98, p.text)
 	state := showcaseHUDFor(g.showcase.UIState)
-	status := rectangle{x: 1870, y: 60, width: 620, height: 320}
+	status := rectangle{x: 54, y: 1080, width: 620, height: 300}
 	fillPanel(screen, status, p.panel, p.cyanSoft)
 	drawText(screen, g.showcase.UIState, float64(status.x+26), float64(status.y+24), 1.35, p.text)
 	drawText(screen, fmt.Sprintf("HULL  %.0f / %.0f", state.Hull, state.MaxHull), float64(status.x+26), float64(status.y+72), 1.0, p.text)
@@ -487,7 +470,7 @@ func (g *game) drawShowcaseLab(screen *ebiten.Image, p uiPalette, ship, asteroid
 	if state.Notice != "" {
 		drawNotificationCard(screen, rectangle{x: status.x + 24, y: status.y + 196, width: status.width - 48, height: 62}, state.NoticeKind, state.Notice, p, 1)
 	}
-	drawText(screen, "FIXTURE VALUES · SHOWCASE ONLY", float64(status.x+26), float64(status.y+280), .9, p.muted)
+	drawText(screen, "FIXTURE VALUES · SHOWCASE ONLY", float64(status.x+26), float64(status.y+260), .9, p.muted)
 }
 
 func fixturePosition(object presentation.FixtureObject, elapsed float64) presentation.Point {

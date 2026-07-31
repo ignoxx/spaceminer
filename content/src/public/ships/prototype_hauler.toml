@@ -2,7 +2,8 @@ id = "prototype_hauler"
 name = "Prototype Hauler"
 description = "Provisional cargo specialist with a sturdy hull and slow travel and recovery."
 role = "large cargo hauling"
-visual = "images/ships/starter.png"
+visual = "images/ships/ship_021.png"
+default_visual_variation_id = "prototype_hauler"
 speed = 80
 cargo_capacity = 100
 battery_capacity = 120
@@ -20,3 +21,22 @@ recovery_hull_percent = 0.1
 recovery_energy_percent = 0.1
 credit_cost = 1200
 required_achievement_id = "prototype_regular"
+
+[[visual_variation]]
+id = "prototype_standard"
+name = "Prototype Standard"
+
+[[visual_variation]]
+id = "prototype_scout"
+name = "Ion Scout"
+shader_uniforms = { MainHueNew = 0.56, MainBrightNew = 0.20, MainValNew = 0.46, SecondHueNew = 0.60, SecondBrightNew = 0.34, SecondValNew = 0.42, ThirdHueNew = 0.50, ThirdBrightNew = 0.46, ThirdValNew = 0.68, LightHueNew = 0.52, RimStrength = 0.34, RimColorR = 0.28, RimColorG = 0.88, RimColorB = 1.0, GlowStrength = 0.46 }
+
+[[visual_variation]]
+id = "prototype_hauler"
+name = "Freight Foundry"
+shader_uniforms = { MainHueNew = 0.105, MainBrightNew = 0.25, MainValNew = 0.42, SecondHueNew = 0.51, SecondBrightNew = 0.19, SecondValNew = 0.24, ThirdHueNew = 0.085, ThirdBrightNew = 0.16, ThirdValNew = 0.72, LightHueNew = 0.47, RimStrength = 0.30, RimColorR = 0.24, RimColorG = 0.78, RimColorB = 0.75, ShadowDarkness = 0.68 }
+
+[[visual_variation]]
+id = "prototype_deep_miner"
+name = "Ember Bore"
+shader_uniforms = { MainHueNew = 0.71, MainBrightNew = 0.20, MainValNew = 0.36, SecondHueNew = 0.055, SecondBrightNew = 0.30, SecondValNew = 0.43, ThirdHueNew = 0.86, ThirdBrightNew = 0.34, ThirdValNew = 0.61, LightHueNew = 0.075, RimStrength = 0.38, RimColorR = 0.96, RimColorG = 0.48, RimColorB = 0.22, GlowStrength = 0.50, ShadowDarkness = 0.66 }

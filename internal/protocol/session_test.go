@@ -170,8 +170,9 @@ func TestProtocolRoundTrip(t *testing.T) {
 	want := session.InitialState{
 		Identity: session.Identity{AccountID: "dev:miner", SessionID: "dev:miner:1", DisplayName: "miner"},
 		Content: session.PublicContent{
-			Version:          "content-7",
-			Ships:            []session.ShipDefinition{{ID: "starter", Name: "Starter Ship", Description: "Balanced", Role: "generalist", Visual: "ships/starter.png", Speed: 120, CargoCapacity: 24}},
+			Version: "content-7",
+			Ships: []session.ShipDefinition{{ID: "starter", Name: "Starter Ship", Description: "Balanced", Role: "generalist", Visual: "ships/starter.png", Speed: 120, CargoCapacity: 24,
+				DefaultVisualVariationID: "factory", VisualVariations: []session.ShipVisualVariation{{ID: "factory", Name: "Factory", ShaderUniforms: map[string]float64{"MainHueNew": .6}}}}},
 			Biomes:           []session.BiomeDefinition{{ID: "safe", Name: "Safe", Background: "biomes/safe.png", ExplorationSignificance: "First", MinDistance: 0, MaxDistance: 100, ArcDegrees: 360, AsteroidFamilies: []session.AsteroidFamilyWeight{{FamilyID: "foundation", Weight: 1}}}},
 			AsteroidFamilies: []session.AsteroidFamilyDefinition{{ID: "foundation", Name: "Foundation", Visual: "asteroids/foundation.png"}},
 			Asteroids:        []session.AsteroidDefinition{{ID: "static", FamilyID: "foundation", Motion: "static", GenerationWeight: 2, MaxHP: 10, Resistance: 1, RespawnSeconds: 5}},
@@ -216,6 +217,9 @@ func TestProtocolRoundTrip(t *testing.T) {
 			}
 			if public.World.AsteroidFieldGeneration.GetMaxAsteroids() != 5 || public.World.AsteroidFieldGeneration.GetBeltAsteroidRatio() != .75 || public.Asteroids[0].GenerationWeight != 2 {
 				t.Fatalf("public generation constraints = %+v / %+v", public.World.AsteroidFieldGeneration, public.Asteroids)
+			}
+			if ship := public.Ships[0]; ship.DefaultVisualVariationId != "factory" || len(ship.VisualVariations) != 1 || ship.VisualVariations[0].ShaderUniforms["MainHueNew"] != .6 {
+				t.Fatalf("public ship visual variations = %+v", ship)
 			}
 		case 2:
 			if got := envelope.GetWorld().GetX(); got != want.World.X {

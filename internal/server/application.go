@@ -1942,40 +1942,7 @@ func (w *worldActor) applyActiveShipBalance(now time.Time) {
 }
 
 func sessionContent(value gamecontent.Public) session.PublicContent {
-	generation := value.World.AsteroidFieldGeneration
-	result := session.PublicContent{Version: value.Version, World: session.WorldDefinition{
-		ID: value.World.ID, StationID: value.World.StationID, StationName: value.World.StationName, StationVisual: value.World.StationVisual,
-		StationX: value.World.StationX, StationY: value.World.StationY, SafeZoneRadius: value.World.SafeZoneRadius,
-		AsteroidFieldGeneration: session.AsteroidFieldGeneration{
-			MinAsteroids: generation.MinAsteroids, MaxAsteroids: generation.MaxAsteroids,
-			PlacementMarginRatio: generation.PlacementMarginRatio, MinimumSeparationRatio: generation.MinimumSeparationRatio,
-			BeltAsteroidRatio: generation.BeltAsteroidRatio, BeltLengthRatio: generation.BeltLengthRatio, BeltThicknessRatio: generation.BeltThicknessRatio,
-			StaticWeight: generation.StaticWeight, OrbitalWeight: generation.OrbitalWeight,
-		},
-	}}
-	for _, v := range value.Ships {
-		result.Ships = append(result.Ships, session.ShipDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Role: v.Role, Visual: v.Visual, Speed: v.Speed, CargoCapacity: v.CargoCapacity, BatteryCapacity: v.BatteryCapacity, MaxHull: v.MaxHull, EnergyRegeneration: v.EnergyRegeneration, MiningSpeed: v.MiningSpeed, MiningRange: v.MiningRange, DrillStrength: v.DrillStrength, RadiationResistance: v.RadiationResistance, MiningEnergyPerSecond: v.MiningEnergyPerSecond, CreditCost: v.CreditCost, RequiredAchievementID: v.RequiredAchievementID, InsuranceMode: v.InsuranceMode, InsurancePricePercent: v.InsurancePricePercent})
-	}
-	for _, v := range value.Biomes {
-		biome := session.BiomeDefinition{ID: v.ID, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}
-		for _, weight := range v.FamilyWeights {
-			biome.AsteroidFamilies = append(biome.AsteroidFamilies, session.AsteroidFamilyWeight{FamilyID: weight.FamilyID, Weight: weight.Weight})
-		}
-		result.Biomes = append(result.Biomes, biome)
-	}
-	for _, v := range value.AsteroidFamilies {
-		result.AsteroidFamilies = append(result.AsteroidFamilies, session.AsteroidFamilyDefinition{ID: v.ID, Name: v.Name, Visual: v.Visual})
-	}
-	for _, v := range value.Asteroids {
-		result.Asteroids = append(result.Asteroids, session.AsteroidDefinition{ID: v.ID, FamilyID: v.FamilyID, Motion: v.Motion, GenerationWeight: v.GenerationWeight, SemiMajorAxis: v.SemiMajorAxis, SemiMinorAxis: v.SemiMinorAxis, PeriodSeconds: v.PeriodSeconds, PhaseRadians: v.PhaseRadians, MaxHP: v.MaxHP, Resistance: v.Resistance, RespawnSeconds: v.RespawnSeconds})
-	}
-	for _, v := range value.Resources {
-		result.Resources = append(result.Resources, session.ResourceDefinition{ID: v.ID, Name: v.Name, Icon: v.Icon, CreditValue: v.CreditValue})
-	}
-	for _, v := range value.Achievements {
-		result.Achievements = append(result.Achievements, session.AchievementDefinition{ID: v.ID, Name: v.Name, Description: v.Description, Icon: v.Icon, Condition: v.Condition, Threshold: v.Threshold, Title: v.Title})
-	}
-	return result
+	return value.SessionContent()
 }
 
 func (w *worldActor) initialInterest(connected *worldSession, now time.Time) []MovementUpdate {

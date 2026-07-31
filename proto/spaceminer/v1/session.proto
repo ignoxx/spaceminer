@@ -160,6 +160,14 @@ message ShipDefinition {
   string required_achievement_id = 17;
   string insurance_mode = 18;
   double insurance_price_percent = 19;
+  repeated ShipVisualVariation visual_variations = 20;
+  string default_visual_variation_id = 21;
+}
+
+message ShipVisualVariation {
+  string id = 1;
+  string name = 2;
+  map<string, double> shader_uniforms = 3;
 }
 
 message BiomeDefinition {

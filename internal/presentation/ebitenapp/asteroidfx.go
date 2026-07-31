@@ -99,6 +99,22 @@ type beltStone struct {
 	kind             beltStoneKind
 }
 
+// asteroidPresentationPose keeps the travelling cluster transform separate
+// from the impact transform. The core may shake while it is being cut, but
+// nearby chips and decorative studs continue along their own stable drift.
+// Both connected play and the offline showcase use this seam.
+type asteroidPresentationPose struct {
+	Core, Cluster presentation.Point
+}
+
+func asteroidPose(base presentation.Point, floatX, floatY, shakeX, shakeY float32) asteroidPresentationPose {
+	cluster := presentation.Point{X: base.X + floatX, Y: base.Y + floatY}
+	return asteroidPresentationPose{
+		Core:    presentation.Point{X: cluster.X + shakeX, Y: cluster.Y + shakeY},
+		Cluster: cluster,
+	}
+}
+
 type beltStoneKind uint8
 
 const (
@@ -379,10 +395,17 @@ func (g *game) drawAsteroidAsset(screen *ebiten.Image, at presentation.Point, si
 }
 
 func asteroidFloatOffset(state *spaceminerpb.AsteroidState, elapsed float64, reduced bool) (float32, float32) {
-	if state == nil || state.GetOrbit() != nil || reduced {
+	if state == nil {
 		return 0, 0
 	}
-	seed := stableVisualHash(state.GetAsteroidId())
+	return asteroidFloatOffsetFor(state.GetAsteroidId(), state.GetOrbit() != nil, elapsed, reduced)
+}
+
+func asteroidFloatOffsetFor(id string, orbital bool, elapsed float64, reduced bool) (float32, float32) {
+	if orbital || reduced {
+		return 0, 0
+	}
+	seed := stableVisualHash(id)
 	phase := float64(seed%6283) / 1000
 	amplitude := 2.2 + float64((seed/17)%25)/10
 	return float32(math.Sin(elapsed*.34+phase) * amplitude),

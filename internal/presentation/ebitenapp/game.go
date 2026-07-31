@@ -114,6 +114,11 @@ type game struct {
 	effectTime           float64
 	lastEffectUpdate     time.Time
 	showcaseBiomeIndex   int
+	showcaseVariation    int
+	showcaseShipAngle    float64
+	showcaseMiningSpeed  float64
+	showcaseDrillPower   float64
+	showcaseWearRate     float64
 	showcaseTransition   bool
 	shipAngles           map[string]float64
 	shipFrames           map[string]int
@@ -213,7 +218,7 @@ func routeControlReference(open bool, input controlReferenceInput) (nextOpen, co
 }
 
 // Run opens a desktop window and draws the supplied renderer-neutral scene.
-func Run(scene presentation.Scene, window foundation.Window, assetRoot string) error {
+func Run(scene presentation.Scene, content session.PublicContent, window foundation.Window, assetRoot string) error {
 	if err := window.Validate(); err != nil {
 		return err
 	}
@@ -225,7 +230,20 @@ func Run(scene presentation.Scene, window foundation.Window, assetRoot string) e
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	runtime := newAssetRuntime(assetRoot)
 	activeFontRuntime = runtime.fonts
-	return ebiten.RunGame(&game{scene: scene, showcase: scene.Showcase.Clone(), settings: DefaultSettings(), width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: runtime})
+	families := make(map[string]string, len(content.AsteroidFamilies))
+	visuals := make(map[string]string, len(content.AsteroidFamilies))
+	for _, family := range content.AsteroidFamilies {
+		families[family.ID], visuals[family.ID] = family.Name, family.Visual
+	}
+	return ebiten.RunGame(&game{
+		scene: scene, showcase: scene.Showcase.Clone(), settings: DefaultSettings(),
+		width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: runtime,
+		content: sessionContent{
+			asteroidFamilies: families, asteroidVisuals: visuals, biomes: content.Biomes,
+			ships: content.Ships, resources: content.Resources, achievements: content.Achievements, world: content.World,
+		},
+		showcaseMiningSpeed: 5, showcaseDrillPower: 15, showcaseWearRate: .9,
+	})
 }
 
 func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession, assetRoot string) error {
@@ -997,8 +1015,6 @@ func (g *game) submitMapMarkerInputAt(now time.Time) error {
 
 const showcaseHeroFXID = "showcase-hero"
 
-func showcaseCrowdFXID(i int) string { return fmt.Sprintf("showcase-crowd-%d", i) }
-
 // updateShipFX advances visual-only ship effects — engine throttle envelopes,
 // idle hover bob, and trail emitter history — for whichever mode is active.
 // Recorded trail positions are presentation copies; authoritative state is
@@ -1029,14 +1045,10 @@ func (g *game) updateShipFX(now time.Time) {
 
 	if g.showcase != nil {
 		fixture := g.showcase
-		ship := fixture.Ships[fixture.SelectedShip]
-		ex, ey := engineEmitter(0, ship.Size)
-		advance(showcaseHeroFXID, ship.At.X+ex, ship.At.Y+ey, 0, ship.Size, fixture.HeroFlying)
-		for i := 0; i < fixture.CrowdSize; i++ {
-			at, angle := showcaseCrowdShip(i, fixture.CrowdSize)
-			ex, ey := engineEmitter(angleToFrame(angle), 120)
-			advance(showcaseCrowdFXID(i), at.X+ex, at.Y+ey, angleToFrame(angle), 120, false)
-		}
+		ship := selectedShowcaseShip(fixture)
+		frame := angleToFrame(g.showcaseShipAngle)
+		ex, ey := engineEmitter(frame, ship.Size)
+		advance(showcaseHeroFXID, ship.At.X+ex, ship.At.Y+ey, frame, ship.Size, fixture.HeroFlying)
 	} else if g.session != nil && g.flights != nil {
 		// History lives in world units so it survives camera pans; the emitter
 		// anchor is defined in screen pixels, so scale it into world units.
@@ -1115,13 +1127,16 @@ func (g *game) updateMiningFX(now time.Time) {
 	if g.showcase != nil {
 		fixture := g.showcase
 		if fixture.Mining && len(fixture.Ships) > 0 && len(fixture.Asteroids) > 0 {
-			ship := fixture.Ships[fixture.SelectedShip]
+			ship := selectedShowcaseShip(fixture)
 			asteroid := &fixture.Asteroids[fixture.SelectedAsteroid]
 			at := fixturePosition(*asteroid, g.effectTime)
+			biomes := showcaseBackgroundBiomes()
+			biome := biomes[g.showcaseBiomeIndex%len(biomes)]
+			familyID := showcaseAsteroidFamily(biome.ID)
 			// The lab has no server, so the fixture rock slowly wears down to
 			// demo every damage stage, then pops and respawns whole.
 			depleted := false
-			asteroid.HP -= float32(dt) * 0.9
+			asteroid.HP -= float32(dt * g.showcaseWearRate)
 			if asteroid.HP <= 0 {
 				asteroid.HP, depleted = asteroid.MaxHP, true
 			}
@@ -1129,7 +1144,7 @@ func (g *game) updateMiningFX(now time.Time) {
 			if asteroid.MaxHP > 0 {
 				fraction = asteroid.HP / asteroid.MaxHP
 			}
-			advance(showcaseHeroFXID, asteroid.ID, "safe_belt", "foundation", ship.At.X, ship.At.Y, at.X, at.Y, asteroid.Size/2, fraction, 5, 15)
+			advance(showcaseHeroFXID, asteroid.ID, biome.ID, familyID, ship.At.X, ship.At.Y, at.X, at.Y, asteroid.Size/2, fraction, g.showcaseMiningSpeed, g.showcaseDrillPower)
 			if depleted {
 				if fx := g.miningFXs[miningPairKey(showcaseHeroFXID, asteroid.ID)]; fx != nil {
 					fx.triggerDepletionBurstSized(at.X, at.Y, asteroid.Size/2)
@@ -1984,22 +1999,18 @@ func (g *game) Draw(screen *ebiten.Image) {
 		at := camera.WorldToScreen(position)
 		size := asteroidDisplaySize(asteroid.state)
 		floatX, floatY := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
-		at.X += floatX
-		at.Y += floatY
-		// Studs belong to the asteroid's travelling cluster, not to its mining
-		// impact transform. Keep this point before applying the rock-only shake.
-		studAnchor := at
+		shakeX, shakeY := float32(0), float32(0)
 		if !visibleInViewport(at, size, g.width, g.height) {
 			continue
 		}
 		// Mined rocks vibrate; harder as they come apart. Visual only.
 		if key, mined := g.miningByAsteroid[asteroid.state.AsteroidId]; mined && !g.settings.ReducedEffects {
 			if fx := g.miningFXs[key]; fx != nil {
-				sx, sy := fx.shakeOffset(g.effectTime, g.miningStages[asteroid.state.AsteroidId])
-				at.X += sx
-				at.Y += sy
+				shakeX, shakeY = fx.shakeOffset(g.effectTime, g.miningStages[asteroid.state.AsteroidId])
 			}
 		}
+		pose := asteroidPose(at, floatX, floatY, shakeX, shakeY)
+		at, studAnchor := pose.Core, pose.Cluster
 		if worldPresentationForAsteroid(asteroid.state) == asteroidWorldDepletedCore {
 			if !g.drawAsteroidSprite(
 				screen, at, size, g.content.asteroidVisuals[asteroid.state.FamilyId],

@@ -7,7 +7,30 @@ import (
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
+
+	"github.com/ignoxx/spaceminer/internal/session"
 )
+
+func ShipAssetReferences(ships []session.ShipDefinition) []string {
+	references := make([]string, 0, len(ships)*2+1)
+	seen := make(map[string]struct{}, len(ships)*2+1)
+	add := func(path string) {
+		if path == "" {
+			return
+		}
+		if _, exists := seen[path]; exists {
+			return
+		}
+		seen[path] = struct{}{}
+		references = append(references, path)
+	}
+	for _, ship := range ships {
+		add(ship.Visual)
+		add(normalMapPath(ship.Visual))
+	}
+	add(ShipShaderPath)
+	return references
+}
 
 const (
 	spriteSheetFrames = 60

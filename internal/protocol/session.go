@@ -618,7 +618,11 @@ func MarshalPublicContent(value session.PublicContent) ([]byte, error) {
 func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnvelope, error) {
 	ships := make([]*spaceminerpb.ShipDefinition, len(value.Ships))
 	for i, ship := range value.Ships {
-		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, MaxHull: ship.MaxHull, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance, MiningEnergyPerSecond: ship.MiningEnergyPerSecond, CreditCost: ship.CreditCost, RequiredAchievementId: ship.RequiredAchievementID, InsuranceMode: ship.InsuranceMode, InsurancePricePercent: ship.InsurancePricePercent}
+		variations := make([]*spaceminerpb.ShipVisualVariation, len(ship.VisualVariations))
+		for j, variation := range ship.VisualVariations {
+			variations[j] = &spaceminerpb.ShipVisualVariation{Id: variation.ID, Name: variation.Name, ShaderUniforms: variation.ShaderUniforms}
+		}
+		ships[i] = &spaceminerpb.ShipDefinition{Id: ship.ID, Name: ship.Name, Description: ship.Description, Role: ship.Role, Visual: ship.Visual, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity, BatteryCapacity: ship.BatteryCapacity, MaxHull: ship.MaxHull, EnergyRegeneration: ship.EnergyRegeneration, MiningSpeed: ship.MiningSpeed, MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength, RadiationResistance: ship.RadiationResistance, MiningEnergyPerSecond: ship.MiningEnergyPerSecond, CreditCost: ship.CreditCost, RequiredAchievementId: ship.RequiredAchievementID, InsuranceMode: ship.InsuranceMode, InsurancePricePercent: ship.InsurancePricePercent, VisualVariations: variations, DefaultVisualVariationId: ship.DefaultVisualVariationID}
 	}
 	biomes := make([]*spaceminerpb.BiomeDefinition, len(value.Biomes))
 	for i, v := range value.Biomes {

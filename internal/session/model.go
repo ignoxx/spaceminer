@@ -3,6 +3,8 @@ package session
 
 import (
 	"github.com/ignoxx/spaceminer/internal/exploration"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -14,6 +16,8 @@ type Identity struct {
 
 type ShipDefinition struct {
 	ID, Name, Description, Role, Visual                          string
+	DefaultVisualVariationID                                     string
+	VisualVariations                                             []ShipVisualVariation
 	InsuranceMode                                                string
 	Speed, BatteryCapacity, MaxHull, EnergyRegeneration          float64
 	MiningSpeed, MiningRange, DrillStrength, RadiationResistance float64
@@ -22,6 +26,24 @@ type ShipDefinition struct {
 	CreditCost                                                   uint64
 	RequiredAchievementID                                        string
 	InsurancePricePercent                                        float64
+}
+
+type ShipVisualVariation struct {
+	ID, Name       string
+	ShaderUniforms map[string]float64
+}
+
+func (v ShipVisualVariation) Clone() ShipVisualVariation {
+	v.ShaderUniforms = maps.Clone(v.ShaderUniforms)
+	return v
+}
+
+func (s ShipDefinition) Clone() ShipDefinition {
+	s.VisualVariations = slices.Clone(s.VisualVariations)
+	for i := range s.VisualVariations {
+		s.VisualVariations[i] = s.VisualVariations[i].Clone()
+	}
+	return s
 }
 
 type BiomeDefinition struct {
@@ -71,6 +93,22 @@ type PublicContent struct {
 	Resources        []ResourceDefinition
 	Achievements     []AchievementDefinition
 	World            WorldDefinition
+}
+
+func (c PublicContent) Clone() PublicContent {
+	c.Ships = slices.Clone(c.Ships)
+	for i := range c.Ships {
+		c.Ships[i] = c.Ships[i].Clone()
+	}
+	c.Biomes = slices.Clone(c.Biomes)
+	for i := range c.Biomes {
+		c.Biomes[i].AsteroidFamilies = slices.Clone(c.Biomes[i].AsteroidFamilies)
+	}
+	c.AsteroidFamilies = slices.Clone(c.AsteroidFamilies)
+	c.Asteroids = slices.Clone(c.Asteroids)
+	c.Resources = slices.Clone(c.Resources)
+	c.Achievements = slices.Clone(c.Achievements)
+	return c
 }
 
 type WorldSnapshot struct {
