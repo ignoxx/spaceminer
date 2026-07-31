@@ -173,10 +173,11 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		for i, offset := range []presentation.Point{
 			{X: -118, Y: -34}, {X: 94, Y: 48}, {X: -72, Y: 88}, {X: 142, Y: -82},
 		} {
-			stoneAt := presentation.Point{X: asteroidAt.X + offset.X, Y: asteroidAt.Y + offset.Y}
 			stoneSize := asteroid.Size * (0.24 + float32(i%3)*0.07)
 			visualHash := stableVisualHash(asteroid.ID) ^ uint32(i+1)*0x9e3779b9
-			g.drawAsteroidSpriteHashed(g.worldSurface, stoneAt, stoneSize, asteroid.Asset, familyID, biome.ID, visualHash, 1)
+			freeX, freeY := asteroidStudFreeOffset(beltStone{size: stoneSize, visualHash: visualHash}, fxTime, g.settings.ReducedEffects)
+			stoneAt := presentation.Point{X: asteroidAt.X + offset.X + freeX, Y: asteroidAt.Y + offset.Y + freeY}
+			g.drawAsteroidStudSpriteHashed(g.worldSurface, stoneAt, stoneSize, familyID, biome.ID, visualHash, 1)
 		}
 		drawTargetIndicator(g.worldSurface, asteroidAt, asteroid.Size, fxTime, g.settings.ReducedEffects, p.cyan)
 		if !g.drawAsteroidSprite(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Asset, familyID, biome.ID, asteroid.ID, 0) {

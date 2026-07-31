@@ -3,6 +3,7 @@ package ebitenapp
 import (
 	"image"
 	_ "image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,26 +12,30 @@ import (
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
-func TestAsteroidVariantSelectionIsStableAndUsesBothSprites(t *testing.T) {
+func TestAsteroidVariantSelectionIsStableAndCoversMineableSprites(t *testing.T) {
 	seen := map[string]bool{}
-	for _, id := range []string{"alpha", "beta", "gamma", "delta", "epsilon", "zeta"} {
-		first := asteroidVisualFor(id, "images/asteroids/asteroid_1.png")
-		second := asteroidVisualFor(id, "images/asteroids/asteroid_1.png")
+	for hash := uint32(0); hash < uint32(len(asteroidMineableAssetVariants))*3; hash++ {
+		first := asteroidVisualForHash(hash, "images/asteroids/asteroid_1.png")
+		second := asteroidVisualForHash(hash, "images/asteroids/asteroid_1.png")
 		if first != second {
-			t.Fatalf("%s variant changed: %q != %q", id, first, second)
+			t.Fatalf("%d variant changed: %q != %q", hash, first, second)
 		}
 		seen[first] = true
 	}
-	for _, logicalPath := range asteroidAssetVariants {
+	for _, logicalPath := range asteroidMineableAssetVariants {
 		if !seen[logicalPath] {
-			t.Fatalf("fixture IDs never selected %q: %v", logicalPath, seen)
+			t.Fatalf("hash range never selected %q: %v", logicalPath, seen)
 		}
 	}
 }
 
 func TestAsteroidAssetsHaveTransparentPaddingAndMatchingNormalDimensions(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "assets")
-	for _, logicalPath := range asteroidAssetVariants {
+	paths := append([]string{}, asteroidMineableAssetVariants[:]...)
+	paths = append(paths, asteroidMediumStudAssetVariants[:]...)
+	paths = append(paths, asteroidSmallStudAssetVariants[:]...)
+	paths = append(paths, asteroidMicroStudAssetVariants[:]...)
+	for _, logicalPath := range paths {
 		base := decodeTestImage(t, filepath.Join(root, filepath.FromSlash(logicalPath)))
 		normal := decodeTestImage(t, filepath.Join(root, filepath.FromSlash(normalMapPath(logicalPath))))
 		if base.Bounds() != normal.Bounds() {
@@ -38,6 +43,30 @@ func TestAsteroidAssetsHaveTransparentPaddingAndMatchingNormalDimensions(t *test
 		}
 		assertTransparentImageBorder(t, logicalPath, base)
 		assertTransparentImageBorder(t, normalMapPath(logicalPath), normal)
+	}
+}
+
+func TestDecorativeAssetTiersNeverUseMineableSprites(t *testing.T) {
+	mineable := map[string]bool{}
+	for _, path := range asteroidMineableAssetVariants {
+		mineable[path] = true
+	}
+	tiers := []float32{6, 18, 42}
+	seen := map[float32]map[string]bool{}
+	for _, size := range tiers {
+		seen[size] = map[string]bool{}
+		for hash := uint32(0); hash < 128; hash++ {
+			path := asteroidStudVisualForHash(hash, size)
+			if mineable[path] {
+				t.Fatalf("decorative size %.1f selected mineable asset %q", size, path)
+			}
+			seen[size][path] = true
+		}
+	}
+	if len(seen[6]) != len(asteroidMicroStudAssetVariants) ||
+		len(seen[18]) != len(asteroidSmallStudAssetVariants) ||
+		len(seen[42]) != len(asteroidMediumStudAssetVariants) {
+		t.Fatalf("decorative pools not covered: micro=%d small=%d medium=%d", len(seen[6]), len(seen[18]), len(seen[42]))
 	}
 }
 
@@ -105,6 +134,26 @@ func TestAsteroidIdleFloatIsStableBoundedAndPresentationOnly(t *testing.T) {
 	state.Orbit = &spaceminerpb.OrbitParameters{}
 	if ox, oy := asteroidFloatOffset(state, 12.5, false); ox != 0 || oy != 0 {
 		t.Fatalf("moving orbital asteroid also received idle float: %.2f %.2f", ox, oy)
+	}
+}
+
+func TestAsteroidStudsDriftIndependentlyWhileRemainingLocallyBound(t *testing.T) {
+	first := beltStone{size: 18, visualHash: 11}
+	second := beltStone{size: 18, visualHash: 97}
+	x1, y1 := asteroidStudFreeOffset(first, 8, false)
+	x1Again, y1Again := asteroidStudFreeOffset(first, 8, false)
+	x2, y2 := asteroidStudFreeOffset(second, 8, false)
+	if x1 != x1Again || y1 != y1Again {
+		t.Fatalf("stud drift is not deterministic: %.2f,%.2f != %.2f,%.2f", x1, y1, x1Again, y1Again)
+	}
+	if x1 == x2 && y1 == y2 {
+		t.Fatalf("separate studs share identical local motion: %.2f,%.2f", x1, y1)
+	}
+	if math.Hypot(float64(x1), float64(y1)) > 24 || math.Hypot(float64(x2), float64(y2)) > 24 {
+		t.Fatalf("stud escaped its parent cluster: first=%.2f,%.2f second=%.2f,%.2f", x1, y1, x2, y2)
+	}
+	if x, y := asteroidStudFreeOffset(first, 8, true); x != 0 || y != 0 {
+		t.Fatalf("reduced effects retained stud drift: %.2f,%.2f", x, y)
 	}
 }
 
@@ -214,12 +263,17 @@ func TestDepletedAsteroidStudsAreVariedStableAndOnlyForZeroHP(t *testing.T) {
 
 func TestAsteroidAssetReferencesCoverBasesNormalsAndShader(t *testing.T) {
 	got := AsteroidAssetReferences()
-	want := []string{
-		"images/asteroids/asteroid_1.png", "images/asteroids/asteroid_1_n.png",
-		"images/asteroids/asteroid_2.png", "images/asteroids/asteroid_2_n.png",
-		AsteroidShaderPath,
+	wantPairs := len(asteroidMineableAssetVariants) + len(asteroidMediumStudAssetVariants) +
+		len(asteroidSmallStudAssetVariants) + len(asteroidMicroStudAssetVariants)
+	if len(got) != wantPairs*2+1 {
+		t.Fatalf("asset reference count = %d, want %d", len(got), wantPairs*2+1)
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("asset references = %v, want %v", got, want)
+	if got[len(got)-1] != AsteroidShaderPath {
+		t.Fatalf("last reference = %q, want shader %q", got[len(got)-1], AsteroidShaderPath)
+	}
+	for i := 0; i < len(got)-1; i += 2 {
+		if got[i+1] != normalMapPath(got[i]) {
+			t.Fatalf("asset pair %d is %q + %q", i/2, got[i], got[i+1])
+		}
 	}
 }

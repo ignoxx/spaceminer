@@ -1885,14 +1885,13 @@ func (g *game) Draw(screen *ebiten.Image) {
 	// children attached to every mineable asteroid.
 	drawBeltStones := func(foreground bool) {
 		for _, asteroid := range g.asteroids {
-			anchor := asteroid.state.GetPosition()
-			if orbit := asteroid.state.GetOrbit(); orbit != nil {
-				anchor = orbit.GetCenter()
-			}
-			if anchor == nil {
+			if asteroid.state.GetPosition() == nil && asteroid.state.GetOrbit() == nil {
 				continue
 			}
-			anchorPosition := movement.Dequantize(anchor.GetX(), anchor.GetY())
+			// The cluster travels with its authoritative parent, while each stud
+			// adds a separate deterministic local drift below.
+			anchorPosition := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+			parentFloatX, parentFloatY := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
 			stones, count := decorativeBeltStones(asteroid.state)
 			for i := 0; i < count; i++ {
 				stone := stones[i]
@@ -1905,12 +1904,15 @@ func (g *game) Draw(screen *ebiten.Image) {
 					X: float32(g.width)*.5 + float32((worldX-camera.Center.X)*camera.Scale)*stone.depth,
 					Y: float32(g.height)*.5 + float32((worldY-camera.Center.Y)*camera.Scale)*stone.depth,
 				}
+				freeX, freeY := asteroidStudFreeOffset(stone, g.effectTime, g.settings.ReducedEffects)
+				stoneAt.X += (parentFloatX + freeX) * stone.depth
+				stoneAt.Y += (parentFloatY + freeY) * stone.depth
 				size := stone.size * stone.depth
 				if !visibleInViewport(stoneAt, size, g.width, g.height) {
 					continue
 				}
-				g.drawAsteroidSpriteHashed(
-					screen, stoneAt, size, g.content.asteroidVisuals[asteroid.state.FamilyId],
+				g.drawAsteroidStudSpriteHashed(
+					screen, stoneAt, size,
 					asteroid.state.FamilyId, asteroid.state.BiomeId, stone.visualHash, 1,
 				)
 			}
@@ -2005,13 +2007,13 @@ func (g *game) Draw(screen *ebiten.Image) {
 			fragments, count := depletedAsteroidStuds(asteroid.state)
 			for i := 0; i < count; i++ {
 				fragment := fragments[i]
+				freeX, freeY := asteroidStudFreeOffset(fragment, g.effectTime, g.settings.ReducedEffects)
 				fragmentAt := presentation.Point{
-					X: at.X + fragment.offsetX,
-					Y: at.Y + fragment.offsetY,
+					X: at.X + fragment.offsetX + freeX,
+					Y: at.Y + fragment.offsetY + freeY,
 				}
-				g.drawAsteroidSpriteHashed(
+				g.drawAsteroidStudSpriteHashed(
 					screen, fragmentAt, fragment.size,
-					g.content.asteroidVisuals[asteroid.state.FamilyId],
 					asteroid.state.FamilyId, asteroid.state.BiomeId, fragment.visualHash, 1,
 				)
 			}
@@ -2034,9 +2036,10 @@ func (g *game) Draw(screen *ebiten.Image) {
 		chips, chipCount := asteroidDamageChips(asteroid.state)
 		for i := 0; i < chipCount; i++ {
 			chip := chips[i]
-			chipAt := presentation.Point{X: at.X + chip.offsetX, Y: at.Y + chip.offsetY}
-			g.drawAsteroidSpriteHashed(
-				screen, chipAt, chip.size, g.content.asteroidVisuals[asteroid.state.FamilyId],
+			freeX, freeY := asteroidStudFreeOffset(chip, g.effectTime, g.settings.ReducedEffects)
+			chipAt := presentation.Point{X: at.X + chip.offsetX + freeX, Y: at.Y + chip.offsetY + freeY}
+			g.drawAsteroidStudSpriteHashed(
+				screen, chipAt, chip.size,
 				asteroid.state.FamilyId, asteroid.state.BiomeId, chip.visualHash, 1,
 			)
 		}
