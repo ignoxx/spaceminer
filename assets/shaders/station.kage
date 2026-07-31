@@ -13,19 +13,24 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	normalSample := imageSrc1At(srcPos)
 	normal := normalize(normalSample.rgb*2.0 - vec3(1.0))
 	light := normalize(vec3(cos(LightAngle), sin(LightAngle), .82))
-	diffuse := .34 + max(0.0, dot(normal, light))*.78
+	diffuse := .20 + max(0.0, dot(normal, light))*.58
 	rim := pow(1.0-max(0.0, normal.z), 2.4)
 
-	// The authored render supplies material separation. The shader pushes its
-	// cyan navigation circuits and amber dock lanes into a living station
-	// language without recoloring its graphite structure.
-	cyanMask := smoothstep(.035, .18, base.b-base.r) * smoothstep(.05, .22, base.g)
-	amberMask := smoothstep(.06, .24, base.r-base.b) * smoothstep(.03, .16, base.r)
-	circuit := .82 + .18*sin(Time*1.55+srcPos.x*.041+srcPos.y*.027)
-	beacon := .72 + .28*sin(Time*2.35+srcPos.x*.09-srcPos.y*.055)
-	rgb := base.rgb*diffuse
-	rgb += vec3(.02, .68, .92)*cyanMask*circuit*.44
-	rgb += vec3(1.0, .18, .015)*amberMask*beacon*.30
-	rgb += vec3(.03, .38, .54)*rim*.22
+	// The source's saturated material IDs are deliberately collapsed into dark
+	// station alloys. Green and yellow authored strips survive as sparse service
+	// lights and dock lanes rather than making the structure read as a ship.
+	greenMask := smoothstep(.12, .48, base.g-max(base.r, base.b))
+	yellowMask := smoothstep(.10, .44, min(base.r, base.g)-base.b)
+	magentaMask := smoothstep(.10, .42, min(base.r, base.b)-base.g)
+	inkMask := 1.0-smoothstep(.025, .16, max(base.r, max(base.g, base.b)))
+	panelVariation := .72 + .28*base.b + .10*magentaMask
+	circuit := .88 + .12*sin(Time*.82+srcPos.x*.035+srcPos.y*.021)
+	beacon := .78 + .22*sin(Time*1.18+srcPos.x*.067-srcPos.y*.031)
+	rgb := vec3(.012, .020, .032)*panelVariation
+	rgb += vec3(.032, .050, .072)*diffuse
+	rgb += vec3(.018, .68, 1.0)*greenMask*circuit*.78
+	rgb += vec3(1.0, .34, .035)*yellowMask*beacon*.68
+	rgb += vec3(.028, .34, .58)*inkMask*(.10+.20*circuit)
+	rgb += vec3(.025, .46, .72)*rim*.34
 	return vec4(rgb, base.a)
 }

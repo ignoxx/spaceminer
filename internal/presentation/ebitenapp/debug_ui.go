@@ -128,6 +128,7 @@ func (g *game) updateShowcaseDebugUI() (debugui.InputCapturingState, error) {
 			ctx.Header("ENVIRONMENT", true, func() {
 				g.showcaseBiomeIndex = min(max(0, g.showcaseBiomeIndex), len(biomeNames)-1)
 				ctx.Dropdown(&g.showcaseBiomeIndex, biomeNames)
+				ctx.Checkbox(&g.showcaseStation, "Central station turntable")
 				ctx.Checkbox(&g.showcaseTransition, "FTL transition")
 				ctx.Checkbox(&g.settings.SpaceBackground, "Space background")
 				ctx.Checkbox(&fixture.Bloom, "Bloom")

@@ -115,6 +115,7 @@ type game struct {
 	lastEffectUpdate     time.Time
 	showcaseBiomeIndex   int
 	showcaseVariation    int
+	showcaseStation      bool
 	showcaseShipAngle    float64
 	showcaseMiningSpeed  float64
 	showcaseDrillPower   float64
@@ -242,7 +243,7 @@ func Run(scene presentation.Scene, content session.PublicContent, window foundat
 			asteroidFamilies: families, asteroidVisuals: visuals, biomes: content.Biomes,
 			ships: content.Ships, resources: content.Resources, achievements: content.Achievements, world: content.World,
 		},
-		showcaseMiningSpeed: 5, showcaseDrillPower: 15, showcaseWearRate: .9,
+		showcaseMiningSpeed: 5, showcaseDrillPower: 15, showcaseWearRate: .9, showcaseStation: true,
 	})
 }
 

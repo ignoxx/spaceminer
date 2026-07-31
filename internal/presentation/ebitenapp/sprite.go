@@ -61,12 +61,23 @@ type rotatingSprite struct {
 }
 
 func newRotatingSprite(img *ebiten.Image) *rotatingSprite {
+	bounds := img.Bounds()
+	frameWidth := bounds.Dx()
+	frameHeight := bounds.Dy()
+	frames := 1
+	cols := 1
+	if bounds := img.Bounds(); bounds.Dx()%spriteSheetCols == 0 && bounds.Dy()%spriteSheetRows == 0 {
+		frameWidth = bounds.Dx() / spriteSheetCols
+		frameHeight = bounds.Dy() / spriteSheetRows
+		frames = spriteSheetFrames
+		cols = spriteSheetCols
+	}
 	return &rotatingSprite{
 		image:       img,
-		frameWidth:  spriteFrameWidth,
-		frameHeight: spriteFrameHeight,
-		frames:      spriteSheetFrames,
-		cols:        spriteSheetCols,
+		frameWidth:  frameWidth,
+		frameHeight: frameHeight,
+		frames:      frames,
+		cols:        cols,
 	}
 }
 
