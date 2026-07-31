@@ -50,7 +50,7 @@ func TestCapturePlaytestPanels(t *testing.T) {
 	captures := []struct {
 		name string
 		draw func(*ebiten.Image)
-	}{{"return", func(screen *ebiten.Image) { g.stationTab = 1; g.drawStation(screen, stationRect, p) }}, {"hangar", func(screen *ebiten.Image) { g.stationTab = 2; g.drawStation(screen, stationRect, p) }}, {"journal", func(screen *ebiten.Image) { g.stationTab = 3; g.drawStation(screen, stationRect, p) }}, {"profile", func(screen *ebiten.Image) {
+	}{{"return", func(screen *ebiten.Image) { g.drawReturnSummary(screen, stationRect, p) }}, {"hangar", func(screen *ebiten.Image) { g.stationTab = 1; g.drawStation(screen, stationRect, p) }}, {"journal", func(screen *ebiten.Image) { g.stationTab = 2; g.drawStation(screen, stationRect, p) }}, {"profile", func(screen *ebiten.Image) {
 		g.drawProfileOverlay(screen, rectangle{width: 720, height: 552}, p)
 	}}}
 	runner := &captureRunner{width: int(stationRect.width), height: int(stationRect.height), output: output, captures: captures}

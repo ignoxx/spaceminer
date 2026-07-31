@@ -15,7 +15,7 @@ import (
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
-var stationTabs = []string{"CARGO", "RETURN", "HANGAR", "JOURNAL", "RANKS", "PROFILE"}
+var stationTabs = []string{"CARGO", "HANGAR", "JOURNAL", "RANKS", "PROFILE"}
 var leaderboardCategories = []string{"lifetime_score", "discoveries_collected", "ships_collected", "furthest_expedition", "largest_cargo_haul"}
 
 func (g *game) drawStation(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -40,7 +40,7 @@ func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
 	}
 	drawText(screen, g.content.world.StationName, float64(r.x+28*u), float64(r.y+24*u), 1.55*s, p.text)
 	drawText(screen, state, float64(r.x+28*u), float64(r.y+58*u), .95*s, p.cyan)
-	drawText(screen, "H close  ·  Tab next", float64(r.x+r.width-220*u), float64(r.y+30*u), .9*s, p.muted)
+	button(screen, stationCloseRect(r), "×  CLOSE", true, p, .82*s)
 	tabWidth := (r.width - 56*u) / float32(len(stationTabs))
 	for i, label := range stationTabs {
 		x := r.x + 28*u + float32(i)*tabWidth
@@ -61,16 +61,42 @@ func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
 	case 0:
 		g.drawStationCargo(screen, body, p)
 	case 1:
-		g.drawExpeditionSummary(screen, body, p)
-	case 2:
 		g.drawHangar(screen, body, p)
-	case 3:
+	case 2:
 		g.drawJournal(screen, body, p)
-	case 4:
+	case 3:
 		g.drawLeaderboard(screen, body, p)
-	case 5:
+	case 4:
 		g.drawProfile(screen, body, p)
 	}
+}
+
+func (g *game) drawReturnSummary(screen *ebiten.Image, r rectangle, p uiPalette) {
+	drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.stationSurface, func(surface *ebiten.Image, reference rectangle) {
+		fillPanel(surface, reference, stationWorkspaceFill(p.panel), p.amber)
+		u := min(reference.width/980, reference.height/690)
+		s := g.settings.TextScale * float64(u)
+		drawText(surface, "EXPEDITION COMPLETE", float64(28*u), float64(24*u), 1.45*s, p.text)
+		drawText(surface, "RETURN TELEMETRY  ·  CARGO SECURED", float64(28*u), float64(58*u), .9*s, p.cyan)
+		body := rectangle{x: 32 * u, y: 102 * u, width: reference.width - 64*u, height: reference.height - 220*u}
+		g.drawExpeditionSummary(surface, body, p)
+		canSell := g.station != nil && g.station.Docked && g.cargo != nil && len(g.cargo.Items) > 0 && !g.salePending
+		button(surface, returnSummarySellRect(reference), "SELL CARGO", canSell, p, s)
+		button(surface, returnSummaryEnterRect(reference), "ENTER STATION", g.station != nil && g.station.Docked, p, s)
+		if g.salePending {
+			drawText(surface, "SALE PENDING…", float64(32*u), float64(reference.height-26*u), .86*s, p.amber)
+		}
+	})
+}
+
+func returnSummarySellRect(r rectangle) rectangle {
+	u := min(r.width/980, r.height/690)
+	return rectangle{x: r.x + 32*u, y: r.y + r.height - 82*u, width: 270 * u, height: 48 * u}
+}
+
+func returnSummaryEnterRect(r rectangle) rectangle {
+	u := min(r.width/980, r.height/690)
+	return rectangle{x: r.x + r.width - 302*u, y: r.y + r.height - 82*u, width: 270 * u, height: 48 * u}
 }
 
 func stationWorkspaceFill(panel color.RGBA) color.RGBA {
@@ -79,6 +105,11 @@ func stationWorkspaceFill(panel color.RGBA) color.RGBA {
 	// asset placeholders, and the status panel cannot show through its text.
 	panel.A = 255
 	return panel
+}
+
+func stationCloseRect(r rectangle) rectangle {
+	u := min(r.width/1120, r.height/780)
+	return rectangle{x: r.x + r.width - 146*u, y: r.y + 18*u, width: 118 * u, height: 36 * u}
 }
 
 func (g *game) drawStationCargo(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -414,13 +445,17 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 		g.stationOpen = false
 		return nil
 	}
+	if stationCloseRect(r).contains(x, y) {
+		g.stationOpen = false
+		return nil
+	}
 	u := min(r.width/1120, r.height/780)
 	tabWidth := (r.width - 56*u) / float32(len(stationTabs))
 	if y >= r.y+80*u && y <= r.y+140*u {
 		index := int((x - (r.x + 28*u)) / tabWidth)
 		if index >= 0 && index < len(stationTabs) {
 			g.stationTab = index
-			if index == 4 {
+			if index == 3 && g.session != nil {
 				return g.session.GetLeaderboard(context.Background(), g.leaderboardCategory, "", 2)
 			}
 		}
@@ -431,7 +466,7 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 		g.saleResult = nil
 		return g.session.SellCargo(context.Background())
 	}
-	if g.stationTab == 2 {
+	if g.stationTab == 1 {
 		bodyScale := min(body.width/1052, body.height/590)
 		ships := append([]session.ShipDefinition(nil), g.content.ships...)
 		sort.Slice(ships, func(i, j int) bool { return ships[i].Name < ships[j].Name })
@@ -462,7 +497,7 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 		}
 	}
 	bodyScale := min(body.width/1052, body.height/590)
-	if g.stationTab == 4 && y >= body.y+28*bodyScale && y <= body.y+84*bodyScale {
+	if g.stationTab == 3 && y >= body.y+28*bodyScale && y <= body.y+84*bodyScale {
 		categoryWidth := body.width / float32(len(leaderboardCategories))
 		index := int((x - body.x) / categoryWidth)
 		if index >= 0 && index < len(leaderboardCategories) {

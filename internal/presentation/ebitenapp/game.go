@@ -84,6 +84,9 @@ type game struct {
 	profileOpen          bool
 	leaderboard          *spaceminerpb.Leaderboard
 	stationOpen          bool
+	returnSummaryOpen    bool
+	lastSummaryID        string
+	salePending          bool
 	stationTab           int
 	stationShipIndex     int
 	leaderboardCategory  string
@@ -474,13 +477,17 @@ input:
 	}
 	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyTab) {
 		g.stationTab = (g.stationTab + 1) % len(stationTabs)
-		if g.stationTab == 4 {
+		if g.stationTab == 3 {
 			_ = g.session.GetLeaderboard(context.Background(), g.leaderboardCategory, "", 2)
 		}
 		return nil
 	}
 	if g.profileOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		g.dismissProfile(profileDismissInput{escape: true})
+		return nil
+	}
+	if g.returnSummaryOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		g.enterStationFromSummary()
 		return nil
 	}
 	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
@@ -548,26 +555,58 @@ input:
 
 func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error {
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
-	if pressed && g.settings.Panels["status"] && controlsAccessRect(layout.Status).contains(float32(x), float32(y)) {
-		g.controlsOpen, _ = routeControlReference(false, controlReferenceInput{openBinding: true})
-		return nil
+	px, py := float32(x), float32(y)
+	if pressed && g.returnSummaryOpen {
+		return g.handleReturnSummaryClick(px, py, layout)
 	}
-	if pressed && g.settings.Panels["status"] && stationAccessRect(layout.Status).contains(float32(x), float32(y)) {
-		return g.activateStation(now)
-	}
-	if pressed && g.profileOpen && profileCloseRect(layout.Profile).contains(float32(x), float32(y)) {
+	if pressed && g.profileOpen && profileCloseRect(layout.Profile).contains(px, py) {
 		g.dismissProfile(profileDismissInput{closeButton: true})
 		return nil
 	}
-	if pressed && g.profileOpen && layout.Profile.contains(float32(x), float32(y)) {
+	if pressed && g.profileOpen && layout.Profile.contains(px, py) {
 		return nil
 	}
 	if pressed && g.stationOpen {
-		return g.handleStationClick(float32(x), float32(y), layout)
+		return g.handleStationClick(px, py, layout)
 	}
 	if pressed && g.settingsOpen {
-		g.handleSettingsClick(float32(x), float32(y), layout)
+		g.handleSettingsClick(px, py, layout)
 		return nil
+	}
+	if pressed && controlsAccessRect(layout.Status).contains(px, py) {
+		g.controlsOpen, _ = routeControlReference(false, controlReferenceInput{openBinding: true})
+		return nil
+	}
+	if pressed && stationAccessRect(layout.Status).contains(px, py) {
+		return g.activateStation(now)
+	}
+	if pressed {
+		switch {
+		case layout.ChatToggle.contains(px, py):
+			togglePanelExpanded(&g.settings, "chat")
+			if g.settingsPath != "" {
+				_ = SaveSettings(g.settingsPath, g.settings)
+			}
+			return nil
+		case layout.MinimapToggle.contains(px, py):
+			togglePanelExpanded(&g.settings, "minimap")
+			if g.settingsPath != "" {
+				_ = SaveSettings(g.settingsPath, g.settings)
+			}
+			return nil
+		case layout.MapButton.contains(px, py):
+			g.worldMapOpen = true
+			g.dismissProfile(profileDismissInput{modalTransition: true})
+			return nil
+		case layout.SettingsButton.contains(px, py):
+			g.settingsOpen = true
+			g.dismissProfile(profileDismissInput{modalTransition: true})
+			return nil
+		case layout.ControlsButton.contains(px, py):
+			g.controlsOpen = true
+			g.dismissProfile(profileDismissInput{modalTransition: true})
+			return nil
+		}
 	}
 	camera := g.camera(now)
 	world := camera.ScreenToWorld(presentation.Point{X: float32(x), Y: float32(y)})
@@ -575,7 +614,7 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 	if pressed && screenPointAt(presentation.Point{X: float32(x), Y: float32(y)}, camera.WorldToScreen(station), stationHitRadius) {
 		return g.activateStation(now)
 	}
-	if pressed && g.settings.Panels["chat"] && layout.Chat.contains(float32(x), float32(y)) && y >= int(layout.Chat.y+40) && y < int(layout.Chat.y+layout.Chat.height-42) {
+	if pressed && panelExpanded(g.settings, "chat") && layout.Chat.contains(px, py) && y >= int(layout.Chat.y+40) && y < int(layout.Chat.y+layout.Chat.height-42) {
 		muteRows := 0
 		if g.chatAdministrator {
 			muteRows = min(2, len(g.activeMutes))
@@ -1123,15 +1162,54 @@ func (g *game) applyStationState(state *spaceminerpb.StationState) {
 	g.credits = state.Credits
 	if changed {
 		g.dismissProfile(profileDismissInput{stationTransition: true})
-		g.stationOpen = state.Docked
+		if state.Docked {
+			g.stationOpen = !g.returnSummaryOpen
+		} else {
+			g.stationOpen = false
+			g.returnSummaryOpen = false
+			g.salePending = false
+		}
 		slog.Info("station workspace state", "docked", state.Docked, "open", g.stationOpen)
 	}
 }
 
 func (g *game) applyExpeditionSummary(summary *spaceminerpb.ExpeditionSummary) {
+	if summary == nil || (summary.Id != "" && summary.Id == g.lastSummaryID) {
+		return
+	}
 	g.expeditionSummary = summary
 	g.saleResult = nil
-	g.stationTab = 1
+	g.salePending = false
+	g.returnSummaryOpen = true
+	g.stationOpen = false
+	g.lastSummaryID = summary.Id
+}
+
+func (g *game) enterStationFromSummary() {
+	if g.station == nil || !g.station.Docked {
+		return
+	}
+	g.returnSummaryOpen = false
+	g.stationOpen = true
+	g.stationTab = 0
+}
+
+func (g *game) handleReturnSummaryClick(x, y float32, layout interfaceLayout) error {
+	r := layout.Station
+	if returnSummaryEnterRect(r).contains(x, y) {
+		g.enterStationFromSummary()
+		return nil
+	}
+	if returnSummarySellRect(r).contains(x, y) && g.station != nil && g.station.Docked &&
+		g.cargo != nil && len(g.cargo.Items) > 0 && !g.salePending && g.session != nil {
+		g.saleResult = nil
+		g.salePending = true
+		if err := g.session.SellCargo(context.Background()); err != nil {
+			g.salePending = false
+			return err
+		}
+	}
+	return nil
 }
 
 func (g *game) stationAccess() (string, bool) {
@@ -1157,6 +1235,7 @@ func (g *game) toggleStation() bool {
 		return false
 	}
 	g.dismissProfile(profileDismissInput{modalTransition: true})
+	g.returnSummaryOpen = false
 	g.stationOpen = !g.stationOpen
 	return true
 }
@@ -1273,6 +1352,7 @@ func (g *game) applySaleResult(result *spaceminerpb.SaleResult) {
 		return
 	}
 	g.saleResult = result
+	g.salePending = false
 	if result.Accepted {
 		g.triggerCue(assets.CueSelling)
 	}
@@ -1450,19 +1530,27 @@ func (g *game) uiAt(x, y float32, layout interfaceLayout) bool {
 	if g.controlsOpen {
 		return true
 	}
+	if g.returnSummaryOpen {
+		return true
+	}
 	if g.stationOpen && layout.Station.contains(x, y) {
 		return true
 	}
 	if g.profileOpen && layout.Profile.contains(x, y) {
 		return true
 	}
-	if g.settings.Panels["status"] && layout.Status.contains(x, y) {
+	if layout.Status.contains(x, y) {
 		return true
 	}
-	if g.settings.Panels["chat"] && layout.Chat.contains(x, y) {
+	if panelExpanded(g.settings, "chat") && layout.Chat.contains(x, y) {
 		return true
 	}
-	if g.settings.Panels["minimap"] && layout.Minimap.contains(x, y) {
+	if panelExpanded(g.settings, "minimap") && layout.Minimap.contains(x, y) {
+		return true
+	}
+	if layout.ChatToggle.contains(x, y) || layout.MinimapToggle.contains(x, y) ||
+		layout.MapButton.contains(x, y) || layout.SettingsButton.contains(x, y) ||
+		layout.ControlsButton.contains(x, y) {
 		return true
 	}
 	if g.settings.Diagnostics && layout.Diagnostics.contains(x, y) {

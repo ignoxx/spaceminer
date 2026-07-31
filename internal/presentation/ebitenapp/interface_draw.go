@@ -19,15 +19,16 @@ import (
 
 func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, position movement.Point, biome session.BiomeDefinition) {
 	l := layoutFor(g.width, g.height, g.settings.UIScale)
-	if g.settings.Panels["status"] {
-		g.drawStatus(screen, l.Status, p, position, biome)
-	}
-	if g.settings.Panels["chat"] {
+	// Essential ship state is the non-collapsible flight spine. Optional
+	// communication and radar context may be reclaimed independently.
+	g.drawStatus(screen, l.Status, p, position, biome)
+	if panelExpanded(g.settings, "chat") {
 		g.drawChatPanel(screen, l.Chat, p)
 	}
-	if g.settings.Panels["minimap"] {
+	if panelExpanded(g.settings, "minimap") {
 		g.drawMinimap(screen, l.Minimap, p, position)
 	}
+	g.drawHUDControls(screen, l, p)
 	if g.worldMapOpen {
 		g.drawWorldMap(screen, l.Map, p, position)
 	}
@@ -40,6 +41,11 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	if g.stationOpen {
 		g.drawStation(screen, l.Station, p)
 	}
+	// The post-expedition summary is its own docking modal and intentionally
+	// renders above the station workspace if state arrives in the same frame.
+	if g.returnSummaryOpen {
+		g.drawReturnSummary(screen, l.Station, p)
+	}
 	if g.profileOpen {
 		g.drawProfileOverlay(screen, l.Profile, p)
 	}
@@ -50,9 +56,9 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 }
 
 func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, position movement.Point, biome session.BiomeDefinition) {
-	fillPanel(screen, r, p.panel, p.cyanSoft)
-	s := responsiveTextScale(g.settings.TextScale, r.width, 650)
-	drawText(screen, g.session.Initial.Identity.DisplayName+"  ·  "+biome.Name, float64(r.x+24), float64(r.y+24), 1.55*s, p.text)
+	drawConsolePanel(screen, r, p)
+	s := responsiveTextScale(g.settings.TextScale, r.width, 700)
+	drawText(screen, g.session.Initial.Identity.DisplayName+"  /  "+biome.Name, float64(r.x+14), float64(r.y+11), .92*s, p.cyan)
 	hull, maxHull, energy, maxEnergy, radiation := 0., 0., 0., 0., 0.
 	target, miningState := "NONE", "IDLE"
 	targetHP := ""
@@ -71,32 +77,101 @@ func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, positi
 			miningState = "MINING ACTIVE"
 		}
 	}
+	barWidth := r.width * .26
 	bar := func(label string, y float32, value, maximum float64, fill color.RGBA) {
-		status := "unavailable"
+		status := "--"
 		fraction := float32(0)
 		if maximum > 0 {
 			fraction = float32(math.Max(0, math.Min(1, value/maximum)))
-			status = fmt.Sprintf("%.0f / %.0f", value, maximum)
+			status = fmt.Sprintf("%.0f/%.0f", value, maximum)
 		}
-		drawText(screen, label+"  "+status, float64(r.x+24), float64(y), 1.15*s, p.text)
-		drawBar(screen, r.x+250, y+2, r.width-278, 14, fraction, fill, p.cyanSoft)
+		drawText(screen, label, float64(r.x+14), float64(y-2), .74*s, p.muted)
+		drawBar(screen, r.x+70, y, barWidth, 7, fraction, fill, p.cyanSoft)
+		drawText(screen, status, float64(r.x+76+barWidth), float64(y-3), .7*s, p.text)
 	}
-	bar("HULL", r.y+68, hull, maxHull, p.amber)
-	bar("ENERGY", r.y+104, energy, maxEnergy, p.cyan)
+	bar("HULL", r.y+39, hull, maxHull, p.amber)
+	bar("ENERGY", r.y+61, energy, maxEnergy, p.cyan)
 	cargoUsed, cargoCapacity := uint32(0), uint32(0)
 	if g.cargo != nil {
 		cargoUsed, cargoCapacity = g.cargo.Used, g.cargo.Capacity
 	}
-	bar("CARGO", r.y+140, float64(cargoUsed), float64(cargoCapacity), p.text)
+	bar("CARGO", r.y+83, float64(cargoUsed), float64(cargoCapacity), p.text)
 	ship, _ := g.ship(g.currentShipID)
-	drawText(screen, radiationStatus(position, g.content.world, radiation, ship.RadiationResistance)+fmt.Sprintf("  ·  %d CR", g.credits), float64(r.x+24), float64(r.y+180), 1.0*s, p.amber)
-	drawText(screen, "TARGET "+target+targetHP+"  ·  "+miningState, float64(r.x+24), float64(r.y+210), 1.1*s, p.text)
+	detailX := r.x + r.width*.52
+	drawText(screen, "TARGET  "+target+targetHP, float64(detailX), float64(r.y+38), .78*s, p.text)
+	drawText(screen, miningState+"  /  "+fmt.Sprintf("%d CR", g.credits), float64(detailX), float64(r.y+59), .75*s, p.cyan)
+	drawText(screen, radiationStatus(position, g.content.world, radiation, ship.RadiationResistance), float64(detailX), float64(r.y+80), .72*s, p.amber)
 	if g.miningRejection != "" {
-		drawText(screen, "MINING BLOCKED  ·  "+g.miningRejection, float64(r.x+24), float64(r.y+242), 1.05*s, p.amber)
+		drawText(screen, "BLOCKED  /  "+g.miningRejection, float64(detailX), float64(r.y+97), .68*s, p.amber)
 	}
 	label, enabled := g.stationAccess()
-	button(screen, stationAccessRect(r), label, enabled, p, s)
-	button(screen, controlsAccessRect(r), g.settings.Bindings["controls"]+"  ·  CONTROLS", true, p, s)
+	button(screen, stationAccessRect(r), label, enabled, p, .72*s)
+	button(screen, controlsAccessRect(r), "CONTROLS", true, p, .72*s)
+}
+
+func drawConsolePanel(screen *ebiten.Image, r rectangle, p uiPalette) {
+	vector.FillRect(screen, r.x, r.y, r.width, r.height, p.panel, false)
+	vector.StrokeRect(screen, r.x, r.y, r.width, r.height, 1, p.cyanSoft, true)
+	vector.FillRect(screen, r.x, r.y, 3, r.height, p.cyanSoft, false)
+	vector.StrokeLine(screen, r.x+12, r.y+28, r.x+r.width-12, r.y+28, 1, p.cyanSoft, true)
+}
+
+func (g *game) drawHUDControls(screen *ebiten.Image, l interfaceLayout, p uiPalette) {
+	drawHUDControl(screen, l.ChatToggle, hudControlChat, panelExpanded(g.settings, "chat"), p)
+	drawHUDControl(screen, l.MinimapToggle, hudControlRadar, panelExpanded(g.settings, "minimap"), p)
+	drawHUDControl(screen, l.MapButton, hudControlMap, g.worldMapOpen, p)
+	drawHUDControl(screen, l.SettingsButton, hudControlSettings, g.settingsOpen, p)
+	drawHUDControl(screen, l.ControlsButton, hudControlHelp, g.controlsOpen, p)
+}
+
+type hudControlIcon uint8
+
+const (
+	hudControlChat hudControlIcon = iota
+	hudControlRadar
+	hudControlMap
+	hudControlSettings
+	hudControlHelp
+)
+
+func drawHUDControl(screen *ebiten.Image, r rectangle, icon hudControlIcon, active bool, p uiPalette) {
+	stroke := p.muted
+	if active {
+		stroke = p.cyan
+	}
+	vector.FillRect(screen, r.x, r.y, r.width, r.height, p.panel, false)
+	vector.StrokeRect(screen, r.x, r.y, r.width, r.height, 1, p.cyanSoft, true)
+	if active {
+		vector.FillRect(screen, r.x, r.y, 3, r.height, p.cyan, false)
+	}
+	cx, cy := r.x+r.width/2, r.y+r.height/2
+	switch icon {
+	case hudControlChat:
+		vector.StrokeRect(screen, cx-10, cy-8, 20, 14, 1.5, stroke, true)
+		vector.StrokeLine(screen, cx-5, cy+6, cx-9, cy+11, 1.5, stroke, true)
+		vector.StrokeLine(screen, cx-9, cy+11, cx, cy+6, 1.5, stroke, true)
+	case hudControlRadar:
+		vector.StrokeCircle(screen, cx, cy, 11, 1.5, stroke, true)
+		vector.StrokeCircle(screen, cx, cy, 3, 1.5, stroke, true)
+		vector.StrokeLine(screen, cx, cy, cx+8, cy-7, 1.5, stroke, true)
+	case hudControlMap:
+		vector.StrokeLine(screen, cx-12, cy-9, cx-4, cy-12, 1.5, stroke, true)
+		vector.StrokeLine(screen, cx-4, cy-12, cx+5, cy-8, 1.5, stroke, true)
+		vector.StrokeLine(screen, cx+5, cy-8, cx+12, cy-11, 1.5, stroke, true)
+		vector.StrokeLine(screen, cx-12, cy-9, cx-12, cy+10, 1.5, stroke, true)
+		vector.StrokeLine(screen, cx+12, cy-11, cx+12, cy+8, 1.5, stroke, true)
+		vector.StrokeLine(screen, cx-12, cy+10, cx-4, cy+7, 1.5, stroke, true)
+		vector.StrokeLine(screen, cx-4, cy+7, cx+5, cy+11, 1.5, stroke, true)
+		vector.StrokeLine(screen, cx+5, cy+11, cx+12, cy+8, 1.5, stroke, true)
+	case hudControlSettings:
+		vector.StrokeCircle(screen, cx, cy, 9, 2, stroke, true)
+		vector.StrokeCircle(screen, cx, cy, 3, 1.5, stroke, true)
+		for _, d := range [][2]float32{{0, -13}, {0, 13}, {-13, 0}, {13, 0}} {
+			vector.StrokeLine(screen, cx+d[0]*.7, cy+d[1]*.7, cx+d[0], cy+d[1], 2, stroke, true)
+		}
+	case hudControlHelp:
+		drawTextCentered(screen, "?", float64(cx), float64(cy-10), 1.05, stroke)
+	}
 }
 
 func radiationStatus(position movement.Point, world session.WorldDefinition, exposure, resistance float64) string {
@@ -111,9 +186,9 @@ func radiationStatus(position movement.Point, world session.WorldDefinition, exp
 }
 
 func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
-	vector.FillRect(screen, r.x, r.y, r.width, r.height, p.panel, false)
+	drawConsolePanel(screen, r, p)
 	textScale := responsiveTextScale(g.settings.TextScale, r.width, 680)
-	drawText(screen, "CHAT", float64(r.x+20), float64(r.y+16), 1.2*textScale, p.cyan)
+	drawText(screen, "COMMS  /  LOCAL", float64(r.x+14), float64(r.y+10), .92*textScale, p.cyan)
 	muteRows := 0
 	if g.chatAdministrator {
 		muteRows = min(2, len(g.activeMutes))
@@ -126,13 +201,13 @@ func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 	start := max(0, len(g.chat)-count)
 	for i, m := range g.chat[start:] {
 		marker := g.chatIdentityMarker(m.AccountId)
-		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+20), float64(r.y+48+float32(i)*24), textScale, p.text)
+		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+14), float64(r.y+38+float32(i)*22), .86*textScale, p.text)
 	}
 	composer := "Enter · chat"
 	if g.chatTyping {
 		composer = "> " + g.chatInput
 	}
-	drawText(screen, composer, float64(r.x+20), float64(r.y+r.height-28), textScale, p.cyan)
+	drawText(screen, composer, float64(r.x+14), float64(r.y+r.height-25), .86*textScale, p.cyan)
 	if g.chatAdministrator {
 		drawText(screen, "ADMIN  ·  select identity  ·  M mute 10m  ·  U unmute  ·  L list", float64(r.x+190), float64(r.y+16), .78*textScale, p.amber)
 		if muteRows > 0 {
@@ -151,9 +226,14 @@ func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 }
 
 func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
-	fillPanel(screen, r, p.panel, p.cyanSoft)
-	cx, cy := r.x+r.width/2, r.y+r.height/2
-	vector.StrokeCircle(screen, cx, cy, r.width*.43, 2, p.cyanSoft, true)
+	drawConsolePanel(screen, r, p)
+	drawText(screen, "LOCAL RADAR  /  850 GU", float64(r.x+12), float64(r.y+9), .66*responsiveTextScale(g.settings.TextScale, r.width, 196), p.cyan)
+	cx, cy := r.x+r.width/2, r.y+r.height*.49
+	plotRadius := min(r.width*.38, r.height*.34)
+	vector.StrokeCircle(screen, cx, cy, plotRadius, 1.5, p.cyanSoft, true)
+	vector.StrokeCircle(screen, cx, cy, plotRadius*.52, 1, p.cyanSoft, true)
+	vector.StrokeLine(screen, cx-plotRadius, cy, cx+plotRadius, cy, 1, p.cyanSoft, true)
+	vector.StrokeLine(screen, cx, cy-plotRadius, cx, cy+plotRadius, 1, p.cyanSoft, true)
 	vector.FillCircle(screen, cx, cy, 7, p.cyan, true)
 	vector.StrokeLine(screen, cx-10, cy, cx+10, cy, 2, p.text, true)
 	const radius = 850.0
@@ -163,7 +243,7 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 		if distance > radius {
 			return 0, 0, false
 		}
-		x, y := cx+float32(dx/radius)*r.width*.42, cy+float32(dy/radius)*r.height*.42
+		x, y := cx+float32(dx/radius)*plotRadius, cy+float32(dy/radius)*plotRadius
 		return x, y, true
 	}
 	plot := func(point movement.Point, size float32, clr color.RGBA, shape bool) {
@@ -202,11 +282,11 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 	for _, marker := range g.personalMap.Markers {
 		plot(marker.Point, 3, p.text, false)
 	}
-	legendScale := .95 * responsiveTextScale(g.settings.TextScale, r.width, 360)
+	legendScale := .68 * responsiveTextScale(g.settings.TextScale, r.width, 196)
 	legendLines := minimapLegendLines(g.settings.ColorblindIndicators, r.width-32, legendScale)
-	firstY := r.y + r.height - 28 - float32(len(legendLines)-1)*20
+	firstY := r.y + r.height - 20 - float32(len(legendLines)-1)*16
 	for i, line := range legendLines {
-		drawText(screen, line, float64(r.x+16), float64(firstY+float32(i)*20), legendScale, p.muted)
+		drawText(screen, line, float64(r.x+12), float64(firstY+float32(i)*16), legendScale, p.muted)
 	}
 }
 

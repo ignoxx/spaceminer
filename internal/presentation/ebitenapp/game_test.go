@@ -523,7 +523,7 @@ func TestStationWorkspaceOwnsInputAndUsesProgressiveTabs(t *testing.T) {
 	if !g.uiAt(layout.Station.x+10, layout.Station.y+10, layout) {
 		t.Fatal("station workspace leaked input to world")
 	}
-	if len(stationTabs) != 6 || stationTabs[0] != "CARGO" || stationTabs[5] != "PROFILE" {
+	if len(stationTabs) != 5 || stationTabs[0] != "CARGO" || stationTabs[4] != "PROFILE" {
 		t.Fatalf("station tabs=%v", stationTabs)
 	}
 	if g.ownedShip("starter") == nil || g.ownedShip("hidden") != nil {
@@ -531,16 +531,39 @@ func TestStationWorkspaceOwnsInputAndUsesProgressiveTabs(t *testing.T) {
 	}
 }
 
+func TestHUDModuleButtonsOwnOnlyVisibleInteractiveRegions(t *testing.T) {
+	g := &game{settings: DefaultSettings(), width: 1280, height: 720}
+	layout := layoutFor(g.width, g.height, g.settings.UIScale)
+	if err := g.updatePointer(time.Now(), int(layout.ChatToggle.x+22), int(layout.ChatToggle.y+22), true, true); err != nil {
+		t.Fatal(err)
+	}
+	if panelExpanded(g.settings, "chat") {
+		t.Fatal("chat toggle did not minimize module")
+	}
+	if g.uiAt(layout.Chat.x+10, layout.Chat.y+10, layout) {
+		t.Fatal("minimized chat body still owned pointer input")
+	}
+	if !g.uiAt(layout.ChatToggle.x+10, layout.ChatToggle.y+10, layout) {
+		t.Fatal("minimized chat icon did not own its pointer target")
+	}
+	if err := g.updatePointer(time.Now(), int(layout.ChatToggle.x+22), int(layout.ChatToggle.y+22), true, true); err != nil {
+		t.Fatal(err)
+	}
+	if !panelExpanded(g.settings, "chat") {
+		t.Fatal("chat toggle did not restore module")
+	}
+}
+
 func TestReturnedExpeditionOpensOpaqueSummaryAtSupportedSizes(t *testing.T) {
 	g := &game{settings: DefaultSettings()}
 	g.applyStationState(&spaceminerpb.StationState{Docked: false})
 	g.saleResult = &spaceminerpb.SaleResult{Accepted: true}
-	g.applyStationState(&spaceminerpb.StationState{Docked: true})
 	summary := &spaceminerpb.ExpeditionSummary{ExpeditionNumber: 8, ShipId: "starter"}
 	g.applyExpeditionSummary(summary)
+	g.applyStationState(&spaceminerpb.StationState{Docked: true})
 
-	if !g.stationOpen || g.stationTab != 1 || g.expeditionSummary == nil || g.expeditionSummary.ExpeditionNumber != 8 || g.expeditionSummary.ShipId != "starter" {
-		t.Fatalf("returned workspace open=%v tab=%d summary=%+v, want open RETURN expedition 8", g.stationOpen, g.stationTab, g.expeditionSummary)
+	if g.stationOpen || !g.returnSummaryOpen || g.expeditionSummary == nil || g.expeditionSummary.ExpeditionNumber != 8 || g.expeditionSummary.ShipId != "starter" {
+		t.Fatalf("returned station=%v summaryOpen=%v summary=%+v, want standalone expedition 8", g.stationOpen, g.returnSummaryOpen, g.expeditionSummary)
 	}
 	if g.saleResult != nil {
 		t.Fatal("new expedition summary retained the previous expedition sale result")
@@ -569,6 +592,21 @@ func TestReturnedExpeditionOpensOpaqueSummaryAtSupportedSizes(t *testing.T) {
 				t.Fatalf("%s %dx%d scale %.2f returned station did not retain modal input ownership", viewport.name, viewport.width, viewport.height, scale)
 			}
 		}
+	}
+	g.enterStationFromSummary()
+	if g.returnSummaryOpen || !g.stationOpen || g.stationTab != 0 {
+		t.Fatalf("enter station summaryOpen=%v station=%v tab=%d", g.returnSummaryOpen, g.stationOpen, g.stationTab)
+	}
+}
+
+func TestDuplicateExpeditionSummaryDoesNotReopenDismissedModal(t *testing.T) {
+	g := &game{station: &spaceminerpb.StationState{Docked: true}}
+	summary := &spaceminerpb.ExpeditionSummary{Id: "expedition:8", ExpeditionNumber: 8}
+	g.applyExpeditionSummary(summary)
+	g.enterStationFromSummary()
+	g.applyExpeditionSummary(summary)
+	if g.returnSummaryOpen || !g.stationOpen {
+		t.Fatalf("duplicate summary reopened modal: summary=%v station=%v", g.returnSummaryOpen, g.stationOpen)
 	}
 }
 
@@ -945,7 +983,6 @@ func TestHiddenPanelsAndClosedOverlaysDoNotOwnInput(t *testing.T) {
 		hide func()
 		x, y float32
 	}{
-		{name: "status", hide: func() { g.settings.Panels["status"] = false }, x: layout.Status.x + 1, y: layout.Status.y + 1},
 		{name: "chat", hide: func() { g.settings.Panels["chat"] = false }, x: layout.Chat.x + 1, y: layout.Chat.y + 1},
 		{name: "minimap", hide: func() { g.settings.Panels["minimap"] = false }, x: layout.Minimap.x + 1, y: layout.Minimap.y + 1},
 		{name: "diagnostics", hide: func() { g.settings.Diagnostics = false }, x: layout.Diagnostics.x + 1, y: layout.Diagnostics.y + 1},
@@ -958,6 +995,10 @@ func TestHiddenPanelsAndClosedOverlaysDoNotOwnInput(t *testing.T) {
 				t.Fatalf("hidden %s panel retained its input surface", test.name)
 			}
 		})
+	}
+	g.settings.Panels["status"] = false
+	if !g.uiAt(layout.Status.x+1, layout.Status.y+1, layout) {
+		t.Fatal("legacy status=false hid the non-collapsible essential flight spine")
 	}
 
 	g.settings = DefaultSettings()
@@ -1173,7 +1214,7 @@ func TestStationClickTargetsAtMultipleScales(t *testing.T) {
 		{width: 2560, height: 1440},
 	}
 	scales := []float64{0.75, 1.0, 1.5}
-	testTabs := []int{0, 1, 2, 3, 5}
+	testTabs := []int{0, 1, 2, 3, 4}
 	for _, size := range sizes {
 		for _, scale := range scales {
 			layout := layoutFor(size.width, size.height, scale)
