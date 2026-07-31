@@ -45,7 +45,7 @@ func TestExpeditionIsDeterministicAndUsesAcceleratedGameTime(t *testing.T) {
 
 func TestCareerExercisesSellingAchievementsAndPurchases(t *testing.T) {
 	engine := testEngine(t)
-	career, err := engine.RunCareer(Progression, 77, 30)
+	career, err := engine.RunCareer(Progression, 77, 50)
 	if err != nil {
 		t.Fatal(err)
 	}

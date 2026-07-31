@@ -1,0 +1,12 @@
+//kage:unit pixels
+
+package main
+
+var Resolution vec2
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	uv := (dstPos.xy-Resolution*0.5) / max(Resolution.y, 1.0)
+	distance := length(uv*vec2(0.82, 1.10))
+	edge := smoothstep(0.43, 0.92, distance)
+	return vec4(0.0, 0.0, 0.0, edge*0.26)
+}

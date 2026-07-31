@@ -1,0 +1,83 @@
+//kage:unit pixels
+
+package main
+
+var BaseColor vec3
+var LightColor vec3
+var RimColor vec3
+var ShadowColor vec3
+var AccentColor vec3
+var FeatureMode float
+// 0 mineable, 1 decorative belt stone, 2 depleted rubble.
+var Appearance float
+
+func hash21(p vec2) float {
+	p = fract(p * vec2(123.34, 456.21))
+	p += dot(p, p+45.32)
+	return fract(p.x * p.y)
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	base := imageSrc0At(srcPos)
+	if base.a <= 0.001 {
+		return vec4(0)
+	}
+
+	// The authored sprite is intentionally a flat blue color key with black
+	// line art. Preserve that line work while the normal map supplies volume.
+	ink := 1.0-smoothstep(0.035, 0.16, max(max(base.r, base.g), base.b))
+	normalSample := imageSrc1At(srcPos)
+	normal := normalize(normalSample.rgb*2.0-1.0)
+	normal.r *= -1.0
+	lightDir := normalize(vec3(-0.58, -0.42, 0.88))
+	lambert := max(dot(normal, lightDir), 0.0)
+	diffuse := smoothstep(0.08, 0.92, lambert)
+
+	surface := mix(ShadowColor, BaseColor, 0.28+diffuse*0.72)
+	surface += LightColor * pow(diffuse, 3.0) * 0.22
+
+	facing := max(normal.z, 0.0)
+	rim := pow(1.0-facing, 2.4) * normalSample.a
+	surface += RimColor * rim * 0.34
+
+	// Tiny stable tonal breakup keeps identically-paletted rocks from reading
+	// like duplicated UI icons. It is tied to the sprite, never to gameplay.
+	grain := hash21(floor(srcPos/11.0))-0.5
+	surface *= 0.97+grain*0.06
+
+	// Family-specific material grammar. These masks deliberately use the
+	// authored normal map and coarse sprite coordinates so this is more than a
+	// biome tint while remaining stable for targeting readability.
+	cell := floor(srcPos/vec2(10.0, 8.0))
+	specks := smoothstep(0.80, 0.96, hash21(cell+vec2(17.0, 3.0)))
+	facet := floor(clamp(diffuse+hash21(cell)*0.32, 0.0, 1.0)*4.0)/4.0
+	lineA := abs(fract((srcPos.x+srcPos.y*0.58)/28.0)-0.5)
+	lineB := abs(fract((srcPos.y-srcPos.x*0.41)/24.0)-0.5)
+	fissure := 1.0-smoothstep(0.025, 0.085, min(lineA, lineB))
+	strata := smoothstep(0.70, 0.96, sin((srcPos.y+srcPos.x*.19)/9.0)*.5+.5)
+	if FeatureMode < 0.5 {
+		surface += AccentColor*specks*0.20
+	} else if FeatureMode < 1.5 {
+		surface = mix(surface, LightColor, facet*0.16)
+		surface += AccentColor*fissure*0.24
+	} else if FeatureMode < 2.5 {
+		surface += AccentColor*fissure*(1.0-diffuse)*0.38
+	} else {
+		surface = mix(surface, AccentColor, strata*0.19)
+		surface += LightColor*specks*0.10
+	}
+
+	// Decorative belt stones use the exact same art but sit deeper, dimmer,
+	// and less saturated so they cannot be mistaken for mineable nodes.
+	luma := dot(surface, vec3(0.299, 0.587, 0.114))
+	if Appearance > 1.5 {
+		surface = mix(vec3(luma), vec3(0.055, 0.060, 0.065), 0.72)
+		surface += RimColor*rim*0.055
+	} else if Appearance > 0.5 {
+		surface = mix(surface, vec3(luma)*0.62, 0.58)
+		surface *= 0.56
+	}
+	surface = mix(surface, vec3(0.008, 0.012, 0.020), ink*0.94)
+
+	return vec4(surface, base.a*mix(1.0, 0.70, step(0.5, Appearance)))
+}

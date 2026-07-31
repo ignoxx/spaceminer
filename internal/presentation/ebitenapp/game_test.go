@@ -491,14 +491,29 @@ func TestMovementStartDeliveryCannotReplaceNewerRemoteFlight(t *testing.T) {
 
 func TestConnectedShipVisualUsesAuthoritativeSelectedShipWhereKnown(t *testing.T) {
 	ships := []session.ShipDefinition{{ID: "starter", Visual: "images/ships/starter.png"}}
-	if got := shipVisualForEntity("player-entity", "player-entity", "starter", ships); got != "images/ships/starter.png" {
-		t.Fatalf("local ship visual = %q", got)
+	if got := shipVisualForDefinition("starter", ships); got != "images/ships/starter.png" {
+		t.Fatalf("known ship visual = %q", got)
 	}
-	if got := shipVisualForEntity("other-entity", "player-entity", "starter", ships); got != "" {
-		t.Fatalf("unknown remote ship invented visual %q", got)
-	}
-	if got := shipVisualForEntity("player-entity", "player-entity", "unknown", ships); got != "" {
+	if got := shipVisualForDefinition("unknown", ships); got != "" {
 		t.Fatalf("unknown selected ship invented visual %q", got)
+	}
+}
+
+func TestMovementUpdateRemembersRemoteShipDefinitionLifecycle(t *testing.T) {
+	g := &game{flights: make(map[string]*gameclient.Flight), shipDefinitions: make(map[string]string)}
+	update := &spaceminerpb.MovementUpdate{
+		ShipId: "remote", ShipDefinitionId: "prototype_deep_miner",
+		Start: &spaceminerpb.QuantizedPoint{}, Destination: &spaceminerpb.QuantizedPoint{},
+	}
+	if !g.seedMovementUpdate(update, time.Now()) {
+		t.Fatal("movement seed rejected")
+	}
+	if got := g.shipDefinitions["remote"]; got != "prototype_deep_miner" {
+		t.Fatalf("remote definition = %q", got)
+	}
+	g.applyInterestEvent(gameclient.EntityEvent{LeftEntityID: "remote"}, time.Now())
+	if _, exists := g.shipDefinitions["remote"]; exists {
+		t.Fatal("departed remote definition remained cached")
 	}
 }
 

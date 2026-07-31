@@ -186,6 +186,7 @@ const maxDestinationCoordinate = float64(math.MaxInt32) / movement.UnitsPerWireU
 
 type MovementUpdate struct {
 	ShipID             string
+	ShipDefinitionID   string
 	State              movement.State
 	Mode               protocol.TravelMode
 	SavedDestinationID string
@@ -1207,9 +1208,9 @@ func (w *worldActor) interruptAutopilot(ctx *actor.Context, sessionID string, sh
 
 func (w *worldActor) movementUpdate(shipID string, state movement.State) MovementUpdate {
 	if id, active := w.autopilot[shipID]; active && state.Speed > 0 {
-		return MovementUpdate{ShipID: shipID, State: state, Mode: protocol.AutopilotTravel, SavedDestinationID: id}
+		return MovementUpdate{ShipID: shipID, ShipDefinitionID: w.shipDefinitions[shipID], State: state, Mode: protocol.AutopilotTravel, SavedDestinationID: id}
 	}
-	return MovementUpdate{ShipID: shipID, State: state, Mode: protocol.OrdinaryTravel}
+	return MovementUpdate{ShipID: shipID, ShipDefinitionID: w.shipDefinitions[shipID], State: state, Mode: protocol.OrdinaryTravel}
 }
 
 func (w *worldActor) beginPurchase(ctx *actor.Context, request purchaseShip) {

@@ -1,13 +1,14 @@
 id = "ember_expanse"
 name = "Ember Expanse"
 background = "images/biomes/ember_expanse.png"
-exploration_significance = "A deeper southern route with dense ember stone"
+exploration_significance = "A deep-space ring rich with ember stone"
 radiation = 2
 radiation_damage_per_second = 2.5
-min_distance = 6000
-max_distance = 1000000000
-direction_degrees = 120
-arc_degrees = 120
+min_distance = 9000
+max_distance = 12000
+# Route/simulator hint only; the 360-degree arc keeps the biome radial.
+direction_degrees = 45
+arc_degrees = 360
 
 [[asteroid_family]]
 family_id = "foundation"

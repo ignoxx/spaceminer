@@ -170,7 +170,7 @@ func (f *shipFX) drawTrail(dst *ebiten.Image, mapPoint func(x, y float32) (float
 
 	// Hot nozzle flash tying the flame to the hull.
 	flicker := float32(0.85 + 0.15*math.Sin(fxTime*1.5))
-	drawGlow(dst, ex, ey, size*0.15*(0.9+0.1*flicker), 1.0, 0.55, 0.18, 0.55*throttle*flicker)
+	drawGlow(dst, ex+dirX*size*.012, ey+dirY*size*.012, size*0.095*(0.92+0.08*flicker), 1.0, 0.48, 0.14, 0.23*throttle*flicker)
 
 	// Ember puffs stay where they were emitted and fade out — the actual
 	// trail left behind the ship.
@@ -183,7 +183,7 @@ func (f *shipFX) drawTrail(dst *ebiten.Image, mapPoint func(x, y float32) (float
 		u := float32(age / puffLife)
 		x, y := mapPoint(p.x+p.vx*float32(age), p.y+p.vy*float32(age))
 		diameter := size * (0.10*(1-u) + 0.03)
-		alpha := 0.55 * float32(math.Pow(float64(1-u), 1.7)) * float32(math.Min(1, f.throttle*1.5))
+		alpha := 0.43 * float32(math.Pow(float64(1-u), 1.7)) * float32(math.Min(1, f.throttle*1.5))
 		r := 1.00 - 0.45*u
 		g := 0.55 - 0.43*u
 		b := 0.18 - 0.13*u
@@ -204,9 +204,10 @@ func buildFlameMesh(ex, ey, dirX, dirY, size, throttle, seed float32, fxTime flo
 		width   float32
 		r, g, b float32
 		alpha   float32
+		throat  float32
 	}{
-		{0.115, 1.0, 0.45, 0.12, 0.60}, // orange body
-		{0.055, 1.0, 0.82, 0.50, 0.95}, // white-gold core
+		{0.108, 1.0, 0.45, 0.12, 0.50, 0.62}, // orange body
+		{0.050, 1.0, 0.82, 0.50, 0.70, 0.28}, // white-gold core
 	}
 	verts := make([]ebiten.Vertex, 0, 2*(segments+1)*len(layers))
 	indices := make([]uint16, 0, 6*segments*len(layers))
@@ -219,8 +220,9 @@ func buildFlameMesh(ex, ey, dirX, dirY, size, throttle, seed float32, fxTime flo
 			cx := ex + dirX*length*u + nx*wob
 			cy := ey + dirY*length*u + ny*wob
 			shimmer := float32(0.78 + 0.22*math.Sin(float64(u)*14-float64(fxTime)*11+float64(seed)))
-			alpha := layer.alpha * throttle * shimmer * float32(math.Pow(float64(1-u), 1.3))
-			w := size * layer.width * float32(math.Pow(float64(1-u), 0.8))
+			entrance := layer.throat + (1-layer.throat)*min(u/.25, 1)
+			alpha := layer.alpha * entrance * throttle * shimmer * float32(math.Pow(float64(1-u), 1.3))
+			w := size * layer.width * entrance * float32(math.Pow(float64(1-u), 0.8))
 			verts = append(verts,
 				ebiten.Vertex{DstX: cx - nx*w/2, DstY: cy - ny*w/2, SrcX: 0, SrcY: 0, ColorR: layer.r * alpha, ColorG: layer.g * alpha, ColorB: layer.b * alpha, ColorA: alpha},
 				ebiten.Vertex{DstX: cx + nx*w/2, DstY: cy + ny*w/2, SrcX: 0, SrcY: 0, ColorR: layer.r * alpha, ColorG: layer.g * alpha, ColorB: layer.b * alpha, ColorA: alpha})

@@ -12,6 +12,7 @@ import (
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/presentation"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
@@ -190,9 +191,13 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
 	plot(station, 6, p.cyan, true)
 	if g.travel.ActiveAutopilot != nil {
-		plot(*g.travel.ActiveAutopilot, 6, p.amber, false)
+		if x, y, visible := project(*g.travel.ActiveAutopilot); visible {
+			drawWaypointIcon(screen, presentation.Point{X: x, Y: y}, 6, p.cyan, true)
+		}
 	} else if g.travel.OrdinaryDestination != nil {
-		plot(*g.travel.OrdinaryDestination, 6, p.amber, false)
+		if x, y, visible := project(*g.travel.OrdinaryDestination); visible {
+			drawWaypointIcon(screen, presentation.Point{X: x, Y: y}, 6, p.amber, false)
+		}
 	}
 	for _, marker := range g.personalMap.Markers {
 		plot(marker.Point, 3, p.text, false)

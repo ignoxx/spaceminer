@@ -185,19 +185,22 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 		origColor.rgb += vec3(RimColorR, RimColorG, RimColorB) * rim
 	}
 
-	pulse := 0.7 + 0.3*sin(Time*1.5)
-	// Idle engines keep a faint ember instead of going fully dark.
-	ember := mix(0.10, 1.0, Throttle)
+	// Idle is a dim, slow breathing ember. Thrust smoothly lifts the same
+	// source into a bright, narrow pulse through the CPU-smoothed throttle.
+	phase := 0.5 + 0.5*sin(Time*1.15)
+	thrustMix := smoothstep(0.05, 0.90, Throttle)
+	brightness := mix(0.11+0.03*phase, 0.88+0.10*phase, thrustMix)
+	emissiveMix := mix(0.10, 1.0, thrustMix)
 
 	if RecolorOn > 0.5 {
 		if hsbInit.x >= EngineHueStart && hsbInit.x <= EngineHueEnd {
 			hsb.x = EngineHueNew
 			if hsbInit.z > 0.3 {
 				hsb.y = mix(hsbInit.y, EngineValNew, 0.9)
-				hsb.z = mix(hsbInit.z, EngineBrightNew*pulse, 0.9)
+				hsb.z = mix(hsbInit.z, EngineBrightNew*brightness, 0.9)
 			}
 			emissive := hsb_to_rgb(hsb)
-			origColor.rgb = mix(origColor.rgb, emissive, ember)
+			origColor.rgb = mix(origColor.rgb, emissive, emissiveMix)
 			if EngineOn < 0.5 {
 				origColor.a = 0.0
 			}
@@ -231,7 +234,7 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 				}
 			}
 		}
-		glowColor := hsb_to_rgb(vec3(EngineHueNew, EngineValNew, 1.0)) * (engineGlow / 8.0 * pulse * ember)
+		glowColor := hsb_to_rgb(vec3(EngineHueNew, EngineValNew, 1.0)) * (engineGlow / 8.0 * brightness * emissiveMix)
 		glowColor += hsb_to_rgb(vec3(LightHueNew, LightValNew, 1.0)) * (lightGlow / 8.0)
 		origColor.rgb += glowColor * GlowStrength
 	}

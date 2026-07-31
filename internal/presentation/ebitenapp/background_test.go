@@ -32,8 +32,20 @@ func TestShipShaderCompiles(t *testing.T) {
 	}
 }
 
+func TestAsteroidAndWorldVignetteShadersCompile(t *testing.T) {
+	for _, logicalPath := range []string{AsteroidShaderPath, WorldVignetteShaderPath} {
+		source, err := os.ReadFile(filepath.Join("..", "..", "..", "assets", filepath.FromSlash(logicalPath)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ebiten.NewShader(source); err != nil {
+			t.Fatalf("compile %s: %v", logicalPath, err)
+		}
+	}
+}
+
 func TestMVPBiomesHaveDistinctStableBackgroundPalettes(t *testing.T) {
-	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier"}
+	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier", "ion_bloom", "ashfall_verge", "verdigris_shoals", "eventide_halo"}
 	seen := make(map[backgroundPalette]string)
 	for _, id := range ids {
 		first := backgroundPaletteFor(session.BiomeDefinition{ID: id})
@@ -48,23 +60,22 @@ func TestMVPBiomesHaveDistinctStableBackgroundPalettes(t *testing.T) {
 	}
 }
 
-func TestMVPBiomesHaveDistinctProceduralFlair(t *testing.T) {
-	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier"}
+func TestMVPBiomesHaveDistinctProceduralModes(t *testing.T) {
+	ids := []string{"safe_belt", "crystal_reach", "ember_expanse", "iron_frontier", "ion_bloom", "ashfall_verge", "verdigris_shoals", "eventide_halo"}
 	seenStyles := make(map[[4]float32]string)
+	seenModes := make(map[float32]string)
 	for index, id := range ids {
 		palette := backgroundPaletteFor(session.BiomeDefinition{ID: id})
 		if other := seenStyles[palette.style]; other != "" {
 			t.Fatalf("%s and %s share procedural style %+v", id, other, palette.style)
 		}
 		seenStyles[palette.style] = id
-		for flairIndex, weight := range palette.flair {
-			want := float32(0)
-			if flairIndex == index {
-				want = 1
-			}
-			if weight != want {
-				t.Fatalf("%s flair = %+v", id, palette.flair)
-			}
+		if other := seenModes[palette.mode]; other != "" {
+			t.Fatalf("%s and %s share procedural mode %.0f", id, other, palette.mode)
+		}
+		seenModes[palette.mode] = id
+		if palette.mode != float32(index) {
+			t.Fatalf("%s mode = %.0f, want %d", id, palette.mode, index)
 		}
 	}
 }
@@ -98,12 +109,16 @@ func TestSpaceBackgroundDepthRatiosCreateVisibleTravelParallax(t *testing.T) {
 		depth.cloud[1] < depth.stars[0] &&
 		depth.stars[0] < depth.stars[1] &&
 		depth.stars[1] < depth.stars[2] &&
-		depth.stars[2] < depth.stars[3]) {
+		depth.stars[2] < depth.stars[3] &&
+		depth.stars[3] < depth.foreground) {
 		t.Fatalf("depth layers are not ordered far-to-near: %+v", depth)
 	}
 	const starterShipSpeed = float32(105)
 	if pixelsPerSecond := starterShipSpeed * depth.stars[2]; pixelsPerSecond < 12 {
 		t.Fatalf("medium-detail foreground stars move only %.1f px/s at starter speed", pixelsPerSecond)
+	}
+	if pixelsPerSecond := starterShipSpeed * depth.foreground; pixelsPerSecond < 50 {
+		t.Fatalf("near ion motes move only %.1f px/s at starter speed", pixelsPerSecond)
 	}
 	const referenceHeight = float32(720)
 	const nearCloudUVScale = float32(4.10)
@@ -112,10 +127,33 @@ func TestSpaceBackgroundDepthRatiosCreateVisibleTravelParallax(t *testing.T) {
 	}
 }
 
+func TestCelestialLandmarksAreFiniteDistinctAndDistant(t *testing.T) {
+	landmarks := spaceBackgroundLandmarks()
+	seenAnchors := map[[2]float32]struct{}{}
+	for i, landmark := range landmarks {
+		anchor := [2]float32{landmark[0], landmark[1]}
+		if _, exists := seenAnchors[anchor]; exists {
+			t.Fatalf("landmark %d reuses anchor %+v", i, anchor)
+		}
+		seenAnchors[anchor] = struct{}{}
+		if landmark[2] <= 0 || landmark[2] >= spaceBackgroundDepthRatios().cloud[0] {
+			t.Fatalf("landmark %d parallax %.6f is not deep background", i, landmark[2])
+		}
+		if landmark[3] <= 0 {
+			t.Fatalf("landmark %d scale %.3f is invalid", i, landmark[3])
+		}
+		// With no wrapping, 100k GU of travel must carry the anchor beyond a
+		// 16:9 viewport's normalized horizontal half-width.
+		if displacement := landmark[2] * 100000; displacement < 1.0 {
+			t.Fatalf("landmark %d remains effectively fixed after long travel: %.2f", i, displacement)
+		}
+	}
+}
+
 func TestBackgroundPaletteTransitionsSymmetricallyAcrossRadialBiomeBorder(t *testing.T) {
 	world := session.WorldDefinition{SafeZoneRadius: 6000}
 	safe := session.BiomeDefinition{ID: "safe_belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360}
-	crystal := session.BiomeDefinition{ID: "crystal_reach", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 0, ArcDegrees: 120}
+	crystal := session.BiomeDefinition{ID: "crystal_reach", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 0, ArcDegrees: 360}
 	biomes := []session.BiomeDefinition{safe, crystal}
 
 	if got := backgroundPaletteAt(movement.Point{X: 5250}, world, biomes); !reflect.DeepEqual(got.a, backgroundPaletteFor(safe).a) {
@@ -125,50 +163,18 @@ func TestBackgroundPaletteTransitionsSymmetricallyAcrossRadialBiomeBorder(t *tes
 		t.Fatalf("transition changed crystal palette at its end: %+v", got)
 	}
 
-	before := backgroundPaletteAt(movement.Point{X: 5625}, world, biomes)
-	border := backgroundPaletteAt(movement.Point{X: 6000}, world, biomes)
-	after := backgroundPaletteAt(movement.Point{X: 6375}, world, biomes)
-	safePalette, crystalPalette := backgroundPaletteFor(safe), backgroundPaletteFor(crystal)
-	for i := range before.a {
-		assertClose(t, border.a[i], (safePalette.a[i]+crystalPalette.a[i])/2, .0001)
-		assertClose(t, before.a[i]+after.a[i], safePalette.a[i]+crystalPalette.a[i], .0001)
+	before := backgroundTransitionAt(movement.Point{X: 5625}, movement.Point{X: 1}, world, biomes)
+	border := backgroundTransitionAt(movement.Point{X: 6000}, movement.Point{X: 1}, world, biomes)
+	after := backgroundTransitionAt(movement.Point{X: 6375}, movement.Point{X: 1}, world, biomes)
+	assertClose(t, before.environmentAlpha, after.environmentAlpha, .0001)
+	assertClose(t, before.ftlIntensity, after.ftlIntensity, .0001)
+	assertClose(t, border.environmentAlpha, 0, .0001)
+	assertClose(t, border.ftlIntensity, 1, .0001)
+	if !reflect.DeepEqual(before.palette, backgroundPaletteFor(safe)) {
+		t.Fatal("safe side mixed another biome palette")
 	}
-	for i := range before.style {
-		assertClose(t, border.style[i], (safePalette.style[i]+crystalPalette.style[i])/2, .0001)
-		assertClose(t, before.style[i]+after.style[i], safePalette.style[i]+crystalPalette.style[i], .0001)
-		assertClose(t, border.flair[i], (safePalette.flair[i]+crystalPalette.flair[i])/2, .0001)
-		assertClose(t, before.flair[i]+after.flair[i], safePalette.flair[i]+crystalPalette.flair[i], .0001)
-	}
-}
-
-func TestBackgroundPaletteIsContinuousAtAngularAndThreeBiomeBorders(t *testing.T) {
-	world := session.WorldDefinition{}
-	safe := session.BiomeDefinition{ID: "safe_belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360}
-	crystal := session.BiomeDefinition{ID: "crystal_reach", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 0, ArcDegrees: 120}
-	ember := session.BiomeDefinition{ID: "ember_expanse", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 120, ArcDegrees: 120}
-	biomes := []session.BiomeDefinition{safe, crystal, ember}
-
-	at := func(radius, degrees float64) movement.Point {
-		radians := degrees * math.Pi / 180
-		return movement.Point{X: radius * math.Cos(radians), Y: radius * math.Sin(radians)}
-	}
-	left := backgroundPaletteAt(at(10000, 59.999), world, biomes)
-	right := backgroundPaletteAt(at(10000, 60.001), world, biomes)
-	for i := range left.a {
-		assertClose(t, left.a[i], right.a[i], .0001)
-	}
-
-	triple := backgroundPaletteAt(at(6000, 60), world, biomes)
-	safePalette, crystalPalette, emberPalette := backgroundPaletteFor(safe), backgroundPaletteFor(crystal), backgroundPaletteFor(ember)
-	for i := range triple.a {
-		want := (safePalette.a[i] + crystalPalette.a[i] + emberPalette.a[i]) / 3
-		assertClose(t, triple.a[i], want, .0001)
-	}
-	for i := range triple.style {
-		wantStyle := (safePalette.style[i] + crystalPalette.style[i] + emberPalette.style[i]) / 3
-		wantFlair := (safePalette.flair[i] + crystalPalette.flair[i] + emberPalette.flair[i]) / 3
-		assertClose(t, triple.style[i], wantStyle, .0001)
-		assertClose(t, triple.flair[i], wantFlair, .0001)
+	if !reflect.DeepEqual(after.palette, backgroundPaletteFor(crystal)) {
+		t.Fatal("crystal side mixed another biome palette")
 	}
 }
 

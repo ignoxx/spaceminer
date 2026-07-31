@@ -119,6 +119,65 @@ func TestMiningFXStageBurst(t *testing.T) {
 	}
 }
 
+func TestMiningFXSurfaceScarsFollowActualImpactAndFade(t *testing.T) {
+	fx := newMiningFX("ship→cuttable-rock")
+	fx.astX, fx.astY = 100, 200
+	fx.advance(.05, 0, 0, 104, 202, miningStagePristine, 0, true)
+	fx.advance(.05, 0, 0, 109, 205, miningStagePristine, .05, true)
+
+	var scar *surfaceScar
+	for i := range fx.scars {
+		if fx.scars[i].alive {
+			scar = &fx.scars[i]
+			break
+		}
+	}
+	if scar == nil {
+		t.Fatal("moving impact did not leave a surface scar")
+	}
+	if scar.x0 != 4 || scar.y0 != 2 || scar.x1 != 9 || scar.y1 != 5 {
+		t.Fatalf("scar = (%v,%v)→(%v,%v), want actual asteroid-local impact path (4,2)→(9,5)",
+			scar.x0, scar.y0, scar.x1, scar.y1)
+	}
+
+	fx.advance(.4, 0, 0, 109, 205, miningStagePristine, .45, false)
+	if !scar.alive {
+		t.Fatal("surface scar vanished immediately when mining stopped")
+	}
+	fx.advance(1.1, 0, 0, 109, 205, miningStagePristine, 1.55, false)
+	if scar.alive {
+		t.Fatal("surface scar did not cool and fade")
+	}
+}
+
+func TestMiningFXDepletionBurstIsDistinctAndIdempotent(t *testing.T) {
+	fx := newMiningFX("ship→depleted-rock")
+	fx.triggerDepletionBurst(50, 60)
+	if fx.depletion < 0 || !fx.depletedOnce {
+		t.Fatal("depletion burst did not enter its dedicated presentation state")
+	}
+	sparks := 0
+	for i := range fx.sparks {
+		if fx.sparks[i].alive {
+			sparks++
+		}
+	}
+	if sparks != maxSparks {
+		t.Fatalf("depletion burst sparks = %d, want %d", sparks, maxSparks)
+	}
+	fx.depletion = .2
+	fx.triggerDepletionBurst(70, 80)
+	if fx.depletion != .2 || fx.ringX != 50 || fx.ringY != 60 {
+		t.Fatal("duplicate depleted snapshots restarted the burst")
+	}
+	for i := 0; i < 180; i++ {
+		fx.advance(1.0/60, 0, 0, 50, 60, miningStageCrumbling, float64(i)/60, false)
+	}
+	if !fx.depleted() {
+		t.Fatal("depletion burst did not drain")
+	}
+}
+
 func TestBuildBeamMesh(t *testing.T) {
 	verts, indices := buildBeamMesh(0, 0, 100, 0, 1.2, 0.7, 0, 1)
 	// 3 layers x 11 spine points x 2 verts; 6 indices per segment per layer.

@@ -65,3 +65,22 @@ cloud structure, and celestial landmarks crossfade together over the same
 border distance. Reduced Effects freezes autonomous motion while retaining
 travel-driven parallax. Replacing `shaders/space_background.kage` hot reloads
 the effect.
+
+Asteroids use two standalone silhouette sprites, each paired with a tangent
+space normal map using the same `_n` suffix as ship art:
+
+- `images/asteroids/asteroid_1.png` + `asteroid_1_n.png`
+- `images/asteroids/asteroid_2.png` + `asteroid_2_n.png`
+
+`shaders/asteroid.kage` preserves the authored black line art while applying
+family palettes, normal-map lighting, and a restrained rim. Connected play
+chooses silhouette, rotation, and small size variation deterministically from
+the authoritative asteroid ID; authored material capacity remains the primary
+size signal. Smaller muted belt stones are presentation-only and never enter
+selection, mining, or minimap state.
+
+Celestial landmarks in the space shader are finite deep-parallax objects
+rather than repeating tiles, so sustained travel can carry a planet out of
+view. Medium and high background quality also add sparse near-camera ion
+motes. `shaders/world_vignette.kage` is composited over the world before the
+HUD, keeping edge atmosphere consistent without dimming interface text.

@@ -254,7 +254,7 @@ func TestMovementProtocolRoundTripUsesQuantizedCoordinates(t *testing.T) {
 		t.Fatalf("MoveTo = %+v", decoded.MoveTo)
 	}
 	state := movement.State{Position: want, Destination: movement.Point{X: 20}, Speed: 120, UpdatedAt: time.Unix(5, 0)}
-	data, err = MarshalMovement("ship:one", state, true, OrdinaryTravel, "")
+	data, err = MarshalMovement("ship:one", "prototype_hauler", state, true, OrdinaryTravel, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestMovementProtocolRoundTripUsesQuantizedCoordinates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := envelope.GetMovement(); got.ShipId != "ship:one" || got.Start.X != 123 || got.Speed != 1200 || !got.Moving {
+	if got := envelope.GetMovement(); got.ShipId != "ship:one" || got.ShipDefinitionId != "prototype_hauler" || got.Start.X != 123 || got.Speed != 1200 || !got.Moving {
 		t.Fatalf("movement = %+v", got)
 	}
 }
@@ -285,7 +285,7 @@ func TestAutopilotProtocolCarriesSavedIdentityAndAuthoritativeMode(t *testing.T)
 		t.Fatalf("stop autopilot command = %+v, %v", decoded, err)
 	}
 	state := movement.State{Position: movement.Point{X: 1}, Destination: movement.Point{X: 50}, Speed: 120, UpdatedAt: time.Unix(1, 0)}
-	data, err = MarshalMovement("ship:one", state, true, AutopilotTravel, "camp")
+	data, err = MarshalMovement("ship:one", "starter", state, true, AutopilotTravel, "camp")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,7 @@ func TestInterestSnapshotDoesNotCapColocatedEntities(t *testing.T) {
 	const count = 300
 	entities := make([]EntityMovement, count)
 	for i := range entities {
-		entities[i] = EntityMovement{EntityID: fmt.Sprintf("ship:%d", i), State: movement.State{UpdatedAt: time.Unix(1, 0)}}
+		entities[i] = EntityMovement{EntityID: fmt.Sprintf("ship:%d", i), ShipDefinitionID: "starter", State: movement.State{UpdatedAt: time.Unix(1, 0)}}
 	}
 	data, err := MarshalInterestSnapshot(entities)
 	if err != nil {
@@ -427,6 +427,9 @@ func TestInterestSnapshotDoesNotCapColocatedEntities(t *testing.T) {
 	}
 	if got := len(envelope.GetInterestSnapshot().GetEntities()); got != count {
 		t.Fatalf("snapshot entities = %d, want %d", got, count)
+	}
+	if got := envelope.GetInterestSnapshot().GetEntities()[count-1].GetShipDefinitionId(); got != "starter" {
+		t.Fatalf("snapshot ship definition = %q", got)
 	}
 }
 

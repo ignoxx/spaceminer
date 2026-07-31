@@ -402,7 +402,9 @@ func (e *Engine) shouldReturn(state *runState) bool {
 		return fraction >= .75 || (harmful && margin <= 12)
 	case Explorer:
 		return fraction >= .85 || (harmful && margin <= 8)
-	case Selective, Progression:
+	case Selective:
+		return fraction >= .9 || (harmful && margin <= 8)
+	case Progression:
 		return fraction >= .9 || (harmful && margin <= 8)
 	case Greedy:
 		return fraction >= 1 || (harmful && margin <= 3)
@@ -450,7 +452,18 @@ func (e *Engine) safetyMargin(state *runState) (float64, bool) {
 		return math.Inf(1), false
 	}
 	radius := distance(state.world.Station, state.movement.Position)
-	timeToSafety := max(0, radius-state.world.SafeZoneRadius) / state.ship.Speed
+	// In the radial world a pilot does not need to retreat all the way to the
+	// station to escape radiation: crossing inward into the nearest band their
+	// hull is rated for is enough. The old directional sectors extended to
+	// infinity, so the station safe zone was previously the only refuge.
+	safeRadius := state.world.SafeZoneRadius
+	for _, candidate := range state.biomes {
+		if candidate.Radiation <= state.ship.RadiationResistance &&
+			candidate.MaxDistance <= radius && candidate.MaxDistance > safeRadius {
+			safeRadius = candidate.MaxDistance
+		}
+	}
+	timeToSafety := max(0, radius-safeRadius) / state.ship.Speed
 	return state.miner.Hull/(biome.RadiationDamagePerSecond*e.config.RadiationDamageScale) - timeToSafety, true
 }
 
@@ -477,7 +490,10 @@ func (e *Engine) finishOutcome(state *runState) Outcome {
 }
 
 func biomeWaypoint(station movement.Point, biome gamecontent.Biome) movement.Point {
-	radius := biome.MinDistance + 750
+	// Enter a radial band near its inner edge. This mirrors a human explorer
+	// probing a newly reached ring instead of spending most of their survival
+	// margin flying arbitrarily deep before looking for a field.
+	radius := biome.MinDistance + 250
 	if biome.MinDistance == 0 {
 		radius = min(biome.MaxDistance*.55, 3500)
 	}
@@ -604,6 +620,11 @@ func (e *Engine) chooseCareerShip(account persistence.Account, policy Policy) st
 		switch policy {
 		case Explorer:
 			left, right = a.Speed+a.RadiationResistance*30, b.Speed+b.RadiationResistance*30
+		case Progression:
+			// Use the exploration specialist to sample newly unlocked rings;
+			// cargo value alone previously made the policy fly the hauler into
+			// radiation it was not designed to cross.
+			left, right = a.Speed+a.RadiationResistance*100, b.Speed+b.RadiationResistance*100
 		case Selective:
 			left, right = a.DrillStrength+a.MiningSpeed, b.DrillStrength+b.MiningSpeed
 		case Greedy, Opportunist:

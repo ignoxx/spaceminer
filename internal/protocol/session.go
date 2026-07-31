@@ -380,7 +380,7 @@ func MarshalRecoveryStarted() ([]byte, error) {
 func MarshalRecoverySnapshot(entities []EntityMovement, asteroids []mining.Asteroid, miningUpdates []MiningUpdate, player PlayerMiningState, cargoUsed, cargoCapacity uint32, cargo map[string]uint32, credits, lifetime uint64, personalMap exploration.Map, tileSize float64) ([]byte, error) {
 	interest := &spaceminerpb.InterestSnapshot{}
 	for _, entity := range entities {
-		interest.Entities = append(interest.Entities, movementMessage(entity.EntityID, entity.State, entity.State.Speed > 0, entity.Mode, entity.SavedDestinationID))
+		interest.Entities = append(interest.Entities, movementMessage(entity.EntityID, entity.ShipDefinitionID, entity.State, entity.State.Speed > 0, entity.Mode, entity.SavedDestinationID))
 	}
 	for i := range asteroids {
 		interest.Asteroids = append(interest.Asteroids, asteroidMessage(&asteroids[i]))
@@ -400,22 +400,23 @@ type PlayerMiningState struct {
 	Radiation                  float64
 }
 
-func MarshalMovement(shipID string, state movement.State, moving bool, mode TravelMode, savedDestinationID string) ([]byte, error) {
-	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Movement{Movement: movementMessage(shipID, state, moving, mode, savedDestinationID)}})
+func MarshalMovement(shipID, shipDefinitionID string, state movement.State, moving bool, mode TravelMode, savedDestinationID string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Movement{Movement: movementMessage(shipID, shipDefinitionID, state, moving, mode, savedDestinationID)}})
 }
 
-func movementMessage(shipID string, state movement.State, moving bool, mode TravelMode, savedDestinationID string) *spaceminerpb.MovementUpdate {
+func movementMessage(shipID, shipDefinitionID string, state movement.State, moving bool, mode TravelMode, savedDestinationID string) *spaceminerpb.MovementUpdate {
 	sx, sy := movement.Quantize(state.Position)
 	dx, dy := movement.Quantize(state.Destination)
 	return &spaceminerpb.MovementUpdate{
 		ShipId: shipID, Start: &spaceminerpb.QuantizedPoint{X: sx, Y: sy}, Destination: &spaceminerpb.QuantizedPoint{X: dx, Y: dy},
 		Speed: uint32(movement.UnitsPerWireUnit * state.Speed), ServerTimeMillis: state.UpdatedAt.UnixMilli(), Moving: moving,
-		TravelMode: spaceminerpb.TravelMode(mode), SavedDestinationId: savedDestinationID,
+		TravelMode: spaceminerpb.TravelMode(mode), SavedDestinationId: savedDestinationID, ShipDefinitionId: shipDefinitionID,
 	}
 }
 
 type EntityMovement struct {
 	EntityID           string
+	ShipDefinitionID   string
 	State              movement.State
 	Mode               TravelMode
 	SavedDestinationID string
@@ -433,7 +434,7 @@ func MarshalInterestSnapshot(entities []EntityMovement) ([]byte, error) {
 func MarshalWorldInterestSnapshot(entities []EntityMovement, asteroids []mining.Asteroid, miningUpdates []MiningUpdate) ([]byte, error) {
 	messages := make([]*spaceminerpb.MovementUpdate, len(entities))
 	for i, entity := range entities {
-		messages[i] = movementMessage(entity.EntityID, entity.State, entity.State.Speed > 0, entity.Mode, entity.SavedDestinationID)
+		messages[i] = movementMessage(entity.EntityID, entity.ShipDefinitionID, entity.State, entity.State.Speed > 0, entity.Mode, entity.SavedDestinationID)
 	}
 	asteroidMessages := make([]*spaceminerpb.AsteroidState, len(asteroids))
 	for i := range asteroids {

@@ -1,13 +1,13 @@
 id = "iron_frontier"
 name = "Iron Frontier"
 background = "images/biomes/iron_frontier.png"
-exploration_significance = "The remote north-western frontier"
+exploration_significance = "The remote frontier at the edge of charted space"
 radiation = 3
 radiation_damage_per_second = 2.5
-min_distance = 6000
-max_distance = 1000000000
-direction_degrees = 240
-arc_degrees = 120
+min_distance = 12000
+max_distance = 17000
+direction_degrees = 0
+arc_degrees = 360
 
 [[asteroid_family]]
 family_id = "foundation"

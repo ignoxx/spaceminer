@@ -30,10 +30,10 @@ func TestCapturePlaytestPanels(t *testing.T) {
 		panel: color.RGBA{R: 9, G: 24, B: 43, A: 255}, text: color.RGBA{R: 224, G: 242, B: 246, A: 255}, muted: color.RGBA{R: 125, G: 158, B: 173, A: 255},
 	}
 	ships := []session.ShipDefinition{
-		{ID: "deep", Name: "Prototype Deep Miner", Role: "deep-space mining", Description: "Specialist for long hazardous expeditions", Speed: 100, CargoCapacity: 60, MaxHull: 120, BatteryCapacity: 150, EnergyRegeneration: 8, MiningSpeed: 7, MiningRange: 150, DrillStrength: 30, RadiationResistance: 3, CreditCost: 4000},
-		{ID: "hauler", Name: "Prototype Hauler", Speed: 80, CargoCapacity: 100, MaxHull: 170},
-		{ID: "scout", Name: "Prototype Scout", Speed: 190, CargoCapacity: 28, MaxHull: 65},
-		{ID: "starter", Name: "Prototype Starter", Speed: 105, CargoCapacity: 40, MaxHull: 90},
+		{ID: "prototype_deep_miner", Name: "Prototype Deep Miner", Role: "deep-space mining", Description: "Specialist for long hazardous expeditions", Visual: "images/ships/starter.png", Speed: 100, CargoCapacity: 60, MaxHull: 120, BatteryCapacity: 150, EnergyRegeneration: 8, MiningSpeed: 7, MiningRange: 150, DrillStrength: 30, RadiationResistance: 3, CreditCost: 4000},
+		{ID: "prototype_hauler", Name: "Prototype Hauler", Visual: "images/ships/starter.png", Speed: 80, CargoCapacity: 100, MaxHull: 170},
+		{ID: "prototype_scout", Name: "Prototype Scout", Visual: "images/ships/starter.png", Speed: 190, CargoCapacity: 28, MaxHull: 65},
+		{ID: "starter", Name: "Prototype Starter", Visual: "images/ships/starter.png", Speed: 105, CargoCapacity: 40, MaxHull: 90},
 	}
 	achievements := []session.AchievementDefinition{{ID: "first", Name: "Prototype First Haul"}, {ID: "collector", Name: "Prototype Collector"}, {ID: "earner", Name: "Prototype Earner"}, {ID: "fleet", Name: "Prototype Fleet"}, {ID: "regular", Name: "Prototype Regular"}}
 	progress := []*spaceminerpb.AchievementProgress{{AchievementId: "first", Earned: true}, {AchievementId: "collector", Current: 2, Threshold: 5}, {AchievementId: "earner", Earned: true}, {AchievementId: "fleet", Earned: true}, {AchievementId: "regular", Earned: true}}
@@ -41,9 +41,9 @@ func TestCapturePlaytestPanels(t *testing.T) {
 	g := &game{
 		settings: DefaultSettings(), assets: newAssetRuntime(filepath.Join("..", "..", "..", "assets")),
 		content:           sessionContent{world: session.WorldDefinition{StationName: "Central Station"}, ships: ships, resources: []session.ResourceDefinition{{ID: "ferrite", Name: "Prototype Ferrite"}, {ID: "prismite", Name: "Prototype Prismite"}}, achievements: achievements},
-		station:           &spaceminerpb.StationState{Docked: true, Credits: 274, LifetimeScore: 434, SelectedShipId: "hauler", DiscoveryIds: []string{"ferrite", "prismite"}, Titles: []string{"Prototype Earner", "Prototype Fleetkeeper", "Prototype Prospector", "Prototype Regular"}, Statistics: stats, AchievementProgress: progress, OwnedShips: []*spaceminerpb.OwnedShip{{ShipId: "starter", Usable: true, Statistics: stats}, {ShipId: "scout", Usable: true, Statistics: stats}, {ShipId: "hauler", Usable: true, Statistics: stats}}},
-		expeditionSummary: &spaceminerpb.ExpeditionSummary{ExpeditionNumber: 13, ShipId: "hauler", DurationMillis: 58000, Distance: 3385, FurthestPoint: 1611, Credits: 274, LifetimeScore: 434, CargoCreditValue: 66, AccountStatistics: stats, ShipStatistics: stats, AchievementProgress: progress, DiscoveryIds: []string{"ferrite", "prismite"}, Cargo: []*spaceminerpb.CargoItem{{ResourceId: "ferrite", Quantity: 42}, {ResourceId: "prismite", Quantity: 6}}},
-		profile:           &spaceminerpb.PublicProfile{DisplayName: "local-player", CurrentShipId: "hauler", Title: "Prototype Prospector", LatestAchievementId: "Prototype Regular", LifetimeScore: 434, ShipsCollected: 3, DiscoveriesCollected: 2, FurthestExpedition: 1901, LargestCargoHaul: 48},
+		station:           &spaceminerpb.StationState{Docked: true, Credits: 274, LifetimeScore: 434, SelectedShipId: "prototype_hauler", DiscoveryIds: []string{"ferrite", "prismite"}, Titles: []string{"Prototype Earner", "Prototype Fleetkeeper", "Prototype Prospector", "Prototype Regular"}, Statistics: stats, AchievementProgress: progress, OwnedShips: []*spaceminerpb.OwnedShip{{ShipId: "starter", Usable: true, Statistics: stats}, {ShipId: "prototype_scout", Usable: true, Statistics: stats}, {ShipId: "prototype_hauler", Usable: true, Statistics: stats}}},
+		expeditionSummary: &spaceminerpb.ExpeditionSummary{ExpeditionNumber: 13, ShipId: "prototype_hauler", DurationMillis: 58000, Distance: 3385, FurthestPoint: 1611, Credits: 274, LifetimeScore: 434, CargoCreditValue: 66, AccountStatistics: stats, ShipStatistics: stats, AchievementProgress: progress, DiscoveryIds: []string{"ferrite", "prismite"}, Cargo: []*spaceminerpb.CargoItem{{ResourceId: "ferrite", Quantity: 42}, {ResourceId: "prismite", Quantity: 6}}},
+		profile:           &spaceminerpb.PublicProfile{DisplayName: "local-player", CurrentShipId: "prototype_hauler", Title: "Prototype Prospector", LatestAchievementId: "Prototype Regular", LifetimeScore: 434, ShipsCollected: 3, DiscoveriesCollected: 2, FurthestExpedition: 1901, LargestCargoHaul: 48},
 	}
 	activeFontRuntime = g.assets.fonts
 	stationRect := rectangle{width: 1120 * .72, height: 780 * .72}
