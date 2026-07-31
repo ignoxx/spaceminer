@@ -1986,6 +1986,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 		floatX, floatY := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
 		at.X += floatX
 		at.Y += floatY
+		// Studs belong to the asteroid's travelling cluster, not to its mining
+		// impact transform. Keep this point before applying the rock-only shake.
+		studAnchor := at
 		if !visibleInViewport(at, size, g.width, g.height) {
 			continue
 		}
@@ -2009,8 +2012,8 @@ func (g *game) Draw(screen *ebiten.Image) {
 				fragment := fragments[i]
 				freeX, freeY := asteroidStudFreeOffset(fragment, g.effectTime, g.settings.ReducedEffects)
 				fragmentAt := presentation.Point{
-					X: at.X + fragment.offsetX + freeX,
-					Y: at.Y + fragment.offsetY + freeY,
+					X: studAnchor.X + fragment.offsetX + freeX,
+					Y: studAnchor.Y + fragment.offsetY + freeY,
 				}
 				g.drawAsteroidStudSpriteHashed(
 					screen, fragmentAt, fragment.size,
@@ -2037,7 +2040,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 		for i := 0; i < chipCount; i++ {
 			chip := chips[i]
 			freeX, freeY := asteroidStudFreeOffset(chip, g.effectTime, g.settings.ReducedEffects)
-			chipAt := presentation.Point{X: at.X + chip.offsetX + freeX, Y: at.Y + chip.offsetY + freeY}
+			chipAt := presentation.Point{X: studAnchor.X + chip.offsetX + freeX, Y: studAnchor.Y + chip.offsetY + freeY}
 			g.drawAsteroidStudSpriteHashed(
 				screen, chipAt, chip.size,
 				asteroid.state.FamilyId, asteroid.state.BiomeId, chip.visualHash, 1,
