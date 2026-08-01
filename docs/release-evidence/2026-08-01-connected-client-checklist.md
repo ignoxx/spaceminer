@@ -2,7 +2,7 @@
 
 Tester: Codex local desktop session
 Date: 2026-08-01
-Source commit: `6eb9ae7eac3125dce05faed8d96865fe43f9b9b0`
+Source commit: `7c8c8a6e13f0200e55799ddd7142c738928a3ce2`
 Automated report: `/private/tmp/spaceminer-performance-final`
 
 Desktop proof environment: MacBookPro18,4, Apple M1 Max (10 cores), 32 GB,
