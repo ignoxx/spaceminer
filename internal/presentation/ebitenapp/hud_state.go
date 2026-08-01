@@ -144,10 +144,10 @@ func (g *game) backgroundTransitionFor(position, velocity movement.Point, now ti
 	if !stopped {
 		alignment = math.Abs(radialSpeed) / totalSpeed
 	}
-	// Tangential corridor travel is not an FTL crossing. Fade the travel
-	// tunnel back into the currently authoritative biome instead of rotating
-	// streaks with every cursor change. An idle ship is different: it remains
-	// suspended in the dark seam while the streaks coast to a stop.
+	// Tangential corridor travel is not an FTL crossing. Keep the streak axis
+	// locked to the radial boundary and let the signed flow coast toward zero
+	// instead of rotating the effect with every cursor change. An idle ship
+	// remains suspended in the dark seam while the streaks coast to a stop.
 	crossing := smoothUnit(float32((alignment - .28) / .52))
 	speedWeight := smoothUnit(float32((math.Abs(radialSpeed) - 18) / 105))
 	desiredFlow := float32(0)
@@ -161,9 +161,6 @@ func (g *game) backgroundTransitionFor(position, velocity movement.Point, now ti
 	// contrast below the surrounding biome while retaining a readable sense
 	// of acceleration.
 	base.ftlIntensity *= float32(math.Abs(float64(g.backgroundMotion.flow))) * .58
-	if !stopped {
-		base.environmentAlpha = 1 - (1-base.environmentAlpha)*crossing
-	}
 	base.travelDirection = [2]float32{float32(radialX), float32(radialY)}
 	base.flow = g.backgroundMotion.flow
 	return base

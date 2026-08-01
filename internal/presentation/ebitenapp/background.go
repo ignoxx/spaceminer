@@ -43,6 +43,27 @@ type backgroundTransition struct {
 	flow             float32
 }
 
+func mixBackgroundPalettes(from, to backgroundPalette, amount float32) backgroundPalette {
+	amount = min(1, max(0, amount))
+	result := from
+	for i := range result.a {
+		result.a[i] = from.a[i] + (to.a[i]-from.a[i])*amount
+		result.b[i] = from.b[i] + (to.b[i]-from.b[i])*amount
+		result.accent[i] = from.accent[i] + (to.accent[i]-from.accent[i])*amount
+	}
+	for i := range result.style {
+		result.style[i] = from.style[i] + (to.style[i]-from.style[i])*amount
+	}
+	// BiomeMode selects discrete authored grammar and landmark functions. It
+	// changes only at the dark center of the corridor, where the environment is
+	// fully hidden, while all cloud inputs above remain continuously blended.
+	if amount >= .5 {
+		result.mode = to.mode
+	}
+	result.seed = from.seed + (to.seed-from.seed)*amount
+	return result
+}
+
 type backgroundDepthRatios struct {
 	cloud      [2]float32
 	stars      [4]float32
@@ -176,6 +197,29 @@ func backgroundPaletteAt(position movement.Point, world session.WorldDefinition,
 	return backgroundPaletteFor(biomeAt(position, world, biomes))
 }
 
+func backgroundPalettePairAt(position movement.Point, boundary float64, world session.WorldDefinition, biomes []session.BiomeDefinition) (from, to backgroundPalette, ok bool) {
+	dx, dy := position.X-world.StationX, position.Y-world.StationY
+	radius := math.Hypot(dx, dy)
+	if radius <= .001 || boundary <= 1 {
+		return backgroundPalette{}, backgroundPalette{}, false
+	}
+	axisX, axisY := dx/radius, dy/radius
+	inner := movement.Point{
+		X: world.StationX + axisX*(boundary-1),
+		Y: world.StationY + axisY*(boundary-1),
+	}
+	outer := movement.Point{
+		X: world.StationX + axisX*(boundary+1),
+		Y: world.StationY + axisY*(boundary+1),
+	}
+	innerBiome := biomeAt(inner, world, biomes)
+	outerBiome := biomeAt(outer, world, biomes)
+	if innerBiome.ID == "" || outerBiome.ID == "" || innerBiome.ID == outerBiome.ID {
+		return backgroundPalette{}, backgroundPalette{}, false
+	}
+	return backgroundPaletteFor(innerBiome), backgroundPaletteFor(outerBiome), true
+}
+
 func backgroundTransitionAt(position, velocity movement.Point, world session.WorldDefinition, biomes []session.BiomeDefinition) backgroundTransition {
 	result := backgroundTransition{
 		palette:          backgroundPaletteAt(position, world, biomes),
@@ -185,12 +229,17 @@ func backgroundTransitionAt(position, velocity movement.Point, world session.Wor
 	dx, dy := position.X-world.StationX, position.Y-world.StationY
 	radius := math.Hypot(dx, dy)
 	nearest := math.MaxFloat64
+	nearestBoundary := 0.0
 	for _, biome := range biomes {
 		for _, boundary := range [...]float64{biome.MinDistance, biome.MaxDistance} {
 			if boundary <= 0 || boundary >= 999999999 {
 				continue
 			}
-			nearest = min(nearest, math.Abs(radius-boundary))
+			distance := math.Abs(radius - boundary)
+			if distance < nearest {
+				nearest = distance
+				nearestBoundary = boundary
+			}
 		}
 	}
 	if nearest < backgroundTransitionGU {
@@ -201,6 +250,10 @@ func backgroundTransitionAt(position, velocity movement.Point, world session.Wor
 			result.environmentAlpha = t * t * (3 - 2*t)
 		}
 		result.ftlIntensity = 1 - result.environmentAlpha
+		if from, to, ok := backgroundPalettePairAt(position, nearestBoundary, world, biomes); ok {
+			blend := (radius - (nearestBoundary - backgroundTransitionGU)) / (backgroundTransitionGU * 2)
+			result.palette = mixBackgroundPalettes(from, to, smoothUnit(float32(blend)))
+		}
 	}
 	speed := math.Hypot(velocity.X, velocity.Y)
 	if speed > 0.01 {
