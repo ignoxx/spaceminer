@@ -179,11 +179,41 @@ func TestBackgroundPaletteTransitionsSymmetricallyAcrossRadialBiomeBorder(t *tes
 	assertClose(t, before.ftlIntensity, after.ftlIntensity, .0001)
 	assertClose(t, border.environmentAlpha, 0, .0001)
 	assertClose(t, border.ftlIntensity, 1, .0001)
-	if !reflect.DeepEqual(before.palette, backgroundPaletteFor(safe)) {
-		t.Fatal("safe side mixed another biome palette")
+	if reflect.DeepEqual(before.palette, backgroundPaletteFor(safe)) || reflect.DeepEqual(before.palette, backgroundPaletteFor(crystal)) {
+		t.Fatal("safe-side cloud palette did not begin blending")
 	}
-	if !reflect.DeepEqual(after.palette, backgroundPaletteFor(crystal)) {
-		t.Fatal("crystal side mixed another biome palette")
+	if reflect.DeepEqual(after.palette, backgroundPaletteFor(safe)) || reflect.DeepEqual(after.palette, backgroundPaletteFor(crystal)) {
+		t.Fatal("crystal-side cloud palette did not finish blending")
+	}
+	if !(before.palette.a[0] < after.palette.a[0] && before.palette.style[0] < after.palette.style[0]) {
+		t.Fatalf("cloud palette did not move smoothly from safe to crystal: before=%+v after=%+v", before.palette, after.palette)
+	}
+}
+
+func TestBackgroundPaletteCloudInputsBlendAcrossTheBiomeCorridor(t *testing.T) {
+	world := session.WorldDefinition{SafeZoneRadius: 6000}
+	safe := session.BiomeDefinition{ID: "safe_belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360}
+	crystal := session.BiomeDefinition{ID: "crystal_reach", MinDistance: 6000, MaxDistance: 1e9, DirectionDegrees: 0, ArcDegrees: 360}
+	biomes := []session.BiomeDefinition{safe, crystal}
+	safePalette := backgroundPaletteFor(safe)
+	crystalPalette := backgroundPaletteFor(crystal)
+	positions := []movement.Point{{X: 5400}, {X: 5700}, {X: 6000}, {X: 6300}, {X: 6600}, {X: 6750}}
+	previous := safePalette
+	for _, position := range positions {
+		got := backgroundTransitionAt(position, movement.Point{X: 1}, world, biomes).palette
+		if got.a[0] < safePalette.a[0] || got.a[0] > crystalPalette.a[0] {
+			t.Fatalf("position %.0f produced out-of-range nebula color: %+v", position.X, got)
+		}
+		if got.style[0] < safePalette.style[0] || got.style[0] > crystalPalette.style[0] {
+			t.Fatalf("position %.0f produced out-of-range cloud scale: %+v", position.X, got)
+		}
+		if got.a[0] < previous.a[0] || got.style[0] < previous.style[0] {
+			t.Fatalf("palette regressed while crossing outward at %.0f: previous=%+v got=%+v", position.X, previous, got)
+		}
+		previous = got
+	}
+	if !reflect.DeepEqual(previous, crystalPalette) {
+		t.Fatalf("outer corridor endpoint did not settle on crystal palette: %+v", previous)
 	}
 }
 

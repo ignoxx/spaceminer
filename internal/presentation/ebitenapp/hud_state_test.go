@@ -60,7 +60,7 @@ func TestBiomeIntroductionReplacesAndRateLimitsInsteadOfStacking(t *testing.T) {
 	}
 }
 
-func TestFTLControllerLocksToRadialAxisAndFadesTangentialDiversion(t *testing.T) {
+func TestFTLControllerLocksToRadialAxisAndCoastsOnTangentialDiversion(t *testing.T) {
 	world := session.WorldDefinition{}
 	biomes := []session.BiomeDefinition{
 		{ID: "safe_belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360},
@@ -73,8 +73,8 @@ func TestFTLControllerLocksToRadialAxisAndFadesTangentialDiversion(t *testing.T)
 		t.Fatalf("outward transition = %+v", outward)
 	}
 	tangential := g.backgroundTransitionFor(movement.Point{X: 6000}, movement.Point{Y: 100}, now.Add(time.Second))
-	if tangential.ftlIntensity >= outward.ftlIntensity || tangential.environmentAlpha <= outward.environmentAlpha {
-		t.Fatalf("tangential diversion did not restore biome: outward=%+v tangent=%+v", outward, tangential)
+	if tangential.ftlIntensity >= outward.ftlIntensity || tangential.environmentAlpha != outward.environmentAlpha {
+		t.Fatalf("tangential diversion changed the seam veil: outward=%+v tangent=%+v", outward, tangential)
 	}
 	if tangential.travelDirection != ([2]float32{1, 0}) {
 		t.Fatalf("tangential steering rotated FTL axis: %+v", tangential.travelDirection)
@@ -109,6 +109,32 @@ func TestFTLControllerKeepsIdleCorridorDarkAndCoastsStreaksDown(t *testing.T) {
 	}
 	if stopped.environmentAlpha != 0 || stopped.ftlIntensity >= moving.ftlIntensity*.08 {
 		t.Fatalf("idle corridor did not settle into restrained dark space: moving=%+v stopped=%+v", moving, stopped)
+	}
+}
+
+func TestFTLControllerKeepsTheSeamDarkWhenHeadingChangesAtTheBorder(t *testing.T) {
+	world := session.WorldDefinition{}
+	biomes := []session.BiomeDefinition{
+		{ID: "safe_belt", MinDistance: 0, MaxDistance: 6000, ArcDegrees: 360},
+		{ID: "crystal_reach", MinDistance: 6000, MaxDistance: 1e9, ArcDegrees: 360},
+	}
+	g := &game{content: sessionContent{world: world, biomes: biomes}}
+	now := time.Unix(250, 0)
+
+	for _, test := range []struct {
+		name     string
+		velocity movement.Point
+	}{
+		{name: "outward", velocity: movement.Point{X: 180}},
+		{name: "diagonal", velocity: movement.Point{X: 180, Y: 180}},
+		{name: "tangential", velocity: movement.Point{Y: 180}},
+		{name: "stopped", velocity: movement.Point{}},
+		{name: "reverse", velocity: movement.Point{X: -180}},
+	} {
+		transition := g.backgroundTransitionFor(movement.Point{X: 6000}, test.velocity, now.Add(100*time.Millisecond))
+		if transition.environmentAlpha != 0 {
+			t.Fatalf("%s heading revealed a biome at the seam: %+v", test.name, transition)
+		}
 	}
 }
 
