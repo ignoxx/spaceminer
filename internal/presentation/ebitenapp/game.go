@@ -522,7 +522,7 @@ input:
 	if g.deathNoticeOpen {
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 			g.deathNoticeOpen = false
-			g.stationOpen = true
+			g.openStationWorkspace()
 			g.stationTab = 1
 		}
 		return nil
@@ -594,11 +594,11 @@ input:
 		return g.updateChatInput()
 	}
 	if nextOpen, consumed := routeControlReference(false, controlReferenceInput{openBinding: g.justPressed("controls")}); consumed {
-		g.controlsOpen = nextOpen
 		if nextOpen {
-			g.settingsOpen = false
+			g.openControlsModal()
+		} else {
+			g.controlsOpen = false
 		}
-		g.dismissProfile(profileDismissInput{modalTransition: true})
 		return nil
 	}
 	if g.justPressed("station") {
@@ -693,9 +693,11 @@ input:
 		return nil
 	}
 	if nextOpen, consumed := routeWorldMap(false, g.justPressed("world_map"), false, !g.stationOpen); consumed {
-		g.worldMapOpen = nextOpen
-		g.settingsOpen = false
-		g.dismissProfile(profileDismissInput{modalTransition: true})
+		if nextOpen {
+			g.openWorldMapModal()
+		} else {
+			g.worldMapOpen = false
+		}
 		return nil
 	}
 	if g.justPressed("diagnostics") {
@@ -713,9 +715,10 @@ input:
 		}
 	}
 	if g.justPressed("settings") {
-		g.settingsOpen = !g.settingsOpen
 		if g.settingsOpen {
-			g.dismissProfile(profileDismissInput{modalTransition: true})
+			g.settingsOpen = false
+		} else {
+			g.openSettingsModal()
 		}
 		return nil
 	}
@@ -825,12 +828,18 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 			}
 			return nil
 		case layout.MapButton.contains(px, py):
-			g.worldMapOpen = !g.worldMapOpen
-			g.dismissProfile(profileDismissInput{modalTransition: true})
+			if g.worldMapOpen {
+				g.worldMapOpen = false
+			} else {
+				g.openWorldMapModal()
+			}
 			return nil
 		case layout.SettingsButton.contains(px, py):
-			g.settingsOpen = !g.settingsOpen
-			g.dismissProfile(profileDismissInput{modalTransition: true})
+			if g.settingsOpen {
+				g.settingsOpen = false
+			} else {
+				g.openSettingsModal()
+			}
 			return nil
 		case layout.DiagnosticsButton.contains(px, py):
 			g.settings.Diagnostics = !g.settings.Diagnostics
@@ -1533,7 +1542,9 @@ func (g *game) applyStationState(state *spaceminerpb.StationState) {
 	if changed {
 		g.dismissProfile(profileDismissInput{stationTransition: true})
 		if state.Docked {
-			g.stationOpen = !g.returnSummaryOpen
+			if !g.returnSummaryOpen && !g.settingsOpen && !g.controlsOpen && !g.worldMapOpen && !g.deathNoticeOpen {
+				g.stationOpen = true
+			}
 		} else {
 			g.stationOpen = false
 			g.returnSummaryOpen = false
@@ -1571,8 +1582,7 @@ func (g *game) applyExpeditionSummary(summary *spaceminerpb.ExpeditionSummary) {
 	g.expeditionSummary = summary
 	g.saleResult = nil
 	g.salePending = false
-	g.returnSummaryOpen = true
-	g.stationOpen = false
+	g.openReturnSummaryModal()
 	g.lastSummaryID = summary.Id
 }
 
@@ -1581,17 +1591,15 @@ func (g *game) applyDeathNotice(notice *spaceminerpb.DeathNotice) {
 		return
 	}
 	g.deathNotice = notice
+	g.closeWorkspaceOverlays()
 	g.deathNoticeOpen = true
-	g.stationOpen = false
-	g.returnSummaryOpen = false
 }
 
 func (g *game) enterStationFromSummary() {
 	if g.station == nil || !g.station.Docked {
 		return
 	}
-	g.returnSummaryOpen = false
-	g.stationOpen = true
+	g.openStationWorkspace()
 	g.stationTab = 0
 }
 
@@ -1635,9 +1643,11 @@ func (g *game) toggleStation() bool {
 	if g.station == nil || !g.station.Docked {
 		return false
 	}
-	g.dismissProfile(profileDismissInput{modalTransition: true})
-	g.returnSummaryOpen = false
-	g.stationOpen = !g.stationOpen
+	if g.stationOpen {
+		g.stationOpen = false
+		return true
+	}
+	g.openStationWorkspace()
 	return true
 }
 

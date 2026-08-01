@@ -402,10 +402,10 @@ func (g *game) drawJournal(screen *ebiten.Image, r rectangle, p uiPalette) {
 			if progress.Earned {
 				state, stateColor = "EARNED", p.cyan
 			}
-			drawText(screen, elide(def.Name, 30), float64(row.x+12*u), float64(row.y+7*u), .88*s, p.text)
-			drawText(screen, state, float64(row.x+12*u), float64(row.y+27*u), .68*s, stateColor)
+			drawUITextInRect(screen, def.Name, rectangle{x: row.x + 12*u, y: row.y + 3*u, width: row.width - 24*u, height: 17 * u}, .88*s, p.text, uiAlignStart, uiAlignCenter)
+			drawUITextInRect(screen, state, rectangle{x: row.x + 12*u, y: row.y + 20*u, width: row.width*.42 - 12*u, height: 17 * u}, .68*s, stateColor, uiAlignStart, uiAlignCenter)
 			if def.Title != "" {
-				drawTextRight(screen, elide("TITLE · "+def.Title, 24), float64(row.x+row.width-12*u), float64(row.y+27*u), .68*s, p.amber)
+				drawUITextInRect(screen, "TITLE · "+def.Title, rectangle{x: row.x + row.width*.42, y: row.y + 20*u, width: row.width*.58 - 12*u, height: 17 * u}, .68*s, p.amber, uiAlignEnd, uiAlignCenter)
 			}
 		}
 		contentY += rowHeight
@@ -439,8 +439,8 @@ func (g *game) drawJournal(screen *ebiten.Image, r rectangle, p uiPalette) {
 				if selected {
 					accent, label = p.cyan, "EQUIPPED"
 				}
-				drawText(screen, elide("TITLE · "+title, 28), float64(row.x+12*u), float64(row.y+12*u), .82*s, accent)
 				buttonBounds := rectangle{x: row.x + row.width - 104*u, y: row.y + 5*u, width: 92 * u, height: 28 * u}
+				drawUITextInRect(screen, "TITLE · "+title, rectangle{x: row.x + 12*u, y: row.y + 6*u, width: buttonBounds.x - row.x - 26*u, height: 27 * u}, .82*s, accent, uiAlignStart, uiAlignCenter)
 				if selected {
 					selectedButton(screen, buttonBounds, label, p, .64*s)
 				} else {

@@ -30,6 +30,12 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 		g.drawChatPanel(screen, l.Chat, p)
 	}
 	g.drawHUDControls(screen, l, p)
+	// Transient awards belong to flight feedback. Focused workspaces keep the
+	// durable recent-progress journal visible instead of stacking a notification
+	// card over another interaction surface.
+	if !g.hasFocusedUI() {
+		g.drawNotifications(screen, l.Notifications, p, now)
+	}
 	if g.worldMapOpen {
 		g.drawWorldMap(screen, l.Map, p, position)
 	}
@@ -53,7 +59,6 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	if g.controlsOpen {
 		g.drawControls(screen, l.Controls, p)
 	}
-	g.drawNotifications(screen, l.Notifications, p, now)
 }
 
 func drawConsolePanel(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -197,6 +202,7 @@ func minimapLegendLines(colorblind bool, availableWidth float32, scale float64) 
 }
 
 func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
+	drawUIModalBackdrop(screen, float32(g.width), float32(g.height))
 	drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.worldMapSurface, func(surface *ebiten.Image, reference rectangle) {
 		g.drawWorldMapBase(surface, reference, p, player)
 	})
@@ -241,6 +247,12 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 	mapArea := l.MapArea
 	vector.FillRect(screen, mapArea.x, mapArea.y, mapArea.width, mapArea.height, color.RGBA{R: 3, G: 11, B: 22, A: 255}, false)
 	tileSize := g.explorationTileSize()
+	// Explored space should read as an owned area without becoming a second
+	// opaque panel. A quieter fill keeps the player marker and saved locations
+	// legible when a zoomed-out map collapses many tiles into one bucket.
+	mapTileFill := color.RGBA{R: 8, G: 43, B: 58, A: 255}
+	mapTileStroke := p.cyan
+	mapTileStroke.A = 178
 	requestedBucketSize := mapTileBucketSize(len(g.personalMap.Tiles), tileSize, radius, mapArea)
 	if g.mapTileGroupRevision != g.mapRevision || g.mapTileGroupRequestedSize != requestedBucketSize || (len(g.mapTileGroups) == 0 && len(g.personalMap.Tiles) > 0) {
 		g.mapTileGroupRequestedSize = requestedBucketSize
@@ -256,9 +268,9 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 			tile = exploration.Tile{X: tile.X * bucketSize, Y: tile.Y * bucketSize}
 		}
 		if tileRect, ok := revealedTileRect(tile, tileSize*float64(bucketSize), center, radius, mapArea); ok {
-			vector.FillRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, p.cyanSoft, false)
+			vector.FillRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, mapTileFill, false)
 			if bucketSize == 1 {
-				vector.StrokeRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, 1, p.cyan, true)
+				vector.StrokeRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, 1, mapTileStroke, true)
 			}
 		}
 	}
@@ -418,8 +430,7 @@ func notificationAccent(kind notificationKind, p uiPalette) color.RGBA {
 
 func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {
 	l := settingsPanelLayout(r)
-	veil := color.RGBA{R: 1, G: 7, B: 13, A: 185}
-	vector.FillRect(screen, r.x, r.y, r.width, r.height, veil, false)
+	drawUIModalBackdrop(screen, float32(g.width), float32(g.height))
 	fillPanel(screen, l.Panel, p.panel, p.cyan)
 	vector.FillRect(screen, l.Panel.x, l.Panel.y, 5, l.Panel.height, p.cyan, false)
 	s := responsiveTextScale(g.settings.TextScale, l.Panel.width, 1040)
@@ -496,6 +507,7 @@ func drawBindingChoice(screen *ebiten.Image, r rectangle, label, binding string,
 }
 
 func (g *game) drawControls(screen *ebiten.Image, r rectangle, p uiPalette) {
+	drawUIModalBackdrop(screen, float32(g.width), float32(g.height))
 	fillPanel(screen, r, p.panel, p.cyan)
 	drawText(screen, "DEVELOPMENT CONTROLS", float64(r.x+30), float64(r.y+24), 1.5*g.settings.TextScale, p.text)
 	button(screen, controlsCloseRect(r), "CLOSE", true, p, g.settings.TextScale)

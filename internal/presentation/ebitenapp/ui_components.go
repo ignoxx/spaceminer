@@ -36,6 +36,13 @@ func drawUIPanel(screen *ebiten.Image, bounds rectangle, style uiPanelStyle) {
 	}
 }
 
+// drawUIModalBackdrop gives full-screen UI surfaces a shared focus treatment.
+// It keeps the world visible as context while preventing live HUD text and
+// station chrome from competing with the active modal.
+func drawUIModalBackdrop(screen *ebiten.Image, width, height float32) {
+	vector.FillRect(screen, 0, 0, width, height, color.RGBA{R: 1, G: 7, B: 13, A: 178}, false)
+}
+
 type uiButtonState uint8
 
 const (

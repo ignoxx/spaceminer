@@ -21,7 +21,7 @@ and ship selection plus station, safe-space, and deep-space ambient loops.
 | Hangar, horizontal ships, authored insurance, ship loss/recovery | `internal/progression/`, `internal/server/`, protocol station/death/insurance messages, authored `ships/` | progression/insurance tests; station/death inspection |
 | Credits, lifetime score, collections, achievements, statistics | `internal/progression/`, `internal/persistence/`, station and expedition summary UI | SQLite/persistence tests; simulator careers |
 | Shared presence, global chat, profiles, nearby leaderboards | chat actor, social queries, HUD/station panels | chat/social tests; load-test behavior counters |
-| Clean HUD, expedition summary, accessible settings and controls | `internal/presentation/ebitenapp/` | presentation tests; showcase/connected-client inspection |
+| Clean HUD, expedition summary, accessible settings and controls | `internal/presentation/ebitenapp/`, including shared `ui_components.go`, `ui_scroll.go`, and mutually-exclusive modal routing | presentation tests; connected-client screenshots in `/private/tmp/spaceminer-polish-*.png` |
 | Visual reuse with readable ship/asteroid variants and placeholders | authored visual variations, asteroid palettes, loose assets, fallback renderer | content validation warnings; showcase inspection |
 | Original feedback and contextual ambient audio | `assets/audio/`, asset runtime audio lifecycle | decode tests; showcase/runtime audio inspection |
 | Non-Steam release and performance gates | `scripts/`, `docs/release.md`, `docs/performance-release-gate.md` | release smoke; full performance gate; manual connected-client checklist remains an explicit sign-off |
@@ -49,3 +49,9 @@ references listed by content validation; those paths use the explicit client
 placeholder renderer. A human connected-client/showcase inspection of raster
 visuals, audio playback, accessibility, and Steam partner login remains an
 explicit release-owner sign-off and is not claimed by this headless run.
+
+The latest connected-client polish pass also verified that map overlays use a
+quiet explored-area treatment, modal surfaces do not stack over the station
+workspace, and journal achievement/title labels fit their rows across scroll
+positions. The journal retains a recent-progress log for missed transient
+awards; final proof captures are kept in `/private/tmp/spaceminer-polish-*.png`.

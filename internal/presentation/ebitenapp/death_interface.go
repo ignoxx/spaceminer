@@ -62,7 +62,7 @@ func (g *game) drawDeathNotice(screen *ebiten.Image, r rectangle, p uiPalette) {
 func (g *game) handleDeathNoticeClick(x, y float32, layout interfaceLayout) error {
 	if deathNoticeOpenHangarRect(layout.Station).contains(x, y) {
 		g.deathNoticeOpen = false
-		g.stationOpen = true
+		g.openStationWorkspace()
 		g.stationTab = 1
 	}
 	return nil
