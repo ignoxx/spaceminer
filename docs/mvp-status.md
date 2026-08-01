@@ -31,17 +31,18 @@ player-to-player trading, guilds, skill trees, housing, factories, and drones.
 
 ## Automated release evidence
 
-The final validation run on 2026-08-01 passed `make validate`,
-`scripts/run-release-smoke.sh`, and the unshortened
-`scripts/run-performance-gate.sh` (100 clients, three 30-second scenarios,
-and 5-minute endurance). Performance evidence is retained at
-`/private/tmp/spaceminer-performance-final` for this agent session: the
-connected renderer recorded 7.695 ms p95 frame work, 101/101 visible player
-ships, and active mining effects on 498 measured frames. All four load
+The final validation run on 2026-08-02 passed the release smoke checks and the
+unshortened `scripts/run-performance-gate.sh` (100 clients, three 30-second
+scenarios, and 5-minute endurance). Performance evidence is retained at
+`/private/tmp/spaceminer-performance-final-polish` for this agent session: the
+connected renderer recorded 7.813 ms p95 frame work, 101/101 visible player
+ships, and active mining effects on 491 measured frames. All four load
 scenarios passed with zero essential/state-message drops and zero world-tick
-overruns; endurance completed for 300.034 seconds with 100/100 clients,
+overruns; endurance completed for 300.040 seconds with 100/100 clients,
 20/20 reconnect and recovery observations, five accepted sales, and five
-correlated progression transitions.
+correlated progression transitions. The earlier full `make validate` run
+remains recorded in the preceding release evidence; the final source build,
+vet pass, and all non-GUI tests were repeated after this polish commit.
 
 The simulator matrix (`30` runs) and career policy run (`40` expeditions)
 also passed. Release smoke intentionally reports the missing authored raster
