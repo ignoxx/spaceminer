@@ -187,6 +187,7 @@ const maxDestinationCoordinate = float64(math.MaxInt32) / movement.UnitsPerWireU
 type MovementUpdate struct {
 	ShipID             string
 	ShipDefinitionID   string
+	Title              string
 	State              movement.State
 	Mode               protocol.TravelMode
 	SavedDestinationID string
@@ -422,7 +423,7 @@ type worldActor struct {
 	recovering          bool
 	recoveryPending     []any
 	recoveryTickPending bool
-	insurancePending    map[string]string
+	insurancePending    map[insurancePendingKey]string
 	readyOnce           *sync.Once
 	stoppedOnce         *sync.Once
 }
@@ -434,6 +435,11 @@ type worldSession struct {
 	interest      map[string]relevanceTier
 	lastPublished map[string]uint64
 	asteroids     map[string]bool
+}
+
+type insurancePendingKey struct {
+	accountID string
+	shipID    string
 }
 
 type expedition struct {
@@ -576,6 +582,9 @@ type buyInsurance struct {
 type selectHangarShip struct {
 	sessionID, shipID string
 }
+type selectTitle struct {
+	sessionID, title string
+}
 type socialQuery struct {
 	sessionID, profileAccountID string
 	profileRequestID            uint64
@@ -647,6 +656,11 @@ type DeathNotice struct {
 type ShipSelectionResult struct {
 	Accepted       bool
 	Reason, ShipID string
+}
+type TitleSelectionResult struct {
+	Accepted bool
+	Reason   string
+	Title    string
 }
 type SafeLogoutResult struct {
 	Accepted bool
@@ -723,7 +737,7 @@ func newWorldActor(ready, stopped chan<- struct{}, config InterestConfig, worldC
 			grid: interest.NewGrid(config.CellSize), config: config, metrics: metrics,
 			content: content, cells: cells, persistence: persistenceActor, progression: make(map[string]persistence.Account), explorationTileSize: explorationTileSize,
 			miners: make(map[string]*mining.Player), expeditions: make(map[string]*expedition), cargoOrigins: make(map[string]map[string]map[string]uint32), asteroids: cells.Asteroids(), asteroidEntities: make(map[string]ecs.Entity), random: rand.New(rand.NewPCG(0x53504143, 0x454d494e)), autopilot: make(map[string]string),
-			recovery: recoveryActor, readyOnce: readyOnce, stoppedOnce: stoppedOnce, insurancePending: make(map[string]string),
+			recovery: recoveryActor, readyOnce: readyOnce, stoppedOnce: stoppedOnce, insurancePending: make(map[insurancePendingKey]string),
 		}
 	}
 }
@@ -854,6 +868,30 @@ func (w *worldActor) Receive(ctx *actor.Context) {
 		ctx.Send(w.persistence, persistAccountFacts{account: a.Clone()})
 		ctx.Send(connected.actor, ShipSelectionResult{Accepted: true, ShipID: r.shipID})
 		w.publishStationState(ctx, connected)
+	case selectTitle:
+		r := message.(selectTitle)
+		connected, live := w.sessions[r.sessionID]
+		if !live {
+			break
+		}
+		a, ok := w.progression[connected.accountID]
+		if !ok {
+			ctx.Send(connected.actor, TitleSelectionResult{Reason: "account is not loaded", Title: r.title})
+			break
+		}
+		if !w.accountDocked(connected.accountID) {
+			ctx.Send(connected.actor, TitleSelectionResult{Reason: "title changes require docking at the station", Title: r.title})
+			break
+		}
+		if err := progression.SelectTitle(&a, r.title); err != nil {
+			ctx.Send(connected.actor, TitleSelectionResult{Reason: err.Error(), Title: r.title})
+			break
+		}
+		w.progression[connected.accountID] = a
+		ctx.Send(w.persistence, persistAccountFacts{account: a.Clone()})
+		ctx.Send(connected.actor, TitleSelectionResult{Accepted: true, Title: r.title})
+		w.publishStationState(ctx, connected)
+		w.publishMovementImmediate(ctx, r.sessionID, connected.shipID, w.ships[connected.shipID].At(time.Now()))
 	case socialQuery:
 		q := message.(socialQuery)
 		ctx.Send(w.persistence, loadSocialProgression{replyTo: ctx.PID(), request: q, worldMetrics: w.metrics})
@@ -1152,6 +1190,10 @@ func (w *worldActor) resynchronizeSessions(ctx *actor.Context) {
 		account := w.progression[connected.accountID]
 		ctx.Send(connected.actor, worldRecoveryStarted{})
 		ctx.Send(connected.actor, worldResynchronized{movement: movementState, asteroids: asteroids, mining: playerMiningUpdate(w.miners[connected.shipID]), cargo: cargoUpdate(w.miners[connected.shipID]), progression: ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore}, activeMining: activeMining, personalMap: account.PersonalMap.Clone()})
+		// Refresh the complete player-facing station state after the flight
+		// snapshot so recovery cannot leave hangar, journal, title, or statistic
+		// data stale in the connected client.
+		w.publishStationState(ctx, connected)
 	}
 }
 
@@ -1275,10 +1317,14 @@ func (w *worldActor) interruptAutopilot(ctx *actor.Context, sessionID string, sh
 }
 
 func (w *worldActor) movementUpdate(shipID string, state movement.State) MovementUpdate {
-	if id, active := w.autopilot[shipID]; active && state.Speed > 0 {
-		return MovementUpdate{ShipID: shipID, ShipDefinitionID: w.shipDefinitions[shipID], State: state, Mode: protocol.AutopilotTravel, SavedDestinationID: id}
+	title := ""
+	if accountID := strings.TrimPrefix(shipID, "ship:"); accountID != shipID {
+		title = strings.TrimSpace(w.progression[accountID].SelectedTitle)
 	}
-	return MovementUpdate{ShipID: shipID, ShipDefinitionID: w.shipDefinitions[shipID], State: state, Mode: protocol.OrdinaryTravel}
+	if id, active := w.autopilot[shipID]; active && state.Speed > 0 {
+		return MovementUpdate{ShipID: shipID, ShipDefinitionID: w.shipDefinitions[shipID], Title: title, State: state, Mode: protocol.AutopilotTravel, SavedDestinationID: id}
+	}
+	return MovementUpdate{ShipID: shipID, ShipDefinitionID: w.shipDefinitions[shipID], Title: title, State: state, Mode: protocol.OrdinaryTravel}
 }
 
 func (w *worldActor) beginPurchase(ctx *actor.Context, request purchaseShip) {
@@ -1324,7 +1370,7 @@ func (w *worldActor) beginPurchase(ctx *actor.Context, request purchaseShip) {
 		return
 	}
 	operationID := fmt.Sprintf("%x", b)
-	p := persistence.Purchase{OperationID: operationID, AccountID: accountID, ShipID: shipID, Cost: definition.CreditCost}
+	p := persistence.Purchase{OperationID: operationID, AccountID: accountID, ShipID: shipID, Cost: definition.CreditCost, InsuranceIncluded: definition.InsuranceMode == "unlimited" || definition.InsuranceMode == "one_time_included"}
 	ctx.Send(w.persistence, reservePurchase{purchase: p, replyTo: ctx.PID(), request: request, worldMetrics: w.metrics})
 }
 
@@ -1412,7 +1458,6 @@ func (w *worldActor) beginInsurance(ctx *actor.Context, request buyInsurance) {
 		reject("ship is already insured")
 		return
 	}
-	pendingKey := insuranceOperationKey(connected.accountID, request.shipID)
 	cost := gamecontent.InsuranceCost(definition)
 	if cost == 0 {
 		reject("insurance is unavailable for this ship")
@@ -1427,20 +1472,32 @@ func (w *worldActor) beginInsurance(ctx *actor.Context, request buyInsurance) {
 		reject("could not create insurance operation")
 		return
 	}
-	purchase := persistence.InsurancePurchase{OperationID: fmt.Sprintf("%x", operationBytes), AccountID: connected.accountID, ShipID: request.shipID, Cost: cost}
-	if w.insurancePending == nil {
-		w.insurancePending = make(map[string]string)
+	if err := applyInsuranceToAccount(&account, request.shipID, cost); err != nil {
+		reject(err.Error())
+		return
 	}
-	w.insurancePending[pendingKey] = purchase.OperationID
+	operationID := fmt.Sprintf("%x", operationBytes)
+	purchase := persistence.InsurancePurchase{OperationID: operationID, AccountID: connected.accountID, ShipID: request.shipID, Cost: cost, WorldApplied: true, CreditsAfter: account.Credits}
+	if w.insurancePending == nil {
+		w.insurancePending = make(map[insurancePendingKey]string)
+	}
+	w.progression[connected.accountID] = account
+	w.insurancePending[insurancePendingKey{accountID: connected.accountID, shipID: request.shipID}] = purchase.OperationID
+	// The world actor is authoritative: apply and report the insurance
+	// transition before persistence. The persistence actor reconciles the
+	// already-applied operation atomically and retries without charging twice.
 	ctx.Send(w.persistence, applyInsurance{purchase: purchase, request: request, replyTo: ctx.PID(), worldMetrics: w.metrics})
+	if w.recovery != nil {
+		ctx.Send(w.recovery, storeWorldRecoverySnapshot{snapshot: w.recoverySnapshot(time.Now()), preserveProgression: map[string]struct{}{connected.accountID: {}}})
+	}
+	ctx.Send(connected.actor, InsuranceResult{Accepted: true, OperationID: operationID, ShipID: request.shipID, Cost: cost, Credits: account.Credits, Insured: true})
+	ctx.Send(connected.actor, ProgressionUpdate{Credits: account.Credits, LifetimeScore: account.LifetimeScore})
+	w.publishStationState(ctx, connected)
 }
 
-func insuranceOperationKey(accountID, shipID string) string { return accountID + "\x00" + shipID }
-
 func (w *worldActor) accountHasPendingInsurance(accountID string) bool {
-	prefix := accountID + "\x00"
 	for key := range w.insurancePending {
-		if strings.HasPrefix(key, prefix) {
+		if key.accountID == accountID {
 			return true
 		}
 	}
@@ -1465,7 +1522,13 @@ func applyInsuranceToAccount(account *persistence.Account, shipID string, cost u
 }
 
 func (w *worldActor) finishInsurance(ctx *actor.Context, applied insuranceApplied) {
-	delete(w.insurancePending, insuranceOperationKey(applied.purchase.AccountID, applied.purchase.ShipID))
+	delete(w.insurancePending, insurancePendingKey{accountID: applied.purchase.AccountID, shipID: applied.purchase.ShipID})
+	if applied.purchase.WorldApplied {
+		// The authoritative transition and client result were sent from
+		// beginInsurance. This message only closes the in-memory persistence
+		// barrier after the idempotent durable record is accepted.
+		return
+	}
 	connected, connectedExists := w.sessions[applied.request.sessionID]
 	if applied.err != nil {
 		if connectedExists {
@@ -1600,6 +1663,7 @@ func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniv
 	asteroids, activeMining := w.initialAsteroidInterest(&connected, now)
 	w.sessions[identity.SessionID] = connected
 	position := w.ships[shipID].At(now).Position
+	wireX, wireY := movement.Quantize(position)
 	w.reveal(ctx, identity.AccountID, position, false)
 	account = w.progression[identity.AccountID]
 	biome, _ := w.cells.BiomeAt(position)
@@ -1607,7 +1671,7 @@ func (w *worldActor) finishUniverseEntry(ctx *actor.Context, request pendingUniv
 	ctx.Send(request.session, universeEntered{state: session.InitialState{
 		Identity: identity,
 		Content:  sessionContent(w.content.Active().Public()),
-		World: session.WorldSnapshot{UniverseID: world.ID, PlayerShipID: shipID, CurrentBiomeID: biome.ID, InSafeZone: w.cells.IsSafe(position), World: session.WorldDefinition{
+		World: session.WorldSnapshot{UniverseID: world.ID, PlayerShipID: shipID, X: int64(wireX), Y: int64(wireY), CurrentBiomeID: biome.ID, InSafeZone: w.cells.IsSafe(position), World: session.WorldDefinition{
 			ID: world.ID, StationID: world.StationID, StationName: world.StationName, StationVisual: world.StationVisual, StationX: world.Station.X, StationY: world.Station.Y, SafeZoneRadius: world.SafeZoneRadius,
 		}},
 		Progression: session.AccountProgression{Credits: account.Credits, LifetimeScore: account.LifetimeScore},

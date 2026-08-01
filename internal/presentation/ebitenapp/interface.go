@@ -44,8 +44,18 @@ func settingsPanelLayout(panel rectangle) settingsLayout {
 	}
 	rows := map[string]rectangle{}
 	addRows := func(column rectangle, names []string) {
+		rowBounds := uiRowStack{
+			Bounds:      rectangle{x: column.x + 12, y: column.y, width: column.width - 24, height: column.height},
+			Count:       len(names),
+			TopInset:    48,
+			BottomInset: 6,
+			Gap:         12,
+			MaxHeight:   36,
+		}.Rects()
 		for i, name := range names {
-			rows[name] = rectangle{x: column.x + 12, y: column.y + 48 + float32(i)*48, width: column.width - 24, height: 36}
+			if i < len(rowBounds) {
+				rows[name] = rowBounds[i]
+			}
 		}
 	}
 	addRows(columns[0], []string{"vsync", "volume", "background", "quality", "reduced"})
@@ -189,7 +199,10 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	minimap := rectangle{x: w/2 - minimapSize/2, y: consoleY + 8, width: minimapSize, height: minimapSize}
 	diagnostics := rectangle{x: w - margin - diagnosticsWidth, y: margin, width: diagnosticsWidth, height: diagnosticsHeight}
 	chatToggle, mapButton, settingsButton, diagnosticsButton := hudControlRects(width, height, margin)
-	notificationWidth := min(470, w*.37)
+	// Progress feedback is intentionally a small side rail. The journal is the
+	// durable record; transient cards should acknowledge an event without
+	// taking over the flight view.
+	notificationWidth := min(330, w*.27)
 	notificationTop := diagnostics.y + diagnostics.height + 12
 	notificationBottom := consoleY - 12
 	return interfaceLayout{
@@ -216,11 +229,12 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 
 func notificationRects(area rectangle, count int) []rectangle {
 	const (
-		cardHeight = float32(58)
-		gap        = float32(12)
+		cardHeight = float32(46)
+		gap        = float32(8)
+		maxVisible = 3
 	)
 	capacity := max(0, int((area.height+gap)/(cardHeight+gap)))
-	count = min(count, capacity)
+	count = min(count, min(capacity, maxVisible))
 	result := make([]rectangle, count)
 	y := area.y + area.height - float32(count)*cardHeight - float32(max(0, count-1))*gap
 	for i := range result {
@@ -265,6 +279,7 @@ const (
 )
 
 type notification struct {
+	ID      string
 	Kind    notificationKind
 	Message string
 	At      time.Time
@@ -279,7 +294,7 @@ func notificationFromWire(value *spaceminerpb.ProgressNotification, at time.Time
 	if !ok {
 		return notification{}, false
 	}
-	return notification{Kind: kind, Message: value.Label, At: at}, true
+	return notification{ID: value.Id, Kind: kind, Message: value.Label, At: at}, true
 }
 
 func notificationLifetime(reduced bool) time.Duration {

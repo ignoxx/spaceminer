@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+	"github.com/ignoxx/spaceminer/internal/presentation"
 )
 
 func deathNoticeOpenHangarRect(r rectangle) rectangle {
@@ -23,6 +25,17 @@ func (g *game) drawDeathNotice(screen *ebiten.Image, r rectangle, p uiPalette) {
 			drawText(surface, "Recovery state unavailable.", float64(reference.x+34*u), float64(reference.y+150*u), 1.05*s, p.muted)
 			return
 		}
+		lostShip, _ := g.ship(notice.ShipId)
+		lostShipLabel := lostShip.Name
+		if lostShipLabel == "Unknown ship" {
+			lostShipLabel = notice.ShipId
+		}
+		previewX := reference.x + reference.width - 190*u
+		previewY := reference.y + 232*u
+		vector.StrokeRect(surface, previewX-112*u, previewY-112*u, 224*u, 224*u, max(1, u), p.cyanSoft, false)
+		drawTextCentered(surface, "LOST HULL", float64(previewX), float64(previewY-132*u), .72*s, p.muted)
+		g.drawShipPresentationIcon(surface, presentation.Point{X: previewX, Y: previewY}, 184*u, lostShip, p.amber, p)
+		drawTextCentered(surface, elide(lostShipLabel, 22), float64(previewX), float64(previewY+124*u), .78*s, p.text)
 		status := "SHIP NOT RECOVERED"
 		statusColor := p.amber
 		if notice.Recovered {
@@ -30,7 +43,7 @@ func (g *game) drawDeathNotice(screen *ebiten.Image, r rectangle, p uiPalette) {
 			statusColor = p.cyan
 		}
 		drawText(surface, status, float64(reference.x+34*u), float64(reference.y+144*u), 1.15*s, statusColor)
-		drawText(surface, fmt.Sprintf("Destroyed ship  %s", notice.ShipId), float64(reference.x+34*u), float64(reference.y+190*u), 1.0*s, p.text)
+		drawText(surface, fmt.Sprintf("Destroyed ship  %s", lostShipLabel), float64(reference.x+34*u), float64(reference.y+190*u), 1.0*s, p.text)
 		drawText(surface, fmt.Sprintf("Ship record  %d expeditions  ·  %.0f gu  ·  %d CU", notice.ShipExpeditions, notice.ShipDistance, notice.ShipCargoUnits), float64(reference.x+34*u), float64(reference.y+214*u), .9*s, p.muted)
 		drawText(surface, fmt.Sprintf("Recovery hull %.0f   ·   energy %.0f", notice.RecoveryHull, notice.RecoveryEnergy), float64(reference.x+34*u), float64(reference.y+250*u), 1.0*s, p.text)
 		cargo := "Cargo manifest lost"

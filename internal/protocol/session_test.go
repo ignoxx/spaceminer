@@ -38,6 +38,10 @@ func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	titleCommand, err := MarshalEquipTitle("Prospector")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		payload []byte
 		check   func(ClientMessage) bool
@@ -45,6 +49,7 @@ func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
 		{purchase, func(m ClientMessage) bool { return m.PurchaseShip != nil && *m.PurchaseShip == "scout" }},
 		{selection, func(m ClientMessage) bool { return m.SelectShip != nil && *m.SelectShip == "scout" }},
 		{insuranceCommand, func(m ClientMessage) bool { return m.BuyInsurance != nil && *m.BuyInsurance == "scout" }},
+		{titleCommand, func(m ClientMessage) bool { return m.EquipTitle != nil && *m.EquipTitle == "Prospector" }},
 		{profile, func(m ClientMessage) bool {
 			return m.ProfileAccountID != nil && *m.ProfileAccountID == "private-key" && m.ProfileRequestID == 41
 		}},
@@ -313,6 +318,14 @@ func TestMovementProtocolRoundTripUsesQuantizedCoordinates(t *testing.T) {
 	if got := envelope.GetMovement(); got.ShipId != "ship:one" || got.ShipDefinitionId != "prototype_hauler" || got.Start.X != 123 || got.Speed != 1200 || !got.Moving {
 		t.Fatalf("movement = %+v", got)
 	}
+	data, err = MarshalMovementWithTitle("ship:one", "prototype_hauler", state, true, OrdinaryTravel, "", "PATHFINDER")
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err = UnmarshalServer(data)
+	if err != nil || envelope.GetMovement().GetTitle() != "PATHFINDER" {
+		t.Fatalf("movement title = %+v err=%v", envelope.GetMovement(), err)
+	}
 }
 
 func TestAutopilotProtocolCarriesSavedIdentityAndAuthoritativeMode(t *testing.T) {
@@ -463,7 +476,7 @@ func TestInterestSnapshotDoesNotCapColocatedEntities(t *testing.T) {
 	const count = 300
 	entities := make([]EntityMovement, count)
 	for i := range entities {
-		entities[i] = EntityMovement{EntityID: fmt.Sprintf("ship:%d", i), ShipDefinitionID: "starter", State: movement.State{UpdatedAt: time.Unix(1, 0)}}
+		entities[i] = EntityMovement{EntityID: fmt.Sprintf("ship:%d", i), ShipDefinitionID: "starter", Title: "PILOT", State: movement.State{UpdatedAt: time.Unix(1, 0)}}
 	}
 	data, err := MarshalInterestSnapshot(entities)
 	if err != nil {
@@ -478,6 +491,9 @@ func TestInterestSnapshotDoesNotCapColocatedEntities(t *testing.T) {
 	}
 	if got := envelope.GetInterestSnapshot().GetEntities()[count-1].GetShipDefinitionId(); got != "starter" {
 		t.Fatalf("snapshot ship definition = %q", got)
+	}
+	if got := envelope.GetInterestSnapshot().GetEntities()[count-1].GetTitle(); got != "PILOT" {
+		t.Fatalf("snapshot title = %q", got)
 	}
 }
 

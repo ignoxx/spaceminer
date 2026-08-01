@@ -145,6 +145,33 @@ func TestSettingsLayoutExposesGameCategoriesAndHeadingBinding(t *testing.T) {
 	}
 }
 
+func TestSettingsRowsStayInsideTheirColumns(t *testing.T) {
+	for _, size := range [][2]int{{1280, 720}, {1600, 900}, {2560, 1440}} {
+		for _, userScale := range []float64{.75, 1, 1.5} {
+			layout := settingsPanelLayout(layoutFor(size[0], size[1], userScale).Map)
+			columns := map[string]rectangle{
+				"display":   layout.Display,
+				"interface": layout.Interface,
+				"controls":  layout.Controls,
+			}
+			groups := map[string][]string{
+				"display":   {"vsync", "volume", "background", "quality", "reduced"},
+				"interface": {"ui_scale", "text_scale", "indicators", "chat"},
+				"controls":  {"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"},
+			}
+			for columnName, names := range groups {
+				column := columns[columnName]
+				for _, name := range names {
+					row := layout.Rows[name]
+					if row.x < column.x || row.y < column.y || row.x+row.width > column.x+column.width || row.y+row.height > column.y+column.height {
+						t.Fatalf("%dx%d scale %.2f %s row escaped %s column: row=%+v column=%+v", size[0], size[1], userScale, name, columnName, row, column)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
 	sizes := [][2]int{{1280, 720}, {1284, 759}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3440, 1440}}
 	overlaps := func(a, b rectangle) bool {

@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"log/slog"
 	"math"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -59,118 +60,132 @@ const (
 )
 
 type game struct {
-	scene                presentation.Scene
-	session              *gameclient.GameSession
-	sendMoveTo           func(context.Context, movement.Point) error
-	playerShipID         string
-	input                gameclient.DestinationInput
-	flights              map[string]*gameclient.Flight
-	asteroids            map[string]asteroidView
-	activeMining         map[string]string
-	content              sessionContent
-	credits              uint64
-	personalMap          exploration.Map
-	travel               gameclient.TravelPresentation
-	headingLocked        bool
-	headingDestination   movement.Point
-	chat                 []*spaceminerpb.ChatMessage
-	chatScroll           int
-	chatInput            string
-	chatTyping           bool
-	chatRejection        string
-	moderationAccountID  string
-	profileAccountID     string
-	profileRequestID     uint64
-	nextProfileRequestID uint64
-	activeMutes          []*spaceminerpb.ActiveMute
-	chatAdministrator    bool
-	mining               *spaceminerpb.PlayerMiningState
-	miningRejection      string
-	cargo                *spaceminerpb.CargoUpdate
-	lootFeedback         string
-	lootFeedbackUntil    time.Time
-	station              *spaceminerpb.StationState
-	expeditionSummary    *spaceminerpb.ExpeditionSummary
-	deathNotice          *spaceminerpb.DeathNotice
-	saleResult           *spaceminerpb.SaleResult
-	purchaseResult       *spaceminerpb.PurchaseResult
-	selectionResult      *spaceminerpb.ShipSelectionResult
-	insuranceResult      *spaceminerpb.InsuranceResult
-	profile              *spaceminerpb.PublicProfile
-	profileOpen          bool
-	leaderboard          *spaceminerpb.Leaderboard
-	stationOpen          bool
-	returnSummaryOpen    bool
-	deathNoticeOpen      bool
-	recovering           bool
-	lastSummaryID        string
-	salePending          bool
-	stationTab           int
-	stationShipIndex     int
-	leaderboardCategory  string
-	mutePage             int
-	stationSurface       *ebiten.Image
-	stationSpriteSurface *ebiten.Image
-	stationGlowSurface   *ebiten.Image
-	profileSurface       *ebiten.Image
-	worldMapSurface      *ebiten.Image
-	worldSurface         *ebiten.Image
-	starsSurface         *ebiten.Image
-	showcaseCanvas       *ebiten.Image
-	assets               *assetRuntime
-	showcase             *presentation.ShowcaseFixture
-	currentShipID        string
-	cueSink              func(assets.Cue)
-	effectTime           float64
-	lastEffectUpdate     time.Time
-	showcaseBiomeIndex   int
-	showcaseFamilyIndex  int
-	showcaseVariation    int
-	showcaseStation      bool
-	showcaseShipAngle    float64
-	showcaseMiningSpeed  float64
-	showcaseDrillPower   float64
-	showcaseWearRate     float64
-	showcaseTransition   bool
-	shipAngles           map[string]float64
-	shipFrames           map[string]int
-	shipDefinitions      map[string]string
-	lastAngleUpdate      time.Time
-	shipFXs              map[string]*shipFX
-	lastFXUpdate         time.Time
-	miningFXs            map[string]*miningFX
-	miningStages         map[string]int
-	miningByAsteroid     map[string]string
-	lastMiningFXUpdate   time.Time
-	currentBiomeID       string
-	biomeIntro           biomeIntroState
-	lastBiomeIntros      map[string]time.Time
-	hullCrisis           hullCrisisState
-	backgroundMotion     backgroundMotionState
-	worldTransition      backgroundTransition
-	debugUI              debugui.DebugUI
-	settings             Settings
-	cameraCenterOverride *movement.Point
-	settingsPath         string
-	worldMapOpen         bool
-	settingsOpen         bool
-	controlsOpen         bool
-	mapMarkerTyping      bool
-	mapMarkerInput       string
-	mapMarkerKind        mapCoordinateKind
-	mapEditingID         string
-	mapSelectedID        string
-	mapViewCenter        movement.Point
-	mapViewRadius        float64
-	saver                mapCoordinateSaver
-	notifications        []notification
-	seenNotifications    map[string]struct{}
-	width, height        int
-	frame                frameStats
-	render               renderFrameStats
-	updateStarted        time.Time
-	rebindingAction      string
-	bindingFeedback      string
+	scene                     presentation.Scene
+	session                   *gameclient.GameSession
+	sendMoveTo                func(context.Context, movement.Point) error
+	playerShipID              string
+	input                     gameclient.DestinationInput
+	flights                   map[string]*gameclient.Flight
+	asteroids                 map[string]asteroidView
+	activeMining              map[string]string
+	content                   sessionContent
+	credits                   uint64
+	personalMap               exploration.Map
+	travel                    gameclient.TravelPresentation
+	headingLocked             bool
+	headingDestination        movement.Point
+	chat                      []*spaceminerpb.ChatMessage
+	chatScroll                int
+	chatInput                 string
+	chatTyping                bool
+	chatRejection             string
+	moderationAccountID       string
+	profileAccountID          string
+	profileRequestID          uint64
+	nextProfileRequestID      uint64
+	activeMutes               []*spaceminerpb.ActiveMute
+	chatAdministrator         bool
+	mining                    *spaceminerpb.PlayerMiningState
+	miningRejection           string
+	cargo                     *spaceminerpb.CargoUpdate
+	lootFeedback              string
+	lootFeedbackUntil         time.Time
+	station                   *spaceminerpb.StationState
+	expeditionSummary         *spaceminerpb.ExpeditionSummary
+	deathNotice               *spaceminerpb.DeathNotice
+	saleResult                *spaceminerpb.SaleResult
+	purchaseResult            *spaceminerpb.PurchaseResult
+	selectionResult           *spaceminerpb.ShipSelectionResult
+	insuranceResult           *spaceminerpb.InsuranceResult
+	titleSelectionResult      *spaceminerpb.TitleSelectionResult
+	profile                   *spaceminerpb.PublicProfile
+	profileOpen               bool
+	leaderboard               *spaceminerpb.Leaderboard
+	stationOpen               bool
+	returnSummaryOpen         bool
+	deathNoticeOpen           bool
+	recovering                bool
+	lastSummaryID             string
+	salePending               bool
+	stationTab                int
+	stationShipIndex          int
+	stationShipCursorID       string
+	cargoScroll               scrollState
+	summaryScroll             scrollState
+	collectionScroll          scrollState
+	journalScroll             scrollState
+	controlsScroll            scrollState
+	leaderboardCategory       string
+	mutePage                  int
+	stationSurface            *ebiten.Image
+	stationSpriteSurface      *ebiten.Image
+	stationGlowSurface        *ebiten.Image
+	profileSurface            *ebiten.Image
+	worldMapSurface           *ebiten.Image
+	worldSurface              *ebiten.Image
+	starsSurface              *ebiten.Image
+	showcaseCanvas            *ebiten.Image
+	assets                    *assetRuntime
+	showcase                  *presentation.ShowcaseFixture
+	currentShipID             string
+	cueSink                   func(assets.Cue)
+	effectTime                float64
+	lastEffectUpdate          time.Time
+	showcaseBiomeIndex        int
+	showcaseFamilyIndex       int
+	showcaseVariation         int
+	showcaseStation           bool
+	showcaseShipAngle         float64
+	showcaseMiningSpeed       float64
+	showcaseDrillPower        float64
+	showcaseWearRate          float64
+	showcaseTransition        bool
+	shipAngles                map[string]float64
+	shipFrames                map[string]int
+	shipDefinitions           map[string]string
+	shipTitles                map[string]string
+	lastAngleUpdate           time.Time
+	shipFXs                   map[string]*shipFX
+	lastFXUpdate              time.Time
+	miningFXs                 map[string]*miningFX
+	miningStages              map[string]int
+	miningByAsteroid          map[string]string
+	lastMiningFXUpdate        time.Time
+	currentBiomeID            string
+	biomeIntro                biomeIntroState
+	lastBiomeIntros           map[string]time.Time
+	hullCrisis                hullCrisisState
+	backgroundMotion          backgroundMotionState
+	worldTransition           backgroundTransition
+	debugUI                   debugui.DebugUI
+	settings                  Settings
+	cameraCenterOverride      *movement.Point
+	settingsPath              string
+	worldMapOpen              bool
+	settingsOpen              bool
+	controlsOpen              bool
+	mapMarkerTyping           bool
+	mapMarkerInput            string
+	mapMarkerKind             mapCoordinateKind
+	mapEditingID              string
+	mapSelectedID             string
+	mapViewCenter             movement.Point
+	mapViewRadius             float64
+	saver                     mapCoordinateSaver
+	notifications             []notification
+	recentNotifications       []notification
+	seenNotifications         map[string]struct{}
+	mapRevision               uint64
+	mapTileGroups             []exploration.Tile
+	mapTileGroupSize          int64
+	mapTileGroupRequestedSize int64
+	mapTileGroupRevision      uint64
+	width, height             int
+	frame                     frameStats
+	render                    renderFrameStats
+	updateStarted             time.Time
+	rebindingAction           string
+	bindingFeedback           string
 }
 
 type uiPalette struct{ space, star, cyan, cyanSoft, amber, panel, text, muted color.RGBA }
@@ -302,6 +317,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 		asteroids: make(map[string]asteroidView), activeMining: make(map[string]string), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
 		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
 		shipAngles: map[string]float64{session.Initial.World.PlayerShipID: 0}, shipFrames: map[string]int{}, shipDefinitions: map[string]string{}, lastAngleUpdate: time.Now(), shipFXs: map[string]*shipFX{},
+		shipTitles: map[string]string{},
 	}
 	activeFontRuntime = g.assets.fonts
 	runErr := ebiten.RunGame(g)
@@ -345,6 +361,7 @@ func (g *game) Update() error {
 				g.recovering = false
 				g.flights = make(map[string]*gameclient.Flight)
 				g.shipDefinitions = make(map[string]string)
+				g.shipTitles = make(map[string]string)
 				g.asteroids = make(map[string]asteroidView)
 				g.activeMining = make(map[string]string)
 				for _, miningUpdate := range event.Recovery.Interest.Mining {
@@ -363,7 +380,7 @@ func (g *game) Update() error {
 					g.credits = event.Recovery.Progression.Credits
 				}
 				if event.Recovery.PersonalMap != nil {
-					g.personalMap = personalMapFromWire(event.Recovery.PersonalMap)
+					g.setPersonalMap(personalMapFromWire(event.Recovery.PersonalMap))
 				}
 				g.applyMiningState(event.Recovery.PlayerMining)
 				g.cargo = event.Recovery.Cargo
@@ -417,7 +434,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.PersonalMap != nil {
-				g.personalMap = personalMapFromWire(event.PersonalMap)
+				g.setPersonalMap(personalMapFromWire(event.PersonalMap))
 				continue
 			}
 			if event.ProgressNotification != nil {
@@ -468,6 +485,10 @@ func (g *game) Update() error {
 			}
 			if event.InsuranceResult != nil {
 				g.insuranceResult = event.InsuranceResult
+				continue
+			}
+			if event.TitleSelectionResult != nil {
+				g.applyTitleSelectionResult(event.TitleSelectionResult)
 				continue
 			}
 			if event.ShipSelectionResult != nil {
@@ -528,6 +549,17 @@ input:
 	if g.controlsOpen {
 		x, y := ebiten.CursorPosition()
 		layout := layoutFor(g.width, g.height, g.settings.UIScale)
+		if _, wheelY := ebiten.Wheel(); wheelY != 0 {
+			if controlsViewport(layout.Controls).contains(float32(x), float32(y)) {
+				g.controlsScroll.Scroll(-float32(wheelY) * 42)
+			}
+		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) {
+			g.controlsScroll.Page(-1)
+		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) {
+			g.controlsScroll.Page(1)
+		}
 		g.controlsOpen, _ = routeControlReference(true, controlReferenceInput{
 			openBinding: g.justPressed("controls"),
 			escape:      inpututil.IsKeyJustPressed(ebiten.KeyEscape),
@@ -563,11 +595,83 @@ input:
 	}
 	if nextOpen, consumed := routeControlReference(false, controlReferenceInput{openBinding: g.justPressed("controls")}); consumed {
 		g.controlsOpen = nextOpen
+		if nextOpen {
+			g.settingsOpen = false
+		}
 		g.dismissProfile(profileDismissInput{modalTransition: true})
 		return nil
 	}
 	if g.justPressed("station") {
 		return g.activateStation(now)
+	}
+	if g.stationOpen && g.stationTab == 2 {
+		// Station lists consume scroll input only inside their shared viewport.
+		// This keeps the same pointer semantics for cargo, collection, and the
+		// journal while leaving title rows clickable below.
+		x, y := ebiten.CursorPosition()
+		layout := layoutFor(g.width, g.height, g.settings.UIScale)
+		g.refreshStationScrollState(layout.Station)
+		if _, wheelY := ebiten.Wheel(); wheelY != 0 {
+			if state := g.stationScrollAt(layout.Station, float32(x), float32(y)); state != nil {
+				state.Scroll(-float32(wheelY) * 42)
+				return nil
+			}
+		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) || inpututil.IsKeyJustPressed(ebiten.KeyUp) {
+			state := g.stationScrollAt(layout.Station, float32(x), float32(y))
+			if state == nil {
+				state = &g.journalScroll
+			}
+			state.Page(-1)
+			return nil
+		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) || inpututil.IsKeyJustPressed(ebiten.KeyDown) {
+			state := g.stationScrollAt(layout.Station, float32(x), float32(y))
+			if state == nil {
+				state = &g.journalScroll
+			}
+			state.Page(1)
+			return nil
+		}
+	}
+	if g.stationOpen && g.stationTab == 0 {
+		x, y := ebiten.CursorPosition()
+		layout := layoutFor(g.width, g.height, g.settings.UIScale)
+		g.refreshStationScrollState(layout.Station)
+		if _, wheelY := ebiten.Wheel(); wheelY != 0 {
+			if state := g.stationScrollAt(layout.Station, float32(x), float32(y)); state != nil {
+				state.Scroll(-float32(wheelY) * 42)
+				return nil
+			}
+		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) || inpututil.IsKeyJustPressed(ebiten.KeyUp) {
+			g.cargoScroll.Page(-1)
+			return nil
+		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) || inpututil.IsKeyJustPressed(ebiten.KeyDown) {
+			g.cargoScroll.Page(1)
+			return nil
+		}
+	}
+	if g.returnSummaryOpen {
+		_, wheelY := ebiten.Wheel()
+		if wheelY != 0 {
+			panel := layoutFor(g.width, g.height, g.settings.UIScale).Station
+			g.refreshSummaryScrollState(panel)
+			x, y := ebiten.CursorPosition()
+			if summaryScrollViewport(panel).contains(float32(x), float32(y)) {
+				g.summaryScroll.Scroll(-float32(wheelY) * 42)
+			}
+			return nil
+		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) || inpututil.IsKeyJustPressed(ebiten.KeyUp) {
+			g.summaryScroll.Page(-1)
+			return nil
+		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) || inpututil.IsKeyJustPressed(ebiten.KeyDown) {
+			g.summaryScroll.Page(1)
+			return nil
+		}
 	}
 	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyTab) {
 		g.stationTab = (g.stationTab + 1) % len(stationTabs)
@@ -899,13 +1003,19 @@ func (g *game) applyMovementUpdate(update *spaceminerpb.MovementUpdate, now time
 }
 
 func (g *game) rememberShipDefinition(update *spaceminerpb.MovementUpdate) {
-	if update == nil || update.GetShipId() == "" || update.GetShipDefinitionId() == "" {
+	if update == nil || update.GetShipId() == "" {
 		return
 	}
-	if g.shipDefinitions == nil {
-		g.shipDefinitions = make(map[string]string)
+	if update.GetShipDefinitionId() != "" {
+		if g.shipDefinitions == nil {
+			g.shipDefinitions = make(map[string]string)
+		}
+		g.shipDefinitions[update.GetShipId()] = update.GetShipDefinitionId()
 	}
-	g.shipDefinitions[update.GetShipId()] = update.GetShipDefinitionId()
+	if g.shipTitles == nil {
+		g.shipTitles = make(map[string]string)
+	}
+	g.shipTitles[update.GetShipId()] = strings.TrimSpace(update.GetTitle())
 }
 
 func (g *game) handleWorldMapClick(x, y int) error {
@@ -1419,6 +1529,7 @@ func (g *game) applyStationState(state *spaceminerpb.StationState) {
 	g.station = state
 	g.currentShipID = state.SelectedShipId
 	g.credits = state.Credits
+	g.syncStationShipIndex()
 	if changed {
 		g.dismissProfile(profileDismissInput{stationTransition: true})
 		if state.Docked {
@@ -1429,6 +1540,27 @@ func (g *game) applyStationState(state *spaceminerpb.StationState) {
 			g.salePending = false
 		}
 		slog.Info("station workspace state", "docked", state.Docked, "open", g.stationOpen)
+	}
+}
+
+func (g *game) syncStationShipIndex() {
+	if g.station == nil {
+		return
+	}
+	ships := append([]session.ShipDefinition(nil), g.content.ships...)
+	sort.Slice(ships, func(i, j int) bool { return ships[i].Name < ships[j].Name })
+	for i, ship := range ships {
+		if ship.ID == g.station.SelectedShipId {
+			g.stationShipIndex = i
+			g.stationShipCursorID = ship.ID
+			return
+		}
+	}
+	if g.stationShipIndex >= len(ships) {
+		g.stationShipIndex = 0
+	}
+	if len(ships) > 0 {
+		g.stationShipCursorID = ships[g.stationShipIndex].ID
 	}
 }
 
@@ -1557,6 +1689,7 @@ func (g *game) applyInterestEvent(event gameclient.EntityEvent, receivedAt time.
 	if event.LeftEntityID != "" {
 		delete(g.flights, event.LeftEntityID)
 		delete(g.shipDefinitions, event.LeftEntityID)
+		delete(g.shipTitles, event.LeftEntityID)
 		delete(g.asteroids, event.LeftEntityID)
 		return true
 	}
@@ -1613,6 +1746,10 @@ func (g *game) applyProgressNotification(value *spaceminerpb.ProgressNotificatio
 		return
 	}
 	g.notifications = append(g.notifications, notification)
+	g.recentNotifications = append(g.recentNotifications, notification)
+	if len(g.recentNotifications) > 24 {
+		g.recentNotifications = g.recentNotifications[len(g.recentNotifications)-24:]
+	}
 	g.seenNotifications[value.Id] = struct{}{}
 	switch value.Kind {
 	case spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY:
@@ -1643,7 +1780,21 @@ func (g *game) applyShipSelectionResult(result *spaceminerpb.ShipSelectionResult
 		return
 	}
 	g.currentShipID = result.ShipId
+	if g.station != nil {
+		g.station.SelectedShipId = result.ShipId
+		g.syncStationShipIndex()
+	}
 	g.triggerCue(assets.CueShipSelection)
+}
+
+func (g *game) applyTitleSelectionResult(result *spaceminerpb.TitleSelectionResult) {
+	if result == nil {
+		return
+	}
+	g.titleSelectionResult = result
+	if result.Accepted && g.station != nil {
+		g.station.SelectedTitle = result.Title
+	}
 }
 
 func (g *game) beginProfileRequest(accountID string) uint64 {
@@ -1889,6 +2040,19 @@ func personalMapFromWire(value *spaceminerpb.PersonalMap) exploration.Map {
 	return result
 }
 
+func (g *game) setPersonalMap(value exploration.Map) {
+	g.personalMap = value
+	g.mapRevision++
+	g.mapTileGroups = nil
+}
+
+func (g *game) explorationTileSize() float64 {
+	if g.session != nil && g.session.Initial.ExplorationTileSize > 0 {
+		return g.session.Initial.ExplorationTileSize
+	}
+	return 250
+}
+
 func interactiveAt(x, y float32, scene presentation.Scene) bool {
 	for _, object := range scene.Placeholders {
 		half := object.Size / 2
@@ -1904,8 +2068,7 @@ func (r rectangle) contains(x, y float32) bool {
 }
 
 func fillPanel(screen *ebiten.Image, panel rectangle, fill, stroke color.RGBA) {
-	vector.FillRect(screen, panel.x, panel.y, panel.width, panel.height, fill, false)
-	vector.StrokeRect(screen, panel.x, panel.y, panel.width, panel.height, 3, stroke, true)
+	drawUIPanel(screen, panel, newUIPanelStyle(fill, stroke))
 }
 
 func (g *game) Layout(outsideWidth, outsideHeight int) (int, int) {
@@ -2073,10 +2236,10 @@ func (g *game) Draw(screen *ebiten.Image) {
 				}, float32(state.Position.X)+ex/scale, float32(state.Position.Y)+ey/scale, frame, size, throttle, fxTime)
 				at.Y += fx.bobOffset(size)
 			}
-			g.drawRotatingObject(
+			g.drawRotatingObjectWithTitle(
 				screen, at, size,
 				shipWorldLabel(id, g.session.Initial.World.PlayerShipID, g.session.Initial.Identity.DisplayName),
-				shipID, visual, angle, clr, palette, throttle,
+				g.shipTitleForWorldLabel(id), shipID, visual, angle, clr, palette, throttle,
 			)
 			g.render.DrawnObjects++
 			g.render.DrawnPlayerShips++
@@ -2255,6 +2418,24 @@ func shipWorldLabel(shipID, playerShipID, localDisplayName string) string {
 		return "PILOT"
 	}
 	return elide(identifier, 24)
+}
+
+func (g *game) shipTitleForWorldLabel(shipID string) string {
+	if g.session != nil && shipID == g.session.Initial.World.PlayerShipID && g.station != nil {
+		return strings.TrimSpace(g.station.SelectedTitle)
+	}
+	return strings.TrimSpace(g.shipTitles[shipID])
+}
+
+func (g *game) achievementLabel(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	if definition, ok := g.achievement(id); ok && strings.TrimSpace(definition.Name) != "" {
+		return definition.Name
+	}
+	return id
 }
 
 func shipVisualForDefinition(shipDefinitionID string, ships []session.ShipDefinition) string {

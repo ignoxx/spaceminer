@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"math"
@@ -186,7 +187,7 @@ func planMigrations(entries []fs.DirEntry) ([]plannedMigration, error) {
 
 func (r *SQLiteRepository) LoadAccount(ctx context.Context, accountID string) (Account, error) {
 	account := newAccount(accountID)
-	err := r.db.QueryRowContext(ctx, "SELECT display_name, credits, lifetime_score, selected_ship_id, selected_title, expeditions, expedition_duration_ms, expedition_distance, furthest_point, cargo_units, expedition_credits, deaths, largest_cargo_haul FROM accounts WHERE account_id = ?", accountID).Scan(&account.DisplayName, &account.Credits, &account.LifetimeScore, &account.SelectedShipID, &account.SelectedTitle, &account.Statistics.Expeditions, &account.Statistics.DurationMillis, &account.Statistics.Distance, &account.Statistics.FurthestPoint, &account.Statistics.CargoUnits, &account.Statistics.CreditsEarned, &account.Statistics.Deaths, &account.Statistics.LargestCargoHaul)
+	err := r.db.QueryRowContext(ctx, "SELECT display_name, credits, lifetime_score, selected_ship_id, selected_title, latest_achievement_id, expeditions, expedition_duration_ms, expedition_distance, furthest_point, cargo_units, expedition_credits, deaths, largest_cargo_haul FROM accounts WHERE account_id = ?", accountID).Scan(&account.DisplayName, &account.Credits, &account.LifetimeScore, &account.SelectedShipID, &account.SelectedTitle, &account.LatestAchievementID, &account.Statistics.Expeditions, &account.Statistics.DurationMillis, &account.Statistics.Distance, &account.Statistics.FurthestPoint, &account.Statistics.CargoUnits, &account.Statistics.CreditsEarned, &account.Statistics.Deaths, &account.Statistics.LargestCargoHaul)
 	if err == sql.ErrNoRows {
 		return account, nil
 	}
@@ -349,7 +350,7 @@ func (r *SQLiteRepository) SaveAccountFacts(ctx context.Context, account Account
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(account_id,display_name,selected_ship_id,selected_title,expeditions,expedition_duration_ms,expedition_distance,furthest_point,cargo_units,expedition_credits,deaths,largest_cargo_haul) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET display_name=excluded.display_name,selected_ship_id=excluded.selected_ship_id,selected_title=excluded.selected_title,expeditions=excluded.expeditions,expedition_duration_ms=excluded.expedition_duration_ms,expedition_distance=excluded.expedition_distance,furthest_point=excluded.furthest_point,cargo_units=excluded.cargo_units,expedition_credits=excluded.expedition_credits,deaths=excluded.deaths,largest_cargo_haul=excluded.largest_cargo_haul`, account.AccountID, account.DisplayName, account.SelectedShipID, account.SelectedTitle, account.Statistics.Expeditions, account.Statistics.DurationMillis, account.Statistics.Distance, account.Statistics.FurthestPoint, account.Statistics.CargoUnits, account.Statistics.CreditsEarned, account.Statistics.Deaths, account.Statistics.LargestCargoHaul)
+	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(account_id,display_name,selected_ship_id,selected_title,latest_achievement_id,expeditions,expedition_duration_ms,expedition_distance,furthest_point,cargo_units,expedition_credits,deaths,largest_cargo_haul) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET display_name=excluded.display_name,selected_ship_id=excluded.selected_ship_id,selected_title=excluded.selected_title,latest_achievement_id=excluded.latest_achievement_id,expeditions=excluded.expeditions,expedition_duration_ms=excluded.expedition_duration_ms,expedition_distance=excluded.expedition_distance,furthest_point=excluded.furthest_point,cargo_units=excluded.cargo_units,expedition_credits=excluded.expedition_credits,deaths=excluded.deaths,largest_cargo_haul=excluded.largest_cargo_haul`, account.AccountID, account.DisplayName, account.SelectedShipID, account.SelectedTitle, account.LatestAchievementID, account.Statistics.Expeditions, account.Statistics.DurationMillis, account.Statistics.Distance, account.Statistics.FurthestPoint, account.Statistics.CargoUnits, account.Statistics.CreditsEarned, account.Statistics.Deaths, account.Statistics.LargestCargoHaul)
 	if err != nil {
 		return err
 	}
@@ -413,7 +414,11 @@ func (r *SQLiteRepository) ApplyPurchase(ctx context.Context, p Purchase) (Purch
 	if n != 1 {
 		return PurchaseResult{}, ErrInsufficientCredits
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO account_ships(account_id,ship_id,usable) VALUES(?,?,1) ON CONFLICT(account_id,ship_id) DO UPDATE SET usable=1`, p.AccountID, p.ShipID); err != nil {
+	insured := 0
+	if p.InsuranceIncluded {
+		insured = 1
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO account_ships(account_id,ship_id,usable,insured) VALUES(?,?,1,?) ON CONFLICT(account_id,ship_id) DO UPDATE SET usable=1,insured=CASE WHEN ?=1 THEN 1 ELSE account_ships.insured END`, p.AccountID, p.ShipID, insured, insured); err != nil {
 		return PurchaseResult{}, err
 	}
 	result := PurchaseResult{OperationID: p.OperationID, AccountID: p.AccountID, ShipID: p.ShipID, Cost: p.Cost}
@@ -451,6 +456,46 @@ func (r *SQLiteRepository) ApplyInsurance(ctx context.Context, p InsurancePurcha
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO accounts(account_id) VALUES(?) ON CONFLICT DO NOTHING`, p.AccountID); err != nil {
 		return InsurancePurchaseResult{}, err
+	}
+	if p.WorldApplied {
+		var credits uint64
+		var insured int
+		var usable int
+		err = tx.QueryRowContext(ctx, `SELECT accounts.credits, account_ships.insured, account_ships.usable FROM accounts JOIN account_ships ON account_ships.account_id=accounts.account_id AND account_ships.ship_id=? WHERE accounts.account_id=?`, p.ShipID, p.AccountID).Scan(&credits, &insured, &usable)
+		if errors.Is(err, sql.ErrNoRows) {
+			return InsurancePurchaseResult{}, fmt.Errorf("world-applied insurance is not reflected in account")
+		}
+		if err != nil {
+			return InsurancePurchaseResult{}, err
+		}
+		if usable == 0 {
+			return InsurancePurchaseResult{}, fmt.Errorf("world-applied insurance is not reflected in account")
+		}
+		if credits != p.CreditsAfter {
+			res, err := tx.ExecContext(ctx, `UPDATE accounts SET credits=credits-? WHERE account_id=? AND credits>=?`, p.Cost, p.AccountID, p.Cost)
+			if err != nil {
+				return InsurancePurchaseResult{}, err
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				return InsurancePurchaseResult{}, ErrInsufficientCredits
+			}
+			if err = tx.QueryRowContext(ctx, `SELECT credits FROM accounts WHERE account_id=?`, p.AccountID).Scan(&credits); err != nil {
+				return InsurancePurchaseResult{}, err
+			}
+		}
+		if insured == 0 {
+			if _, err = tx.ExecContext(ctx, `UPDATE account_ships SET insured=1 WHERE account_id=? AND ship_id=? AND usable=1`, p.AccountID, p.ShipID); err != nil {
+				return InsurancePurchaseResult{}, err
+			}
+		}
+		result := InsurancePurchaseResult{OperationID: p.OperationID, AccountID: p.AccountID, ShipID: p.ShipID, Cost: p.Cost, Credits: credits}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO insurance_operations(operation_id,account_id,ship_id,cost,credits_result) VALUES(?,?,?,?,?)`, result.OperationID, result.AccountID, result.ShipID, result.Cost, result.Credits); err != nil {
+			return InsurancePurchaseResult{}, err
+		}
+		if err = tx.Commit(); err != nil {
+			return InsurancePurchaseResult{}, err
+		}
+		return result, nil
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE accounts SET credits=credits-? WHERE account_id=? AND credits>=?`, p.Cost, p.AccountID, p.Cost)
 	if err != nil {

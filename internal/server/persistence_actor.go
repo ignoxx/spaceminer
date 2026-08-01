@@ -182,6 +182,14 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 		}
 	case applyInsurance:
 		result, err := a.repository.ApplyInsurance(context.Background(), message.purchase)
+		if err != nil && message.purchase.WorldApplied {
+			if a.pendingInsurances == nil {
+				a.pendingInsurances = make(map[string]applyInsurance)
+			}
+			a.pendingInsurances[message.purchase.OperationID] = message
+			a.logger.Error("record world-applied insurance failed; retrying asynchronously", "operation_id", message.purchase.OperationID, "account_id", message.purchase.AccountID, "err", err)
+			break
+		}
 		if err != nil && !errors.Is(err, persistence.ErrInsufficientCredits) && !errors.Is(err, persistence.ErrOperationConflict) {
 			if a.pendingInsurances == nil {
 				a.pendingInsurances = make(map[string]applyInsurance)
@@ -384,6 +392,9 @@ func (a *persistenceActor) retryPending(args ...any) {
 		insuranceAttempts++
 		result, err := a.repository.ApplyInsurance(opCtx, message.purchase)
 		if err != nil {
+			if message.purchase.WorldApplied {
+				continue
+			}
 			if errors.Is(err, persistence.ErrInsufficientCredits) || errors.Is(err, persistence.ErrOperationConflict) {
 				if ctx != nil {
 					sendWorld(ctx, message.replyTo, message.worldMetrics, insuranceApplied{purchase: message.purchase, request: message.request, result: result, err: err})

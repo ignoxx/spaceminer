@@ -131,7 +131,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		initial, err := protocol.MarshalInitialState(message.state)
 		entities := make([]protocol.EntityMovement, len(message.movement))
 		for i, update := range message.movement {
-			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, ShipDefinitionID: update.ShipDefinitionID, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
+			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, ShipDefinitionID: update.ShipDefinitionID, Title: update.Title, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
 		}
 		miningUpdates := make([]protocol.MiningUpdate, len(message.activeMining))
 		for i, update := range message.activeMining {
@@ -163,7 +163,7 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 	case worldResynchronized:
 		entities := make([]protocol.EntityMovement, len(message.movement))
 		for i, update := range message.movement {
-			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, ShipDefinitionID: update.ShipDefinitionID, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
+			entities[i] = protocol.EntityMovement{EntityID: update.ShipID, ShipDefinitionID: update.ShipDefinitionID, Title: update.Title, State: update.State, Mode: update.Mode, SavedDestinationID: update.SavedDestinationID}
 		}
 		miningUpdates := make([]protocol.MiningUpdate, len(message.activeMining))
 		for i, update := range message.activeMining {
@@ -291,6 +291,11 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue ship selection result")
 		}
+	case TitleSelectionResult:
+		payload, err := protocol.MarshalTitleSelectionResult(message.Accepted, message.Reason, message.Title)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue title selection result")
+		}
 	case SafeLogoutResult:
 		payload, err := protocol.MarshalSafeLogoutResult(message.Accepted, message.Reason)
 		if err != nil || !s.enqueueEssential(payload) {
@@ -414,6 +419,8 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 			sendWorld(ctx, s.world, s.metrics, buyInsurance{sessionID: s.sessionID, shipID: *message.BuyInsurance})
 		case message.SelectShip != nil:
 			sendWorld(ctx, s.world, s.metrics, selectHangarShip{sessionID: s.sessionID, shipID: *message.SelectShip})
+		case message.EquipTitle != nil:
+			sendWorld(ctx, s.world, s.metrics, selectTitle{sessionID: s.sessionID, title: *message.EquipTitle})
 		case message.ProfileAccountID != nil:
 			sendWorld(ctx, s.world, s.metrics, socialQuery{sessionID: s.sessionID, profileAccountID: *message.ProfileAccountID, profileRequestID: message.ProfileRequestID})
 		case message.Leaderboard != nil:
@@ -435,7 +442,7 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 }
 
 func (s *sessionActor) enqueueMovement(update MovementUpdate) {
-	payload, err := protocol.MarshalMovement(update.ShipID, update.ShipDefinitionID, update.State, update.State.Speed > 0, update.Mode, update.SavedDestinationID)
+	payload, err := protocol.MarshalMovementWithTitle(update.ShipID, update.ShipDefinitionID, update.State, update.State.Speed > 0, update.Mode, update.SavedDestinationID, update.Title)
 	if err != nil {
 		return
 	}

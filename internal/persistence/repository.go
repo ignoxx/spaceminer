@@ -13,18 +13,19 @@ var ErrOperationConflict = errors.New("operation ID belongs to a different opera
 var ErrInsufficientCredits = errors.New("insufficient credits")
 
 type Account struct {
-	AccountID      string
-	DisplayName    string
-	Credits        uint64
-	LifetimeScore  uint64
-	PersonalMap    exploration.Map
-	SelectedShipID string
-	Ships          map[string]Ship
-	Discoveries    map[string]struct{}
-	Statistics     Statistics
-	Achievements   map[string]struct{}
-	Titles         map[string]struct{}
-	SelectedTitle  string
+	AccountID           string
+	DisplayName         string
+	Credits             uint64
+	LifetimeScore       uint64
+	PersonalMap         exploration.Map
+	SelectedShipID      string
+	Ships               map[string]Ship
+	Discoveries         map[string]struct{}
+	Statistics          Statistics
+	Achievements        map[string]struct{}
+	Titles              map[string]struct{}
+	SelectedTitle       string
+	LatestAchievementID string
 }
 
 type Ship struct {
@@ -73,6 +74,7 @@ type SaleResult struct {
 type Purchase struct {
 	OperationID, AccountID, ShipID string
 	Cost                           uint64
+	InsuranceIncluded              bool
 }
 type PurchaseResult struct {
 	OperationID, AccountID, ShipID string
@@ -82,6 +84,11 @@ type PurchaseResult struct {
 type InsurancePurchase struct {
 	OperationID, AccountID, ShipID string
 	Cost                           uint64
+	// WorldApplied marks the server-authoritative path. The world has already
+	// deducted the cost and set the ship's insured bit in memory; persistence
+	// reconciles that transition atomically without charging twice.
+	WorldApplied bool
+	CreditsAfter uint64
 }
 
 type InsurancePurchaseResult struct {

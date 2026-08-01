@@ -12,6 +12,7 @@ import (
 
 var ErrLocked = errors.New("ship is locked")
 var ErrNotOwned = errors.New("ship is not owned")
+var ErrTitleNotOwned = errors.New("title is not unlocked")
 
 func RecordDiscovery(a *persistence.Account, resourceID string) bool {
 	if a.Discoveries == nil {
@@ -67,6 +68,7 @@ func Evaluate(a *persistence.Account, definitions []content.Achievement) []strin
 			continue
 		}
 		a.Achievements[d.ID] = struct{}{}
+		a.LatestAchievementID = d.ID
 		granted = append(granted, d.ID)
 		if d.Title != "" {
 			a.Titles[d.Title] = struct{}{}
@@ -93,6 +95,19 @@ func SelectShip(a *persistence.Account, shipID string) error {
 	return nil
 }
 
+// SelectTitle equips an already-earned title. An empty title intentionally
+// clears the public distinction so the player can return to an untitled
+// presentation without changing permanent progression.
+func SelectTitle(a *persistence.Account, title string) error {
+	if title != "" {
+		if _, ok := a.Titles[title]; !ok {
+			return ErrTitleNotOwned
+		}
+	}
+	a.SelectedTitle = title
+	return nil
+}
+
 type Profile struct {
 	DisplayName, CurrentShipID, Title, LatestAchievementID string
 	LifetimeScore                                          uint64
@@ -103,14 +118,17 @@ type Profile struct {
 
 func PublicProfile(a persistence.Account, displayName, latestAchievement string) Profile {
 	if latestAchievement == "" && len(a.Achievements) > 0 {
-		// Achievement chronology is not durable yet. Issue #57 records the
-		// provisional choice to expose a stable featured accomplishment.
-		ids := make([]string, 0, len(a.Achievements))
-		for id := range a.Achievements {
-			ids = append(ids, id)
+		latestAchievement = a.LatestAchievementID
+		// Accounts created before the chronology field was introduced retain a
+		// deterministic fallback until their next achievement is earned.
+		if latestAchievement == "" {
+			ids := make([]string, 0, len(a.Achievements))
+			for id := range a.Achievements {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			latestAchievement = ids[len(ids)-1]
 		}
-		sort.Strings(ids)
-		latestAchievement = ids[len(ids)-1]
 	}
 	return Profile{DisplayName: displayName, CurrentShipID: a.SelectedShipID, Title: a.SelectedTitle, LatestAchievementID: latestAchievement, LifetimeScore: a.LifetimeScore, ShipsCollected: uint64(len(a.Ships)), DiscoveriesCollected: uint64(len(a.Discoveries)), FurthestExpedition: a.Statistics.FurthestPoint, LargestCargoHaul: a.Statistics.LargestCargoHaul}
 }

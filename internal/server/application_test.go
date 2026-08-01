@@ -179,7 +179,7 @@ func TestInsuranceSettlementUsesCurrentWorldCredits(t *testing.T) {
 	}
 }
 
-func TestPendingInsuranceBlocksDepartureUntilPersistenceConfirms(t *testing.T) {
+func TestInsuranceAppliesAuthoritativelyBeforePersistenceConfirms(t *testing.T) {
 	snapshot, err := gamecontent.Load(resolveDevelopmentPath("content/src"), resolveDevelopmentPath("content/assets"))
 	if err != nil {
 		t.Fatal(err)
@@ -215,8 +215,8 @@ func TestPendingInsuranceBlocksDepartureUntilPersistenceConfirms(t *testing.T) {
 	}
 	app.engine.Send(app.world, moveTo{sessionID: probe.entered.state.Identity.SessionID, destination: movement.Point{X: 7000}, at: time.Now()})
 	state := inspectExpeditionState(t, app, accountID, true)
-	if state.Account.Credits != account.Credits || state.Account.Ships[account.SelectedShipID].Insured {
-		t.Fatalf("pending insurance changed world state before confirmation: %+v", state.Account)
+	if state.Account.Credits >= account.Credits || !state.Account.Ships[account.SelectedShipID].Insured {
+		t.Fatalf("authoritative insurance was not applied before persistence confirmation: %+v", state.Account)
 	}
 	repository.releaseOnce.Do(func() { close(repository.release) })
 	select {
@@ -1032,6 +1032,60 @@ func TestAuthoredNonOriginStationOwnsSpawnAndDocking(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("sale at authored station was not answered")
+	}
+}
+
+func TestEquippedTitleTravelsWithInterestSnapshots(t *testing.T) {
+	snapshot, err := gamecontent.Load(resolveDevelopmentPath("content/src"), resolveDevelopmentPath("content/assets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := persistence.NewMemoryRepository()
+	account, err := repository.LoadAccount(context.Background(), "dev:title-pilot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	account.DisplayName = "Title Pilot"
+	account.Titles = map[string]struct{}{"PATHFINDER": {}, "PROSPECTOR": {}}
+	account.SelectedTitle = "PROSPECTOR"
+	if err := repository.SaveAccountFacts(context.Background(), account); err != nil {
+		t.Fatal(err)
+	}
+	app, err := NewWithRepository(DefaultConfig(), snapshot, repository, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	pilot := connectWorldProbe(t, app, "title-pilot", "title-pilot")
+	var initial MovementUpdate
+	for _, update := range pilot.entered.movement {
+		if update.ShipID == pilot.entered.state.World.PlayerShipID {
+			initial = update
+			break
+		}
+	}
+	if initial.Title != "PROSPECTOR" {
+		t.Fatalf("initial title = %q, want PROSPECTOR", initial.Title)
+	}
+	observer := connectWorldProbe(t, app, "title-observer", "title-observer")
+	var observerInitial MovementUpdate
+	for _, update := range observer.entered.movement {
+		if update.ShipID == pilot.entered.state.World.PlayerShipID {
+			observerInitial = update
+			break
+		}
+	}
+	if observerInitial.Title != "PROSPECTOR" {
+		t.Fatalf("observer title = %q, want PROSPECTOR", observerInitial.Title)
+	}
+	app.engine.Send(app.world, selectTitle{sessionID: pilot.entered.state.Identity.SessionID, title: "PATHFINDER"})
+	select {
+	case update := <-observer.updates:
+		if update.Title != "PATHFINDER" {
+			t.Fatalf("updated observer title = %q, want PATHFINDER", update.Title)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("observer did not receive equipped-title update")
 	}
 }
 

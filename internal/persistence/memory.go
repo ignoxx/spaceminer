@@ -79,6 +79,9 @@ func (r *MemoryRepository) ApplyPurchase(_ context.Context, p Purchase) (Purchas
 	a.Credits -= p.Cost
 	s := a.Ships[p.ShipID]
 	s.Usable = true
+	if p.InsuranceIncluded {
+		s.Insured = true
+	}
 	if s.Discoveries == nil {
 		s.Discoveries = map[string]struct{}{}
 	}
@@ -97,6 +100,24 @@ func (r *MemoryRepository) ApplyInsurance(_ context.Context, p InsurancePurchase
 		return old, nil
 	}
 	a, _ := r.LoadAccount(context.Background(), p.AccountID)
+	if p.WorldApplied {
+		ship, ok := a.Ships[p.ShipID]
+		if !ok || !ship.Usable {
+			return InsurancePurchaseResult{}, errors.New("world-applied insurance is not reflected in account")
+		}
+		if a.Credits != p.CreditsAfter {
+			if a.Credits < p.Cost {
+				return InsurancePurchaseResult{}, ErrInsufficientCredits
+			}
+			a.Credits -= p.Cost
+		}
+		ship.Insured = true
+		a.Ships[p.ShipID] = ship
+		r.accounts[p.AccountID] = a
+		result := InsurancePurchaseResult{OperationID: p.OperationID, AccountID: p.AccountID, ShipID: p.ShipID, Cost: p.Cost, Credits: a.Credits}
+		r.insurance[p.OperationID] = result
+		return result, nil
+	}
 	if a.Credits < p.Cost {
 		return InsurancePurchaseResult{}, ErrInsufficientCredits
 	}

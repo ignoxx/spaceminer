@@ -7,7 +7,7 @@ and fail-closed release boundaries remain in place.
 
 The authored MVP tranche currently contains 10 meaningful ship definitions
 using four reusable visual designs, 15 asteroid families, 20 resources, and 20
-achievements. Compatibility version 16 covers the insurance, death/recovery,
+achievements. Compatibility version 17 covers the insurance, death/recovery,
 and expanded authored-content protocol. The asset bundle contains original
 generated Ogg cues for mining, discovery, cargo-full, achievement, selling,
 and ship selection plus station, safe-space, and deep-space ambient loops.
@@ -35,11 +35,12 @@ The final validation run on 2026-08-01 passed `make validate`,
 `scripts/run-release-smoke.sh`, and the unshortened
 `scripts/run-performance-gate.sh` (100 clients, three 30-second scenarios,
 and 5-minute endurance). Performance evidence is retained at
-`/tmp/spaceminer-performance-final3.FZPAs9` for this agent session: the
-connected renderer recorded 6.53 ms p95 frame work, 101/101 visible player
-ships, and active mining effects on 491 measured frames. All four load
-scenarios passed with zero essential-message drops and zero world-tick
-overruns; endurance completed for 300 seconds with five accepted sales and
+`/private/tmp/spaceminer-performance-final` for this agent session: the
+connected renderer recorded 7.695 ms p95 frame work, 101/101 visible player
+ships, and active mining effects on 498 measured frames. All four load
+scenarios passed with zero essential/state-message drops and zero world-tick
+overruns; endurance completed for 300.034 seconds with 100/100 clients,
+20/20 reconnect and recovery observations, five accepted sales, and five
 correlated progression transitions.
 
 The simulator matrix (`30` runs) and career policy run (`40` expeditions)

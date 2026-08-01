@@ -56,6 +56,7 @@ type EntityEvent struct {
 	ChatPermissions       *spaceminerpb.ChatPermissions
 	DeathNotice           *spaceminerpb.DeathNotice
 	InsuranceResult       *spaceminerpb.InsuranceResult
+	TitleSelectionResult  *spaceminerpb.TitleSelectionResult
 }
 
 // Authenticator supplies the provider-specific handshake message. A production
@@ -298,6 +299,14 @@ func (s *GameSession) SelectShip(ctx context.Context, id string) error {
 	}
 	return s.connection.Write(ctx, websocket.MessageBinary, p)
 }
+
+func (s *GameSession) EquipTitle(ctx context.Context, title string) error {
+	p, err := protocol.MarshalEquipTitle(title)
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, p)
+}
 func (s *GameSession) GetProfile(ctx context.Context, accountID string, requestID uint64) error {
 	p, e := protocol.MarshalGetProfile(accountID, requestID)
 	if e != nil {
@@ -514,6 +523,9 @@ func (s *GameSession) readEvents() {
 		}
 		if v := envelope.GetInsuranceResult(); v != nil {
 			s.Events <- EntityEvent{InsuranceResult: v}
+		}
+		if v := envelope.GetTitleSelectionResult(); v != nil {
+			s.Events <- EntityEvent{TitleSelectionResult: v}
 		}
 	}
 }

@@ -233,9 +233,6 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 	_, _, hasSelection := g.selectedMapCoordinate()
 	button(screen, l.Rename, "RENAME", hasSelection && !g.mapMarkerTyping, p, .78*s)
 	button(screen, l.Delete, "DELETE", hasSelection && !g.mapMarkerTyping, p, .78*s)
-	button(screen, l.ZoomIn, "+", true, p, 1.15*s)
-	button(screen, l.ZoomOut, "−", true, p, 1.15*s)
-	button(screen, l.ResetView, "FIT MAP", true, p, .72*s)
 	if g.mapMarkerTyping {
 		g.drawMapMarkerInput(screen, l, p, s)
 	}
@@ -243,14 +240,26 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 	center, radius := g.mapViewCenter, g.mapViewRadius
 	mapArea := l.MapArea
 	vector.FillRect(screen, mapArea.x, mapArea.y, mapArea.width, mapArea.height, color.RGBA{R: 3, G: 11, B: 22, A: 255}, false)
-	tileSize := g.session.Initial.ExplorationTileSize
-	if tileSize <= 0 {
-		tileSize = 250
+	tileSize := g.explorationTileSize()
+	requestedBucketSize := mapTileBucketSize(len(g.personalMap.Tiles), tileSize, radius, mapArea)
+	if g.mapTileGroupRevision != g.mapRevision || g.mapTileGroupRequestedSize != requestedBucketSize || (len(g.mapTileGroups) == 0 && len(g.personalMap.Tiles) > 0) {
+		g.mapTileGroupRequestedSize = requestedBucketSize
+		g.mapTileGroupSize, g.mapTileGroups = boundedMapTileGroups(g.personalMap.Tiles, requestedBucketSize)
+		g.mapTileGroupRevision = g.mapRevision
 	}
-	for tile := range g.personalMap.Tiles {
-		if tileRect, ok := revealedTileRect(tile, tileSize, center, radius, mapArea); ok {
+	bucketSize := g.mapTileGroupSize
+	if bucketSize <= 0 {
+		bucketSize = 1
+	}
+	for _, tile := range g.mapTileGroups {
+		if bucketSize > 1 {
+			tile = exploration.Tile{X: tile.X * bucketSize, Y: tile.Y * bucketSize}
+		}
+		if tileRect, ok := revealedTileRect(tile, tileSize*float64(bucketSize), center, radius, mapArea); ok {
 			vector.FillRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, p.cyanSoft, false)
-			vector.StrokeRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, 1, p.cyan, true)
+			if bucketSize == 1 {
+				vector.StrokeRect(screen, tileRect.x, tileRect.y, tileRect.width, tileRect.height, 1, p.cyan, true)
+			}
 		}
 	}
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
@@ -277,6 +286,11 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 		vector.FillCircle(screen, x, y, 7, p.text, true)
 		vector.StrokeCircle(screen, x, y, 11, 1, p.cyan, true)
 	}
+	// The map surface is painted after the panel controls, so draw its zoom
+	// controls last to keep them above the explored-tile canvas.
+	button(screen, l.ZoomIn, "+", true, p, 1.15*s)
+	button(screen, l.ZoomOut, "−", true, p, 1.15*s)
+	button(screen, l.ResetView, "FIT MAP", true, p, .72*s)
 	x := l.Biomes.x
 	drawText(screen, "DISCOVERED BIOMES", float64(x), float64(l.Biomes.y), 1.0*s, p.cyan)
 	biomeY := l.Biomes.y + 26
@@ -372,9 +386,34 @@ func (g *game) drawNotifications(screen *ebiten.Image, area rectangle, p uiPalet
 }
 
 func drawNotificationCard(screen *ebiten.Image, r rectangle, kind notificationKind, message string, p uiPalette, scale float64) {
-	vector.FillRect(screen, r.x, r.y, r.width, r.height, p.panel, false)
-	drawText(screen, string(kind), float64(r.x+20), float64(r.y+10), .9*scale, p.amber)
-	drawText(screen, message, float64(r.x+20), float64(r.y+32), scale, p.text)
+	fill := p.panel
+	fill.A = 244
+	vector.FillRect(screen, r.x, r.y, r.width, r.height, fill, false)
+	vector.FillRect(screen, r.x, r.y, 3, r.height, notificationAccent(kind, p), false)
+	drawText(screen, notificationGlyph(kind)+"  "+string(kind), float64(r.x+14), float64(r.y+7), .62*scale, notificationAccent(kind, p))
+	drawText(screen, elide(message, max(18, int(r.width/8))), float64(r.x+14), float64(r.y+25), .84*scale, p.text)
+}
+
+func notificationGlyph(kind notificationKind) string {
+	switch kind {
+	case notificationAchievement:
+		return "+"
+	case notificationTitle:
+		return "*"
+	case notificationShip:
+		return ">"
+	case notificationDiscovery, notificationCollection:
+		return "·"
+	default:
+		return "!"
+	}
+}
+
+func notificationAccent(kind notificationKind, p uiPalette) color.RGBA {
+	if kind == notificationDiscovery || kind == notificationCollection {
+		return p.cyan
+	}
+	return p.amber
 }
 
 func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -437,29 +476,23 @@ func drawSettingsColumn(screen *ebiten.Image, r rectangle, title, subtitle strin
 }
 
 func drawSettingChoice(screen *ebiten.Image, r rectangle, label, value string, p uiPalette, scale float64) {
-	fill := p.space
-	fill.A = 178
-	vector.FillRect(screen, r.x, r.y, r.width, r.height, fill, false)
-	vector.FillRect(screen, r.x, r.y, 2, r.height, p.cyanSoft, false)
-	drawText(screen, label, float64(r.x+10), float64(r.y+7), .61*scale, p.muted)
-	drawTextRight(screen, value, float64(r.x+r.width-10), float64(r.y+7), .74*scale, p.text)
+	drawUISettingRow(screen, newUISettingRow(r, label, value, p, scale))
 }
 
 func drawSettingMeter(screen *ebiten.Image, r rectangle, label string, fraction float64, value string, p uiPalette, scale float64) {
-	drawSettingChoice(screen, r, label, value, p, scale)
-	fraction = max(0, min(1, fraction))
-	vector.FillRect(screen, r.x+10, r.y+r.height-7, r.width-20, 2, p.cyanSoft, false)
-	vector.FillRect(screen, r.x+10, r.y+r.height-7, float32(fraction)*(r.width-20), 2, p.cyan, false)
+	row := newUISettingRow(r, label, value, p, scale)
+	row.HasMeter = true
+	row.MeterFraction = fraction
+	drawUISettingRow(screen, row)
 }
 
 func drawBindingChoice(screen *ebiten.Image, r rectangle, label, binding string, listening bool, p uiPalette, scale float64) {
+	row := newUISettingRow(r, label, binding, p, scale)
+	row.Listening = listening
 	if listening {
-		binding = "PRESS KEY"
+		row.Value = "PRESS KEY"
 	}
-	drawSettingChoice(screen, r, label, binding, p, scale)
-	if listening {
-		vector.StrokeRect(screen, r.x, r.y, r.width, r.height, 2, p.amber, false)
-	}
+	drawUISettingRow(screen, row)
 }
 
 func (g *game) drawControls(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -467,10 +500,21 @@ func (g *game) drawControls(screen *ebiten.Image, r rectangle, p uiPalette) {
 	drawText(screen, "DEVELOPMENT CONTROLS", float64(r.x+30), float64(r.y+24), 1.5*g.settings.TextScale, p.text)
 	button(screen, controlsCloseRect(r), "CLOSE", true, p, g.settings.TextScale)
 	lines := controlReference(g.settings)
-	step := max(float32(28), min(float32(38), (r.height-110)/float32(len(lines))))
+	viewport := controlsViewport(r)
+	const rowHeight = float32(42)
+	g.controlsScroll.Set(float32(len(lines))*rowHeight, viewport.height)
+	drawUIViewport(screen, viewport, g.controlsScroll, newUIViewportStyle(p))
 	for i, line := range lines {
-		y := r.y + 84 + float32(i)*step
-		drawText(screen, line.Input, float64(r.x+32), float64(y), 1.02*g.settings.TextScale, p.cyan)
-		drawText(screen, line.Action, float64(r.x+r.width*.38), float64(y), 1.02*g.settings.TextScale, p.text)
+		y := viewport.y + 10 + float32(i)*rowHeight - g.controlsScroll.Offset()
+		if y < viewport.y+4 || y+30 > viewport.y+viewport.height-4 {
+			continue
+		}
+		drawText(screen, elide(line.Input, 25), float64(viewport.x+12), float64(y), .9*g.settings.TextScale, p.cyan)
+		drawText(screen, elide(line.Action, 64), float64(viewport.x+viewport.width*.38), float64(y), .9*g.settings.TextScale, p.text)
 	}
+	drawText(screen, "WHEEL / PAGE UP · PAGE DOWN TO SCROLL", float64(r.x+30), float64(r.y+r.height-22), .64*g.settings.TextScale, p.muted)
+}
+
+func controlsViewport(r rectangle) rectangle {
+	return rectangle{x: r.x + 26, y: r.y + 72, width: r.width - 52, height: max(40, r.height-124)}
 }

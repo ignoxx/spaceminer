@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -336,9 +337,14 @@ func (g *game) drawPresentationObject(screen *ebiten.Image, at presentation.Poin
 }
 
 func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, size float32, label, shipID, logicalAsset string, angle float64, accent color.RGBA, p uiPalette, throttle float32) {
+	g.drawRotatingObjectWithTitle(screen, at, size, label, "", shipID, logicalAsset, angle, accent, p, throttle)
+}
+
+func (g *game) drawRotatingObjectWithTitle(screen *ebiten.Image, at presentation.Point, size float32, label, title, shipID, logicalAsset string, angle float64, accent color.RGBA, p uiPalette, throttle float32) {
 	sprite := g.assets.rotatingSprite(logicalAsset)
 	if sprite == nil {
 		g.drawPresentationObject(screen, at, size, label, logicalAsset, accent, p)
+		g.drawShipTitle(screen, at, size, title, p)
 		return
 	}
 	frameIdx := angleToFrame(angle)
@@ -355,6 +361,7 @@ func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, s
 			op.GeoM.Translate(float64(at.X), float64(at.Y))
 			screen.DrawImage(processed, op)
 			drawTextCentered(screen, label, float64(at.X), float64(at.Y+size/2+20), 1.1, p.text)
+			g.drawShipTitle(screen, at, size, title, p)
 			return
 		}
 	}
@@ -365,6 +372,15 @@ func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, s
 	op.GeoM.Translate(float64(at.X), float64(at.Y))
 	screen.DrawImage(img, op)
 	drawTextCentered(screen, label, float64(at.X), float64(at.Y+size/2+20), 1.1, p.text)
+	g.drawShipTitle(screen, at, size, title, p)
+}
+
+func (g *game) drawShipTitle(screen *ebiten.Image, at presentation.Point, size float32, title string, p uiPalette) {
+	if strings.TrimSpace(title) == "" {
+		return
+	}
+	title = elide(strings.ToUpper(strings.TrimSpace(title)), 24)
+	drawTextCentered(screen, "· "+title+" ·", float64(at.X), float64(at.Y-size/2-14), .72, p.amber)
 }
 
 func (g *game) applyShipShader(shipID, logicalAsset string, frameIdx int, img *ebiten.Image, time float64, throttle float32) *ebiten.Image {
@@ -414,6 +430,10 @@ type shipSurfaceKey struct {
 // drawShipPresentationIcon uses the same shader and normal-map path as the
 // in-world ship. Station surfaces provide their own text and framing.
 func (g *game) drawShipPresentationIcon(screen *ebiten.Image, at presentation.Point, size float32, ship session.ShipDefinition, accent color.RGBA, p uiPalette) {
+	if g.assets == nil {
+		drawMissingEntity(screen, at, size, ship.Name, accent, p.panel, p.text)
+		return
+	}
 	sprite := g.assets.rotatingSprite(ship.Visual)
 	if sprite == nil || g.assets.shader(ShipShaderPath) == nil {
 		g.drawPresentationIcon(screen, at, size, ship.Visual, accent, p)
