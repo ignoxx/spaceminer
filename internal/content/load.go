@@ -186,8 +186,8 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		if value.InsuranceMode != "unlimited" && value.InsuranceMode != "one_time_included" && value.InsuranceMode != "never" {
 			problems = append(problems, fmt.Sprintf("ship %q: insurance_mode must be unlimited, one_time_included, or never", value.ID))
 		}
-		if value.InsurancePricePercent < 0 || value.RecoveryHullPercent <= 0 || value.RecoveryHullPercent > 1 || value.RecoveryEnergyPercent <= 0 || value.RecoveryEnergyPercent > 1 {
-			problems = append(problems, fmt.Sprintf("ship %q: insurance price must be non-negative and recovery percentages must be in (0,1]", value.ID))
+		if value.InsurancePricePercent < 0 || value.InsurancePricePercent > 1 || value.RecoveryHullPercent <= 0 || value.RecoveryHullPercent > 1 || value.RecoveryEnergyPercent <= 0 || value.RecoveryEnergyPercent > 1 {
+			problems = append(problems, fmt.Sprintf("ship %q: insurance price fraction must be in [0,1] and recovery percentages must be in (0,1]", value.ID))
 		}
 		problems = append(problems, validateVisual("ship", value.ID, value.Visual)...)
 		variations := make(map[string]struct{}, len(value.VisualVariations))
@@ -360,7 +360,7 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 		}
 		problems = append(problems, validateVisual("achievement", value.ID, value.Icon)...)
 		switch value.Condition {
-		case "discoveries", "expeditions", "credits_earned", "ships_collected", "deaths":
+		case "discoveries", "expeditions", "credits_earned", "ships_collected", "deaths", "furthest_expedition", "largest_cargo_haul":
 		default:
 			problems = append(problems, fmt.Sprintf("achievement %q: unsupported condition %q", value.ID, value.Condition))
 		}

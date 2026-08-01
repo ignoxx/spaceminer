@@ -202,6 +202,21 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 	return result
 }
 
+// Recharge advances passive battery recovery when no materialized target is
+// available. The server still owns when this is called; keeping the rule here
+// ensures an unloaded target cannot strand a ship below its recovery threshold.
+func Recharge(p *Player, elapsed time.Duration) bool {
+	if p == nil || elapsed <= 0 {
+		return false
+	}
+	previousEnergy, previousLocked := p.Energy, p.EnergyLocked
+	if p.Energy <= 0 {
+		p.EnergyLocked = true
+	}
+	regenerate(p, elapsed.Seconds())
+	return previousEnergy != p.Energy || previousLocked != p.EnergyLocked
+}
+
 func valid(p *Player, asteroid *Asteroid) bool {
 	if !p.MiningIntent || p.TargetID != asteroid.ID || asteroid.HP == 0 || p.CargoUsed >= p.CargoCapacity || p.Energy <= 0 || p.EnergyLocked {
 		return false

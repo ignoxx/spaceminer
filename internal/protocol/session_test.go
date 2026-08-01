@@ -26,6 +26,10 @@ func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	insuranceCommand, err := MarshalBuyInsurance("scout")
+	if err != nil {
+		t.Fatal(err)
+	}
 	profile, err := MarshalGetProfile("private-key", 41)
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +44,7 @@ func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
 	}{
 		{purchase, func(m ClientMessage) bool { return m.PurchaseShip != nil && *m.PurchaseShip == "scout" }},
 		{selection, func(m ClientMessage) bool { return m.SelectShip != nil && *m.SelectShip == "scout" }},
+		{insuranceCommand, func(m ClientMessage) bool { return m.BuyInsurance != nil && *m.BuyInsurance == "scout" }},
 		{profile, func(m ClientMessage) bool {
 			return m.ProfileAccountID != nil && *m.ProfileAccountID == "private-key" && m.ProfileRequestID == 41
 		}},
@@ -67,6 +72,28 @@ func TestProgressionCommandsAndPrivacySafeSocialResponses(t *testing.T) {
 	}
 	if strings.Contains(string(payload), "private-key") {
 		t.Fatal("leaderboard leaked account key")
+	}
+}
+
+func TestDeathAndInsuranceEventsRetainRecoveryFacts(t *testing.T) {
+	death, err := MarshalDeathNotice("ember_cutter", false, true, "starter", 90, 100, "radiation exposure")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deathEnvelope, err := UnmarshalServer(death)
+	if err != nil || deathEnvelope.GetDeathNotice() == nil {
+		t.Fatalf("death envelope = %+v err=%v", deathEnvelope.GetDeathNotice(), err)
+	}
+	if got := deathEnvelope.GetDeathNotice(); got.ShipId != "ember_cutter" || got.Recovered || !got.CargoLost || got.ReplacementShipId != "starter" || got.RecoveryHull != 90 {
+		t.Fatalf("death notice = %+v", got)
+	}
+	insurance, err := MarshalInsuranceResult(true, "", "op-1", "horizon_survey", 130, 870, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insuranceEnvelope, err := UnmarshalServer(insurance)
+	if err != nil || insuranceEnvelope.GetInsuranceResult() == nil || !insuranceEnvelope.GetInsuranceResult().Accepted || insuranceEnvelope.GetInsuranceResult().Credits != 870 {
+		t.Fatalf("insurance envelope = %+v err=%v", insuranceEnvelope.GetInsuranceResult(), err)
 	}
 }
 

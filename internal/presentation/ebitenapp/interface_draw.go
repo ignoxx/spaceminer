@@ -23,6 +23,9 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	// centre and the essential ship state wraps around it.
 	g.drawMinimap(screen, l.Minimap, p, position)
 	g.drawStatus(screen, l.Console, p, position, biome)
+	if label, available := g.stationAccess(); available && !g.stationOpen && !g.worldMapOpen && !g.returnSummaryOpen {
+		drawTextCentered(screen, label, float64(l.Console.x+l.Console.width/2), float64(l.Console.y-18), .58*responsiveTextScale(g.settings.TextScale, l.Console.width, 900), p.cyan)
+	}
 	if panelExpanded(g.settings, "chat") {
 		g.drawChatPanel(screen, l.Chat, p)
 	}
@@ -40,6 +43,9 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	// renders above the station workspace if state arrives in the same frame.
 	if g.returnSummaryOpen {
 		g.drawReturnSummary(screen, l.Station, p)
+	}
+	if g.deathNoticeOpen {
+		g.drawDeathNotice(screen, l.Station, p)
 	}
 	if g.profileOpen {
 		g.drawProfileOverlay(screen, l.Profile, p)
@@ -110,6 +116,9 @@ func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 		composer = "> " + g.chatInput
 	}
 	drawText(screen, composer, float64(r.x+14), float64(r.y+r.height-25), .86*textScale, p.cyan)
+	if g.chatRejection != "" {
+		drawText(screen, elide("CHAT BLOCKED  "+g.chatRejection, 58), float64(r.x+14), float64(r.y+r.height-47), .78*textScale, p.amber)
+	}
 	if g.chatAdministrator {
 		drawText(screen, "ADMIN  ·  select identity  ·  M mute 10m  ·  U unmute  ·  L list", float64(r.x+190), float64(r.y+16), .78*textScale, p.amber)
 		if muteRows > 0 {
@@ -150,6 +159,15 @@ func drawMinimapAsteroidMarker(screen *ebiten.Image, x, y, size float32, marker 
 	default:
 		vector.StrokeRect(screen, x-size, y-size, size*2, size*2, 2, p.amber, true)
 	}
+}
+
+func (g *game) drawRecoveryOverlay(screen *ebiten.Image, p uiPalette) {
+	overlay := color.RGBA{R: 3, G: 10, B: 20, A: 228}
+	vector.FillRect(screen, 0, 0, float32(g.width), float32(g.height), overlay, false)
+	cx, cy := float64(g.width)/2, float64(g.height)/2
+	drawTextCentered(screen, "WORLD SYNCHRONIZATION", cx, cy-42, 1.35*g.settings.TextScale, p.cyan)
+	drawTextCentered(screen, "Authoritative state is recovering. Flight input is paused.", cx, cy+4, .82*g.settings.TextScale, p.text)
+	drawTextCentered(screen, "Global comms remain available  ·  please hold", cx, cy+34, .72*g.settings.TextScale, p.muted)
 }
 
 func minimapLegendLines(colorblind bool, availableWidth float32, scale float64) []string {

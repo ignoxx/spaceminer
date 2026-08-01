@@ -10,6 +10,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
+	gamecontent "github.com/ignoxx/spaceminer/internal/content"
 	"github.com/ignoxx/spaceminer/internal/presentation"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
@@ -270,7 +271,7 @@ func (g *game) drawHangar(screen *ebiten.Image, r rectangle, p uiPalette) {
 			insurance = "Not insured"
 		}
 	}
-	insurancePrice := uint64(float64(selected.CreditCost) * selected.InsurancePricePercent / 100)
+	insurancePrice := gamecontent.InsuranceCost(contentShip(selected))
 	drawText(screen, fmt.Sprintf("INSURANCE  %s  ·  %d credits when eligible", insurance, insurancePrice), float64(x), float64(r.y+330*u), s, p.cyan)
 	if owned != nil {
 		drawText(screen, fmt.Sprintf("Personal · %d expeditions · %.0f gu · %d CU · %d credits", owned.Statistics.Expeditions, owned.Statistics.Distance, owned.Statistics.CargoUnits, owned.Statistics.CreditsEarned), float64(x), float64(r.y+370*u), .95*s, p.text)
@@ -282,6 +283,11 @@ func (g *game) drawHangar(screen *ebiten.Image, r rectangle, p uiPalette) {
 	drawText(screen, fmt.Sprintf("%s  ·  PRICE %d CREDITS", requirement, selected.CreditCost), float64(x), float64(r.y+420*u), .95*s, p.muted)
 	action, enabled, _ := g.hangarAction(selected)
 	button(screen, stationHangarActionRect(r), action, enabled, p, s)
+	insuranceAction, insuranceEnabled := g.insuranceAction(selected, insurancePrice)
+	button(screen, stationHangarInsuranceRect(r), insuranceAction, insuranceEnabled, p, s)
+	if g.insuranceResult != nil {
+		drawResult(screen, r.y+r.height-52, g.insuranceResult.Accepted, g.insuranceResult.Reason, "Insurance purchased", r.x, p, s)
+	}
 	if g.purchaseResult != nil {
 		drawResult(screen, r.y+r.height-28, g.purchaseResult.Accepted, g.purchaseResult.Reason, "Purchase complete", r.x, p, s)
 	}
@@ -477,6 +483,18 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 				return nil
 			}
 		}
+		if stationHangarInsuranceRect(body).contains(x, y) && len(ships) > 0 {
+			if g.stationShipIndex >= len(ships) {
+				g.stationShipIndex = 0
+			}
+			ship := ships[g.stationShipIndex]
+			_, enabled := g.insuranceAction(ship, gamecontent.InsuranceCost(contentShip(ship)))
+			if enabled && g.session != nil {
+				g.insuranceResult = nil
+				return g.session.BuyInsurance(context.Background(), ship.ID)
+			}
+			return nil
+		}
 		if stationHangarActionRect(body).contains(x, y) && len(ships) > 0 {
 			if g.stationShipIndex >= len(ships) {
 				g.stationShipIndex = 0
@@ -524,11 +542,35 @@ func (g *game) hangarAction(ship session.ShipDefinition) (label string, enabled,
 	return "PURCHASE SHIP", g.station.Docked && unlocked && g.station.Credits >= ship.CreditCost, true
 }
 
+func (g *game) insuranceAction(ship session.ShipDefinition, cost uint64) (string, bool) {
+	if g.station == nil {
+		return "INSURANCE UNAVAILABLE", false
+	}
+	owned := g.ownedShip(ship.ID)
+	if owned == nil || ship.InsuranceMode == "never" {
+		return "INSURANCE UNAVAILABLE", false
+	}
+	if ship.InsuranceMode == "unlimited" || owned.Insured {
+		return "INSURANCE INCLUDED", false
+	}
+	if !g.station.Docked || cost == 0 || g.station.Credits < cost {
+		return fmt.Sprintf("BUY INSURANCE · %d CREDITS", cost), false
+	}
+	return fmt.Sprintf("BUY INSURANCE · %d CREDITS", cost), true
+}
+
+func contentShip(ship session.ShipDefinition) gamecontent.Ship {
+	return gamecontent.Ship{CreditCost: ship.CreditCost, InsurancePricePercent: ship.InsurancePricePercent}
+}
+
 func stationCargoSellRect(r rectangle) rectangle {
 	return rectangle{x: r.x + r.width - 230, y: r.y + r.height - 108, width: 230, height: 42}
 }
 func stationHangarActionRect(r rectangle) rectangle {
 	return rectangle{x: r.x + r.width - 250, y: r.y + r.height - 78, width: 250, height: 42}
+}
+func stationHangarInsuranceRect(r rectangle) rectangle {
+	return rectangle{x: r.x + r.width - 250, y: r.y + r.height - 128, width: 250, height: 42}
 }
 func button(screen *ebiten.Image, r rectangle, label string, enabled bool, p uiPalette, scale float64) {
 	fill := p.cyanSoft

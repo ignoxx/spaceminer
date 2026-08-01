@@ -1,0 +1,11 @@
+id = "umbra"
+asteroid_family_id = "umbra"
+[[entry]]
+resource_id = "umbracite"
+weight = 8
+[[entry]]
+resource_id = "nightbloom"
+weight = 3
+[[entry]]
+resource_id = "void_pearl"
+weight = 2

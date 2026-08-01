@@ -17,3 +17,11 @@ weight = 1
 [[asteroid_family]]
 family_id = "ember"
 weight = 9
+
+[[asteroid_family]]
+family_id = "helior"
+weight = 3
+
+[[asteroid_family]]
+family_id = "flux"
+weight = 2

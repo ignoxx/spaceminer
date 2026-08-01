@@ -22,6 +22,22 @@ var cuePaths = map[Cue]string{
 	CueShipSelection: "audio/ship_selection.ogg",
 }
 
+// Ambient is a looping environment bed. It is intentionally separate from
+// Cue so an interaction sound never replaces the current world atmosphere.
+type Ambient string
+
+const (
+	AmbientStation Ambient = "station"
+	AmbientSafe    Ambient = "safe"
+	AmbientDeep    Ambient = "deep"
+)
+
+var ambientPaths = map[Ambient]string{
+	AmbientStation: "audio/ambient_station.ogg",
+	AmbientSafe:    "audio/ambient_safe.ogg",
+	AmbientDeep:    "audio/ambient_deep.ogg",
+}
+
 func CuePath(cue Cue) (string, bool) {
 	path, ok := cuePaths[cue]
 	return path, ok
@@ -29,4 +45,13 @@ func CuePath(cue Cue) (string, bool) {
 
 func Cues() []Cue {
 	return []Cue{CueMining, CueDiscovery, CueCargoFull, CueAchievement, CueSelling, CueShipSelection}
+}
+
+func AmbientPath(ambient Ambient) (string, bool) {
+	path, ok := ambientPaths[ambient]
+	return path, ok
+}
+
+func Ambients() []Ambient {
+	return []Ambient{AmbientStation, AmbientSafe, AmbientDeep}
 }

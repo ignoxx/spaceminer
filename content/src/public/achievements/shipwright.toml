@@ -1,0 +1,7 @@
+id = "shipwright"
+name = "Shipwright"
+description = "Collect five usable ships."
+icon = "images/achievements/shipwright.png"
+condition = "ships_collected"
+threshold = 5
+title = "Shipwright"

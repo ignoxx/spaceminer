@@ -20,3 +20,15 @@ weight = 4
 [[asteroid_family]]
 family_id = "foundation"
 weight = 1
+
+[[asteroid_family]]
+family_id = "helior"
+weight = 3
+
+[[asteroid_family]]
+family_id = "flux"
+weight = 2
+
+[[asteroid_family]]
+family_id = "magnetar"
+weight = 2

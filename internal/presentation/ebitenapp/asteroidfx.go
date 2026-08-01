@@ -193,6 +193,33 @@ func asteroidPaletteFor(familyID, biomeID string) asteroidPalette {
 		palette.shadow = [3]float32{0.012, 0.009, 0.025}
 		palette.accent = [3]float32{0.79, 0.70, 1.00}
 	}
+	// The ring establishes the broad atmosphere above, while the authored
+	// family keeps a stable material signature on top of it. This makes the
+	// expanded family roster readable even when two deposits share a biome.
+	switch familyID {
+	case "cobalt":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{0.18, 0.72, 1.0}, [3]float32{0.20, 0.48, 0.92}, 1
+	case "lumen":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{0.82, 1.0, 0.44}, [3]float32{0.42, 0.92, 0.68}, 2
+	case "flux":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{1.0, 0.26, 0.82}, [3]float32{0.74, 0.20, 0.88}, 3
+	case "gravitic":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{0.68, 0.48, 1.0}, [3]float32{0.34, 0.22, 0.68}, 0
+	case "helior":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{1.0, 0.72, 0.18}, [3]float32{0.92, 0.34, 0.08}, 1
+	case "duskglass":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{0.42, 0.94, 1.0}, [3]float32{0.26, 0.52, 0.90}, 2
+	case "tide":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{0.20, 1.0, 0.76}, [3]float32{0.12, 0.62, 0.62}, 3
+	case "magnetar":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{1.0, 0.34, 0.16}, [3]float32{0.72, 0.18, 0.12}, 0
+	case "frost":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{0.72, 0.92, 1.0}, [3]float32{0.42, 0.68, 0.94}, 1
+	case "umbra":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{0.78, 0.28, 1.0}, [3]float32{0.36, 0.12, 0.58}, 2
+	case "starseed":
+		palette.accent, palette.rim, palette.featureMode = [3]float32{1.0, 0.86, 0.36}, [3]float32{0.74, 0.52, 0.20}, 3
+	}
 	return palette
 }
 

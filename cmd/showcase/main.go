@@ -29,7 +29,11 @@ func main() {
 	}
 	public := snapshot.SessionContent()
 	scene := presentation.NewContentScene(presentation.ShowcaseMode, public)
-	references := append(scene.RequiredAssets(), ebitenapp.UIFontAssetPath, ebitenapp.SpaceBackgroundShaderPath, ebitenapp.WorldVignetteShaderPath)
+	for _, warning := range snapshot.Warnings() {
+		slog.Warn("content validation warning", "warning", warning)
+	}
+	references := append(scene.RequiredAssets(), presentation.ContentAssetReferences(public)...)
+	references = append(references, ebitenapp.UIFontAssetPath, ebitenapp.SpaceBackgroundShaderPath, ebitenapp.WorldVignetteShaderPath)
 	references = append(references, ebitenapp.AsteroidAssetReferences()...)
 	references = append(references, ebitenapp.ShipAssetReferences(public.Ships)...)
 	for _, path := range assets.Validate(*assetRoot, references).Missing {

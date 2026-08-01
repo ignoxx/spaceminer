@@ -1,0 +1,33 @@
+id = "horizon_survey"
+name = "Horizon Surveyor"
+description = "A long-range survey craft that turns battery headroom and radiation shielding into a safer outer-ring route."
+role = "long-range survey"
+visual = "images/ships/ship_023.png"
+default_visual_variation_id = "horizon"
+speed = 155
+cargo_capacity = 36
+battery_capacity = 130
+max_hull = 78
+hull_repair_seconds = 5
+energy_regeneration = 11
+mining_speed = 3.8
+mining_energy_per_second = 4
+mining_range = 260
+drill_strength = 10
+radiation_resistance = 2
+insurance_mode = "one_time_included"
+insurance_price_percent = 0.20
+recovery_hull_percent = 0.15
+recovery_energy_percent = 0.15
+credit_cost = 650
+required_achievement_id = "first_departure"
+
+[[visual_variation]]
+id = "horizon"
+name = "Horizon Blue"
+shader_uniforms = { MainHueNew = 0.56, MainBrightNew = 0.26, MainValNew = 0.50, SecondHueNew = 0.60, SecondBrightNew = 0.38, SecondValNew = 0.46, LightHueNew = 0.52, RimStrength = 0.38, GlowStrength = 0.55 }
+
+[[visual_variation]]
+id = "survey_gold"
+name = "Survey Gold"
+shader_uniforms = { MainHueNew = 0.12, MainBrightNew = 0.28, MainValNew = 0.48, SecondHueNew = 0.08, SecondBrightNew = 0.32, SecondValNew = 0.42, LightHueNew = 0.10, RimStrength = 0.32, RimColorR = 1.0, RimColorG = 0.70, RimColorB = 0.22 }

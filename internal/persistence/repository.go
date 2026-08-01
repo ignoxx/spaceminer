@@ -79,12 +79,23 @@ type PurchaseResult struct {
 	Cost, Credits                  uint64
 }
 
+type InsurancePurchase struct {
+	OperationID, AccountID, ShipID string
+	Cost                           uint64
+}
+
+type InsurancePurchaseResult struct {
+	OperationID, AccountID, ShipID string
+	Cost, Credits                  uint64
+}
+
 // Repository keeps game logic independent from the concrete durable store.
 type Repository interface {
 	LoadAccount(context.Context, string) (Account, error)
 	ListAccounts(context.Context) ([]Account, error)
 	ApplySale(context.Context, Sale) (SaleResult, error)
 	ApplyPurchase(context.Context, Purchase) (PurchaseResult, error)
+	ApplyInsurance(context.Context, InsurancePurchase) (InsurancePurchaseResult, error)
 	SaveExploration(context.Context, ExplorationUpdate) error
 	SaveCoordinate(context.Context, string, CoordinateKind, exploration.SavedCoordinate) error
 	DeleteCoordinate(context.Context, string, CoordinateKind, string) error

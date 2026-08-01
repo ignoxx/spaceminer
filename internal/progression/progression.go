@@ -24,6 +24,30 @@ func RecordDiscovery(a *persistence.Account, resourceID string) bool {
 	return true
 }
 
+// AchievementValue returns the authoritative account value for an authored
+// achievement condition. Keeping this mapping in progression prevents the
+// server and transport projections from silently drifting apart.
+func AchievementValue(a persistence.Account, condition string) uint64 {
+	switch condition {
+	case "discoveries":
+		return uint64(len(a.Discoveries))
+	case "expeditions":
+		return a.Statistics.Expeditions
+	case "credits_earned":
+		return a.Statistics.CreditsEarned
+	case "ships_collected":
+		return uint64(len(a.Ships))
+	case "deaths":
+		return a.Statistics.Deaths
+	case "furthest_expedition":
+		return uint64(a.Statistics.FurthestPoint)
+	case "largest_cargo_haul":
+		return a.Statistics.LargestCargoHaul
+	default:
+		return 0
+	}
+}
+
 // Evaluate grants every currently satisfied achievement and its authored title.
 // Repeated or overlapping triggers are harmless because both sets are keyed.
 func Evaluate(a *persistence.Account, definitions []content.Achievement) []string {
@@ -38,19 +62,7 @@ func Evaluate(a *persistence.Account, definitions []content.Achievement) []strin
 		if _, ok := a.Achievements[d.ID]; ok {
 			continue
 		}
-		var value uint64
-		switch d.Condition {
-		case "discoveries":
-			value = uint64(len(a.Discoveries))
-		case "expeditions":
-			value = a.Statistics.Expeditions
-		case "credits_earned":
-			value = a.Statistics.CreditsEarned
-		case "ships_collected":
-			value = uint64(len(a.Ships))
-		case "deaths":
-			value = a.Statistics.Deaths
-		}
+		value := AchievementValue(*a, d.Condition)
 		if value < d.Threshold {
 			continue
 		}

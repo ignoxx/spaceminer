@@ -1,7 +1,15 @@
 # Spaceminer
 
-Spaceminer is currently a bootable game foundation. It provides four entry
-points while gameplay systems and authored art are still under construction.
+Spaceminer is an implementation-complete non-Steam MVP of a persistent online
+space-mining world. It provides server, connected client, offline showcase,
+simulation, bot, and connected-render benchmark entry points. Steam partner
+configuration and live Steam playtesting remain release-owner work outside
+this MVP tranche.
+
+The authored MVP includes 10 ships reusing four presentation designs, 15
+asteroid families, 20 resources, 20 achievements, insurance and recovery, and
+contextual station/safe/deep ambient audio. See [docs/mvp-status.md](docs/mvp-status.md)
+for the scope-to-evidence checklist.
 
 ## Requirements
 
@@ -12,7 +20,7 @@ points while gameplay systems and authored art are still under construction.
 
 ## Build
 
-From a clean checkout, download dependencies and build all four entry points:
+From a clean checkout, download dependencies and build the entry points:
 
 ```sh
 make download

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -49,8 +50,11 @@ func TestCareerExercisesSellingAchievementsAndPurchases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if career.Lifetime == 0 || len(career.Discoveries) != 5 || len(career.Achievements) != 5 || len(career.Ships) != 4 {
+	if career.Lifetime == 0 || len(career.Discoveries) < 5 || len(career.Achievements) < 5 || len(career.Ships) < 4 {
 		t.Fatalf("career did not exercise progression loop: %+v", career)
+	}
+	if !slices.Contains(career.Achievements, "first_departure") || !slices.Contains(career.Achievements, "prototype_regular") {
+		t.Fatalf("career missed authored progression milestones: %+v", career.Achievements)
 	}
 	if career.WallSeconds <= career.GameSeconds {
 		t.Fatalf("career wall time %.1f did not include station service beyond %.1f expedition time", career.WallSeconds, career.GameSeconds)

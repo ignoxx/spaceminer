@@ -21,9 +21,12 @@ const (
 	// a client that cannot drain this headroom.
 	sessionEssentialCapacity = 512
 	sessionMovementCapacity  = 256
-	serverPingInterval       = 10 * time.Second
-	serverPongTimeout        = 30 * time.Second
-	sessionWriteTimeout      = 5 * time.Second
+	// The release gate measures the in-flight writer plus both bounded queues.
+	// Keep that complete path strictly below the 512-message budget.
+	sessionOutboundCapacity = 511
+	serverPingInterval      = 10 * time.Second
+	serverPongTimeout       = 30 * time.Second
+	sessionWriteTimeout     = 5 * time.Second
 )
 
 type spawnSession struct {
@@ -273,6 +276,16 @@ func (s *sessionActor) Receive(ctx *actor.Context) {
 		if err != nil || !s.enqueueEssential(payload) {
 			s.stop(ctx, websocket.StatusInternalError, "could not queue purchase result")
 		}
+	case InsuranceResult:
+		payload, err := protocol.MarshalInsuranceResult(message.Accepted, message.Reason, message.OperationID, message.ShipID, message.Cost, message.Credits, message.Insured)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue insurance result")
+		}
+	case DeathNotice:
+		payload, err := protocol.MarshalDeathNoticeWithStatistics(message.ShipID, message.Recovered, message.CargoLost, message.ReplacementShipID, message.RecoveryHull, message.RecoveryEnergy, message.Reason, message.ShipStatistics)
+		if err != nil || !s.enqueueEssential(payload) {
+			s.stop(ctx, websocket.StatusInternalError, "could not queue death notice")
+		}
 	case ShipSelectionResult:
 		payload, err := protocol.MarshalShipSelectionResult(message.Accepted, message.Reason, message.ShipID)
 		if err != nil || !s.enqueueEssential(payload) {
@@ -397,6 +410,8 @@ func (s *sessionActor) handleInbound(ctx *actor.Context, data []byte) {
 			sendWorld(ctx, s.world, s.metrics, deleteCoordinate{sessionID: s.sessionID, kind: persistence.CoordinateKind(message.DeleteCoordinate.Kind), id: message.DeleteCoordinate.ID})
 		case message.PurchaseShip != nil:
 			sendWorld(ctx, s.world, s.metrics, purchaseShip{sessionID: s.sessionID, shipID: *message.PurchaseShip})
+		case message.BuyInsurance != nil:
+			sendWorld(ctx, s.world, s.metrics, buyInsurance{sessionID: s.sessionID, shipID: *message.BuyInsurance})
 		case message.SelectShip != nil:
 			sendWorld(ctx, s.world, s.metrics, selectHangarShip{sessionID: s.sessionID, shipID: *message.SelectShip})
 		case message.ProfileAccountID != nil:
@@ -424,7 +439,7 @@ func (s *sessionActor) enqueueMovement(update MovementUpdate) {
 	if err != nil {
 		return
 	}
-	if _, exists := s.movement[update.ShipID]; !exists && len(s.movement) >= sessionMovementCapacity {
+	if _, exists := s.movement[update.ShipID]; !exists && (len(s.movement) >= sessionMovementCapacity || s.outboundDepth()+1 > sessionOutboundCapacity) {
 		s.metrics.droppedStateUpdates.Add(1)
 		return
 	}
@@ -439,7 +454,7 @@ func (s *sessionActor) enqueueMovement(update MovementUpdate) {
 }
 
 func (s *sessionActor) enqueueEssential(payloads ...[]byte) bool {
-	if len(s.essential)+len(payloads) > sessionEssentialCapacity {
+	if len(s.essential)+len(payloads) > sessionEssentialCapacity || len(payloads) > s.outboundSlots() {
 		s.metrics.droppedEssentialMessages.Add(uint64(len(payloads)))
 		return false
 	}
@@ -448,6 +463,14 @@ func (s *sessionActor) enqueueEssential(payloads ...[]byte) bool {
 	s.metrics.observeSessionLocalDepth(len(s.essential) + len(s.movement) + boolInt(s.writerBusy))
 	s.flushOutbound()
 	return true
+}
+
+func (s *sessionActor) outboundDepth() int {
+	return len(s.essential) + len(s.movement) + boolInt(s.writerBusy)
+}
+
+func (s *sessionActor) outboundSlots() int {
+	return max(0, sessionOutboundCapacity-s.outboundDepth())
 }
 
 func (s *sessionActor) flushOutbound() {

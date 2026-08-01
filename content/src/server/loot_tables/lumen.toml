@@ -1,0 +1,11 @@
+id = "lumen"
+asteroid_family_id = "lumen"
+[[entry]]
+resource_id = "lumen_shard"
+weight = 9
+[[entry]]
+resource_id = "prismite"
+weight = 4
+[[entry]]
+resource_id = "auric_salt"
+weight = 1

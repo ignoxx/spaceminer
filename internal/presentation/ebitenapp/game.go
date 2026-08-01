@@ -77,6 +77,7 @@ type game struct {
 	chatScroll           int
 	chatInput            string
 	chatTyping           bool
+	chatRejection        string
 	moderationAccountID  string
 	profileAccountID     string
 	profileRequestID     uint64
@@ -86,16 +87,22 @@ type game struct {
 	mining               *spaceminerpb.PlayerMiningState
 	miningRejection      string
 	cargo                *spaceminerpb.CargoUpdate
+	lootFeedback         string
+	lootFeedbackUntil    time.Time
 	station              *spaceminerpb.StationState
 	expeditionSummary    *spaceminerpb.ExpeditionSummary
+	deathNotice          *spaceminerpb.DeathNotice
 	saleResult           *spaceminerpb.SaleResult
 	purchaseResult       *spaceminerpb.PurchaseResult
 	selectionResult      *spaceminerpb.ShipSelectionResult
+	insuranceResult      *spaceminerpb.InsuranceResult
 	profile              *spaceminerpb.PublicProfile
 	profileOpen          bool
 	leaderboard          *spaceminerpb.Leaderboard
 	stationOpen          bool
 	returnSummaryOpen    bool
+	deathNoticeOpen      bool
+	recovering           bool
 	lastSummaryID        string
 	salePending          bool
 	stationTab           int
@@ -117,6 +124,7 @@ type game struct {
 	effectTime           float64
 	lastEffectUpdate     time.Time
 	showcaseBiomeIndex   int
+	showcaseFamilyIndex  int
 	showcaseVariation    int
 	showcaseStation      bool
 	showcaseShipAngle    float64
@@ -142,6 +150,7 @@ type game struct {
 	worldTransition      backgroundTransition
 	debugUI              debugui.DebugUI
 	settings             Settings
+	cameraCenterOverride *movement.Point
 	settingsPath         string
 	worldMapOpen         bool
 	settingsOpen         bool
@@ -239,7 +248,7 @@ func Run(scene presentation.Scene, content session.PublicContent, window foundat
 	for _, family := range content.AsteroidFamilies {
 		families[family.ID], visuals[family.ID] = family.Name, family.Visual
 	}
-	return ebiten.RunGame(&game{
+	err := ebiten.RunGame(&game{
 		scene: scene, showcase: scene.Showcase.Clone(), settings: DefaultSettings(),
 		width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: runtime,
 		content: sessionContent{
@@ -248,6 +257,8 @@ func Run(scene presentation.Scene, content session.PublicContent, window foundat
 		},
 		showcaseMiningSpeed: 5, showcaseDrillPower: 15, showcaseWearRate: .9, showcaseStation: true,
 	})
+	runtime.close()
+	return err
 }
 
 func RunConnected(scene presentation.Scene, window foundation.Window, session *gameclient.GameSession, assetRoot string) error {
@@ -294,6 +305,7 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 	}
 	activeFontRuntime = g.assets.fonts
 	runErr := ebiten.RunGame(g)
+	g.assets.close()
 	w, h := ebiten.WindowSize()
 	g.settings.WindowWidth, g.settings.WindowHeight = w, h
 	x, y := ebiten.WindowPosition()
@@ -313,6 +325,7 @@ func (g *game) Update() error {
 	}
 	g.effectTime = advanceEffectTime(g.effectTime, now.Sub(g.lastEffectUpdate).Seconds())
 	g.lastEffectUpdate = now
+	g.updateAmbient()
 	g.updateShipFX(now)
 	g.updateMiningFX(now)
 	if g.session == nil {
@@ -324,11 +337,21 @@ func (g *game) Update() error {
 			if !ok {
 				return fmt.Errorf("game server connection closed")
 			}
+			if event.RecoveryStarted != nil {
+				g.recovering = true
+				continue
+			}
 			if event.Recovery != nil {
+				g.recovering = false
 				g.flights = make(map[string]*gameclient.Flight)
 				g.shipDefinitions = make(map[string]string)
 				g.asteroids = make(map[string]asteroidView)
 				g.activeMining = make(map[string]string)
+				for _, miningUpdate := range event.Recovery.Interest.Mining {
+					if miningUpdate.Active {
+						g.activeMining[miningUpdate.ShipId] = miningUpdate.AsteroidId
+					}
+				}
 				g.travel = recoveredTravel(event.Recovery.Interest.Entities, g.session.Initial.World.PlayerShipID)
 				for _, update := range event.Recovery.Interest.Entities {
 					g.seedMovementUpdate(update, now)
@@ -388,6 +411,11 @@ func (g *game) Update() error {
 				g.applyCargoUpdate(event.Cargo)
 				continue
 			}
+			if event.Loot != nil {
+				g.lootFeedback = lootFeedbackText(event.Loot)
+				g.lootFeedbackUntil = now.Add(3 * time.Second)
+				continue
+			}
 			if event.PersonalMap != nil {
 				g.personalMap = personalMapFromWire(event.PersonalMap)
 				continue
@@ -397,6 +425,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.ChatMessage != nil {
+				g.chatRejection = ""
 				if g.chatScroll > 0 {
 					g.chatScroll++
 				}
@@ -405,6 +434,10 @@ func (g *game) Update() error {
 					g.chat = g.chat[len(g.chat)-100:]
 					g.chatScroll = min(g.chatScroll, len(g.chat)-1)
 				}
+				continue
+			}
+			if event.ChatRejected != nil {
+				g.chatRejection = event.ChatRejected.Reason
 				continue
 			}
 			if event.ActiveMutes != nil {
@@ -420,6 +453,10 @@ func (g *game) Update() error {
 				g.applyExpeditionSummary(event.ExpeditionSummary)
 				continue
 			}
+			if event.DeathNotice != nil {
+				g.applyDeathNotice(event.DeathNotice)
+				continue
+			}
 			if event.SaleResult != nil {
 				g.applySaleResult(event.SaleResult)
 				continue
@@ -427,6 +464,10 @@ func (g *game) Update() error {
 			if event.PurchaseResult != nil {
 				g.purchaseResult = event.PurchaseResult
 				g.selectionResult = nil
+				continue
+			}
+			if event.InsuranceResult != nil {
+				g.insuranceResult = event.InsuranceResult
 				continue
 			}
 			if event.ShipSelectionResult != nil {
@@ -457,6 +498,17 @@ func (g *game) Update() error {
 		}
 	}
 input:
+	if g.deathNoticeOpen {
+		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+			g.deathNoticeOpen = false
+			g.stationOpen = true
+			g.stationTab = 1
+		}
+		return nil
+	}
+	if !g.session.InputEnabled() {
+		return g.updateChatInput()
+	}
 	g.updateShipAngles(now)
 	g.updateWorldPresentation(now)
 	g.notifications = visibleNotifications(g.notifications, now, g.settings.ReducedEffects)
@@ -506,23 +558,8 @@ input:
 		}
 		return nil
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
-		if g.chatTyping && strings.TrimSpace(g.chatInput) != "" {
-			if err := g.session.PublishChat(context.Background(), g.chatInput); err != nil {
-				return err
-			}
-			g.chatInput = ""
-		}
-		g.chatTyping = !g.chatTyping
-		return nil
-	}
-	if g.chatTyping {
-		g.chatInput += string(ebiten.AppendInputChars(nil))
-		if inpututil.IsKeyJustPressed(ebiten.KeyBackspace) && len(g.chatInput) > 0 {
-			_, n := utf8.DecodeLastRuneInString(g.chatInput)
-			g.chatInput = g.chatInput[:len(g.chatInput)-n]
-		}
-		return nil
+	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) || g.chatTyping {
+		return g.updateChatInput()
 	}
 	if nextOpen, consumed := routeControlReference(false, controlReferenceInput{openBinding: g.justPressed("controls")}); consumed {
 		g.controlsOpen = nextOpen
@@ -619,6 +656,29 @@ input:
 	)
 }
 
+func (g *game) updateChatInput() error {
+	if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
+		if g.chatTyping && strings.TrimSpace(g.chatInput) != "" {
+			if err := g.session.PublishChat(context.Background(), g.chatInput); err != nil {
+				return err
+			}
+			g.chatInput = ""
+			g.chatRejection = ""
+		}
+		g.chatTyping = !g.chatTyping
+		return nil
+	}
+	if !g.chatTyping {
+		return nil
+	}
+	g.chatInput += string(ebiten.AppendInputChars(nil))
+	if inpututil.IsKeyJustPressed(ebiten.KeyBackspace) && len(g.chatInput) > 0 {
+		_, n := utf8.DecodeLastRuneInString(g.chatInput)
+		g.chatInput = g.chatInput[:len(g.chatInput)-n]
+	}
+	return nil
+}
+
 func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error {
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	px, py := float32(x), float32(y)
@@ -634,6 +694,9 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 	}
 	if pressed && g.returnSummaryOpen {
 		return g.handleReturnSummaryClick(px, py, layout)
+	}
+	if pressed && g.deathNoticeOpen {
+		return g.handleDeathNoticeClick(px, py, layout)
 	}
 	if pressed && g.profileOpen && profileCloseRect(layout.Profile).contains(px, py) {
 		g.dismissProfile(profileDismissInput{closeButton: true})
@@ -1137,7 +1200,7 @@ func (g *game) updateMiningFX(now time.Time) {
 			at := fixturePosition(*asteroid, g.effectTime)
 			biomes := showcaseBackgroundBiomes()
 			biome := biomes[g.showcaseBiomeIndex%len(biomes)]
-			familyID := showcaseAsteroidFamily(biome.ID)
+			familyID := g.showcaseFamilyID()
 			// The lab has no server, so the fixture rock slowly wears down to
 			// demo every damage stage, then pops and respawns whole.
 			depleted := false
@@ -1379,6 +1442,16 @@ func (g *game) applyExpeditionSummary(summary *spaceminerpb.ExpeditionSummary) {
 	g.returnSummaryOpen = true
 	g.stationOpen = false
 	g.lastSummaryID = summary.Id
+}
+
+func (g *game) applyDeathNotice(notice *spaceminerpb.DeathNotice) {
+	if notice == nil {
+		return
+	}
+	g.deathNotice = notice
+	g.deathNoticeOpen = true
+	g.stationOpen = false
+	g.returnSummaryOpen = false
 }
 
 func (g *game) enterStationFromSummary() {
@@ -1762,6 +1835,9 @@ func (g *game) camera(now time.Time) presentation.Camera {
 	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
 		center = flight.PresentedAt(now).Position
 	}
+	if g.cameraCenterOverride != nil {
+		center = *g.cameraCenterOverride
+	}
 	return presentation.NewCamera(center, float64(g.width), float64(g.height))
 }
 
@@ -1877,6 +1953,13 @@ func (g *game) Draw(screen *ebiten.Image) {
 
 	now := time.Now()
 	if !g.session.InputEnabled() {
+		layout := layoutFor(g.width, g.height, g.settings.UIScale)
+		if panelExpanded(g.settings, "chat") {
+			g.drawChatPanel(screen, layout.Chat, palette)
+		}
+		g.drawRecoveryOverlay(screen, palette)
+		g.frame.Draw = time.Since(drawStarted)
+		g.frame.finish(now)
 		return
 	}
 	camera := g.camera(now)

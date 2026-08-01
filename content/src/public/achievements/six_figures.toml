@@ -1,0 +1,7 @@
+id = "six_figures"
+name = "Six Figures"
+description = "Earn 100,000 lifetime credits from returned cargo."
+icon = "images/achievements/six_figures.png"
+condition = "credits_earned"
+threshold = 100000
+title = "Six-Figure Earner"

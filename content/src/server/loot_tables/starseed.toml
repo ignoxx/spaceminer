@@ -1,0 +1,11 @@
+id = "starseed"
+asteroid_family_id = "starseed"
+[[entry]]
+resource_id = "starseed"
+weight = 7
+[[entry]]
+resource_id = "redshift_ore"
+weight = 3
+[[entry]]
+resource_id = "void_pearl"
+weight = 1

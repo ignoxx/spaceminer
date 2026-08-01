@@ -1,0 +1,33 @@
+id = "void_lance"
+name = "Void Lance"
+description = "An endgame mining lance with a compact hold and exceptional drill coherence for rare deep-space deposits."
+role = "rare-material prospector"
+visual = "images/ships/ship_025.png"
+default_visual_variation_id = "lance"
+speed = 92
+cargo_capacity = 72
+battery_capacity = 175
+max_hull = 135
+hull_repair_seconds = 8
+energy_regeneration = 9
+mining_speed = 9.5
+mining_energy_per_second = 9
+mining_range = 220
+drill_strength = 44
+radiation_resistance = 4
+insurance_mode = "one_time_included"
+insurance_price_percent = 0.30
+recovery_hull_percent = 0.12
+recovery_energy_percent = 0.18
+credit_cost = 9000
+required_achievement_id = "deep_collector"
+
+[[visual_variation]]
+id = "lance"
+name = "Void Lance"
+shader_uniforms = { MainHueNew = 0.74, MainBrightNew = 0.26, MainValNew = 0.40, SecondHueNew = 0.58, SecondBrightNew = 0.34, SecondValNew = 0.44, ThirdHueNew = 0.90, ThirdBrightNew = 0.36, ThirdValNew = 0.62, LightHueNew = 0.70, RimStrength = 0.48, RimColorR = 0.74, RimColorG = 0.48, RimColorB = 1.0, GlowStrength = 0.68 }
+
+[[visual_variation]]
+id = "lance_frost"
+name = "Frost Lance"
+shader_uniforms = { MainHueNew = 0.52, MainBrightNew = 0.28, MainValNew = 0.48, SecondHueNew = 0.60, SecondBrightNew = 0.40, SecondValNew = 0.52, LightHueNew = 0.56, RimStrength = 0.42, RimColorR = 0.52, RimColorG = 0.88, RimColorB = 1.0 }

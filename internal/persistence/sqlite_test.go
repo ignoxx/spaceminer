@@ -92,8 +92,8 @@ func TestSQLiteProgressionSurvivesProcessRestart(t *testing.T) {
 	if err := second.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&migrations); err != nil {
 		t.Fatal(err)
 	}
-	if migrations != 7 {
-		t.Fatalf("applied migrations = %d, want 7", migrations)
+	if migrations != 8 {
+		t.Fatalf("applied migrations = %d, want 8", migrations)
 	}
 }
 

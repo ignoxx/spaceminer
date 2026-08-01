@@ -1,0 +1,33 @@
+id = "ember_cutter"
+name = "Ember Cutter"
+description = "A high-risk drill frame for veteran miners: brutal extraction speed and a hot reactor, with no insurance fallback."
+role = "extreme drill specialist"
+visual = "images/ships/ship_025.png"
+default_visual_variation_id = "cutter"
+speed = 125
+cargo_capacity = 48
+battery_capacity = 135
+max_hull = 105
+hull_repair_seconds = 7
+energy_regeneration = 8
+mining_speed = 8.5
+mining_energy_per_second = 10
+mining_range = 175
+drill_strength = 38
+radiation_resistance = 3
+insurance_mode = "never"
+insurance_price_percent = 0
+recovery_hull_percent = 0.10
+recovery_energy_percent = 0.10
+credit_cost = 6500
+required_achievement_id = "deep_route"
+
+[[visual_variation]]
+id = "cutter"
+name = "Ember Cutter"
+shader_uniforms = { MainHueNew = 0.72, MainBrightNew = 0.22, MainValNew = 0.38, SecondHueNew = 0.04, SecondBrightNew = 0.36, SecondValNew = 0.46, ThirdHueNew = 0.88, ThirdBrightNew = 0.40, ThirdValNew = 0.68, LightHueNew = 0.06, RimStrength = 0.46, RimColorR = 1.0, RimColorG = 0.36, RimColorB = 0.12, GlowStrength = 0.60 }
+
+[[visual_variation]]
+id = "cutter_void"
+name = "Void Cutter"
+shader_uniforms = { MainHueNew = 0.78, MainBrightNew = 0.18, MainValNew = 0.30, SecondHueNew = 0.62, SecondBrightNew = 0.32, SecondValNew = 0.36, LightHueNew = 0.70, RimStrength = 0.42, RimColorR = 0.68, RimColorG = 0.42, RimColorB = 1.0, GlowStrength = 0.54 }

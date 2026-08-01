@@ -1,0 +1,7 @@
+id = "collector"
+name = "Collector"
+description = "Discover ten distinct resources."
+icon = "images/achievements/collector.png"
+condition = "discoveries"
+threshold = 10
+title = "Collector"

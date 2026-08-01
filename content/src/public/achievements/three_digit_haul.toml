@@ -1,0 +1,7 @@
+id = "three_digit_haul"
+name = "Three-Digit Haul"
+description = "Return with 150 cargo units in one expedition."
+icon = "images/achievements/three_digit_haul.png"
+condition = "largest_cargo_haul"
+threshold = 150
+title = "Bulk Runner"

@@ -1,0 +1,7 @@
+id = "seasoned_pilot"
+name = "Seasoned Pilot"
+description = "Complete twenty expeditions."
+icon = "images/achievements/seasoned_pilot.png"
+condition = "expeditions"
+threshold = 20
+title = "Seasoned Pilot"

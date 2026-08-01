@@ -1,0 +1,7 @@
+id = "full_spectrum"
+name = "Full Spectrum"
+description = "Discover twenty distinct resources."
+icon = "images/achievements/full_spectrum.png"
+condition = "discoveries"
+threshold = 20
+title = "Spectrum Reader"

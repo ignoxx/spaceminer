@@ -429,6 +429,56 @@ func (r *SQLiteRepository) ApplyPurchase(ctx context.Context, p Purchase) (Purch
 	return result, nil
 }
 
+func (r *SQLiteRepository) ApplyInsurance(ctx context.Context, p InsurancePurchase) (InsurancePurchaseResult, error) {
+	if p.Cost > math.MaxInt64 {
+		return InsurancePurchaseResult{}, fmt.Errorf("insurance cost exceeds SQLite integer range")
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return InsurancePurchaseResult{}, err
+	}
+	defer tx.Rollback()
+	var old InsurancePurchaseResult
+	err = tx.QueryRowContext(ctx, `SELECT operation_id,account_id,ship_id,cost,credits_result FROM insurance_operations WHERE operation_id=?`, p.OperationID).Scan(&old.OperationID, &old.AccountID, &old.ShipID, &old.Cost, &old.Credits)
+	if err == nil {
+		if old.AccountID != p.AccountID || old.ShipID != p.ShipID || old.Cost != p.Cost {
+			return InsurancePurchaseResult{}, ErrOperationConflict
+		}
+		return old, nil
+	}
+	if err != sql.ErrNoRows {
+		return InsurancePurchaseResult{}, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO accounts(account_id) VALUES(?) ON CONFLICT DO NOTHING`, p.AccountID); err != nil {
+		return InsurancePurchaseResult{}, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE accounts SET credits=credits-? WHERE account_id=? AND credits>=?`, p.Cost, p.AccountID, p.Cost)
+	if err != nil {
+		return InsurancePurchaseResult{}, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return InsurancePurchaseResult{}, ErrInsufficientCredits
+	}
+	res, err = tx.ExecContext(ctx, `UPDATE account_ships SET insured=1 WHERE account_id=? AND ship_id=? AND usable=1 AND insured=0`, p.AccountID, p.ShipID)
+	if err != nil {
+		return InsurancePurchaseResult{}, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return InsurancePurchaseResult{}, fmt.Errorf("ship is unavailable for insurance")
+	}
+	result := InsurancePurchaseResult{OperationID: p.OperationID, AccountID: p.AccountID, ShipID: p.ShipID, Cost: p.Cost}
+	if err = tx.QueryRowContext(ctx, `SELECT credits FROM accounts WHERE account_id=?`, p.AccountID).Scan(&result.Credits); err != nil {
+		return InsurancePurchaseResult{}, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO insurance_operations(operation_id,account_id,ship_id,cost,credits_result) VALUES(?,?,?,?,?)`, result.OperationID, result.AccountID, result.ShipID, result.Cost, result.Credits); err != nil {
+		return InsurancePurchaseResult{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return InsurancePurchaseResult{}, err
+	}
+	return result, nil
+}
+
 func (r *SQLiteRepository) SaveExploration(ctx context.Context, update ExplorationUpdate) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

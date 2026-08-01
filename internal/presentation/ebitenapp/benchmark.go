@@ -80,7 +80,8 @@ type benchmarkRunner struct {
 	totalObjects, drawnObjects                               int
 	totalPlayerShips, drawnPlayerShips                       int
 	minimumDrawnPlayerShips, minimumActiveEffects            int
-	ready, miningRequested                                   bool
+	ready, miningRequested, miningMoveRequested              bool
+	miningTarget                                             string
 	sampled                                                  int
 	effectFrames                                             int
 }
@@ -92,17 +93,66 @@ func (b *benchmarkRunner) Update() error {
 	if err := b.game.Update(); err != nil {
 		return err
 	}
-	if !b.miningRequested && len(b.game.asteroids) > 0 {
-		for id := range b.game.asteroids {
-			if err := b.game.session.SelectTarget(context.Background(), id); err != nil {
-				return err
+	if err := b.ensureMiningPath(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (b *benchmarkRunner) ensureMiningPath() error {
+	if b.game.mining == nil || len(b.game.asteroids) == 0 {
+		return nil
+	}
+	flight := b.game.flights[b.game.session.Initial.World.PlayerShipID]
+	if flight == nil {
+		return nil
+	}
+	now := time.Now()
+	playerPosition := flight.PresentedAt(now).Position
+	if b.miningTarget == "" {
+		closestDistance := math.Inf(1)
+		for id, asteroid := range b.game.asteroids {
+			if asteroid.state != nil && !asteroid.state.Depleted && asteroid.state.RemainingHp > 0 {
+				position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+				distance := math.Hypot(playerPosition.X-position.X, playerPosition.Y-position.Y)
+				if distance >= closestDistance {
+					continue
+				}
+				b.miningTarget = id
+				closestDistance = distance
 			}
-			if err := b.game.session.StartMining(context.Background()); err != nil {
-				return err
-			}
-			b.miningRequested = true
-			break
 		}
+	}
+	target := b.game.asteroids[b.miningTarget]
+	if target.state == nil || target.state.Depleted || target.state.RemainingHp == 0 {
+		b.miningTarget = ""
+		b.miningMoveRequested = false
+		b.miningRequested = false
+		return nil
+	}
+	asteroidPosition := gameclient.PredictedAsteroidPosition(target.state, target.receivedAt, now)
+	shipID := b.game.currentShipID
+	if shipID == "" && len(b.game.content.ships) > 0 {
+		shipID = b.game.content.ships[0].ID
+	}
+	ship, _ := b.game.ship(shipID)
+	if math.Hypot(playerPosition.X-asteroidPosition.X, playerPosition.Y-asteroidPosition.Y) > max(1, ship.MiningRange) {
+		if !b.miningMoveRequested || flight.PresentedAt(now).Speed == 0 {
+			if err := b.game.session.SendMoveTo(context.Background(), asteroidPosition); err != nil {
+				return err
+			}
+			b.miningMoveRequested = true
+		}
+		return nil
+	}
+	if !b.miningRequested {
+		if err := b.game.session.SelectTarget(context.Background(), b.miningTarget); err != nil {
+			return err
+		}
+		if err := b.game.session.StartMining(context.Background()); err != nil {
+			return err
+		}
+		b.miningRequested = true
 	}
 	return nil
 }
@@ -215,11 +265,12 @@ func benchmarkConnectedGame(scene presentation.Scene, connected *gameclient.Game
 	settings := DefaultSettings()
 	settings.VSync = false
 	settings.Diagnostics = true
+	benchmarkCameraCenter := initialPosition
 	return &game{
 		scene: scene, session: connected, input: gameclient.NewDestinationInput(), flights: flights, asteroids: make(map[string]asteroidView), activeMining: make(map[string]string),
 		content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: connected.Initial.Content.Biomes, ships: connected.Initial.Content.Ships, resources: connected.Initial.Content.Resources, achievements: connected.Initial.Content.Achievements, world: connected.Initial.Content.World},
 		credits: connected.Initial.Progression.Credits, personalMap: connected.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
-		settings: settings, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
+		settings: settings, cameraCenterOverride: &benchmarkCameraCenter, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
 	}
 }
 

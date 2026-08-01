@@ -1,0 +1,7 @@
+id = "outer_ring"
+name = "Outer Ring"
+description = "Chart a route 40,000 gu from the station."
+icon = "images/achievements/outer_ring.png"
+condition = "furthest_expedition"
+threshold = 40000
+title = "Outer-Ring Pilot"

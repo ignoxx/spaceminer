@@ -90,9 +90,12 @@ type assetRuntime struct {
 	images           map[string]*imageResource
 	shaders          map[string]*shaderResource
 	audio            map[assets.Cue]*assets.CachedFile[io.ReadSeeker]
+	ambients         map[assets.Ambient]*assets.CachedFile[io.ReadSeeker]
 	fonts            *fontRuntime
 	context          *audio.Context
-	player           *audio.Player
+	cuePlayers       map[assets.Cue]*audio.Player
+	ambientPlayer    *audio.Player
+	ambient          assets.Ambient
 	reported         map[string]string
 	rotatingSprites  map[string]*rotatingSprite
 	asteroidUniforms map[asteroidUniformKey]map[string]any
@@ -103,7 +106,7 @@ type assetRuntime struct {
 func newAssetRuntime(root string) *assetRuntime {
 	r := &assetRuntime{
 		root: root, images: map[string]*imageResource{}, shaders: map[string]*shaderResource{},
-		audio: map[assets.Cue]*assets.CachedFile[io.ReadSeeker]{}, reported: map[string]string{},
+		audio: map[assets.Cue]*assets.CachedFile[io.ReadSeeker]{}, ambients: map[assets.Ambient]*assets.CachedFile[io.ReadSeeker]{}, cuePlayers: map[assets.Cue]*audio.Player{}, reported: map[string]string{},
 		rotatingSprites:  map[string]*rotatingSprite{},
 		asteroidUniforms: map[asteroidUniformKey]map[string]any{},
 		asteroidSurfaces: map[asteroidSurfaceKey]*ebiten.Image{},
@@ -201,11 +204,15 @@ func (r *assetRuntime) play(cue assets.Cue, volume float64) {
 	if err != nil || stream == nil {
 		return
 	}
+	if player := r.cuePlayers[cue]; player != nil && player.IsPlaying() {
+		player.SetVolume(max(0, min(1, volume)))
+		return
+	}
 	if r.context == nil {
 		r.context = audio.NewContext(showcaseSampleRate)
 	}
-	if r.player != nil {
-		r.player.Close()
+	if player := r.cuePlayers[cue]; player != nil {
+		_ = player.Close()
 	}
 	_, _ = stream.Seek(0, io.SeekStart)
 	player, playerErr := audio.NewPlayer(r.context, stream)
@@ -214,8 +221,72 @@ func (r *assetRuntime) play(cue assets.Cue, volume float64) {
 		return
 	}
 	player.SetVolume(max(0, min(1, volume)))
-	r.player = player
-	r.player.Play()
+	r.cuePlayers[cue] = player
+	player.Play()
+}
+
+func (r *assetRuntime) updateAmbient(kind assets.Ambient, volume float64) {
+	volume = max(0, min(1, volume))
+	if kind == r.ambient && r.ambientPlayer != nil {
+		r.ambientPlayer.SetVolume(volume)
+		if !r.ambientPlayer.IsPlaying() {
+			if err := r.ambientPlayer.Rewind(); err != nil {
+				r.report("ambient:"+string(kind), err)
+				return
+			}
+			r.ambientPlayer.Play()
+		}
+		return
+	}
+	if r.ambientPlayer != nil {
+		_ = r.ambientPlayer.Close()
+		r.ambientPlayer = nil
+	}
+	r.ambient = kind
+	if kind == "" {
+		return
+	}
+	logicalPath, ok := assets.AmbientPath(kind)
+	if !ok {
+		r.report("ambient:"+string(kind), fmt.Errorf("unknown ambient context"))
+		return
+	}
+	cache := r.ambients[kind]
+	if cache == nil {
+		cache = assets.NewCachedFile[io.ReadSeeker](r.root, logicalPath)
+		r.ambients[kind] = cache
+	}
+	stream, _, err := cache.Load(func(data []byte) (io.ReadSeeker, error) {
+		return vorbis.DecodeWithSampleRate(showcaseSampleRate, bytes.NewReader(data))
+	})
+	r.report(logicalPath, err)
+	if err != nil || stream == nil {
+		return
+	}
+	if r.context == nil {
+		r.context = audio.NewContext(showcaseSampleRate)
+	}
+	_, _ = stream.Seek(0, io.SeekStart)
+	player, playerErr := audio.NewPlayer(r.context, stream)
+	if playerErr != nil {
+		r.report(logicalPath, playerErr)
+		return
+	}
+	player.SetVolume(volume)
+	r.ambientPlayer = player
+	player.Play()
+}
+
+func (r *assetRuntime) close() {
+	for cue, player := range r.cuePlayers {
+		_ = player.Close()
+		delete(r.cuePlayers, cue)
+	}
+	if r.ambientPlayer != nil {
+		_ = r.ambientPlayer.Close()
+		r.ambientPlayer = nil
+	}
+	r.ambient = ""
 }
 
 func (r *assetRuntime) status() string {

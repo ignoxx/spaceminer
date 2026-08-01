@@ -120,6 +120,21 @@ func (g *game) updateShowcaseDebugUI() (debugui.InputCapturingState, error) {
 				})
 			})
 
+			familyIDs := showcaseFamilyIDs(g.content)
+			familyNames := make([]string, len(familyIDs))
+			for i, id := range familyIDs {
+				familyNames[i] = g.content.asteroidFamilies[id]
+				if familyNames[i] == "" {
+					familyNames[i] = id
+				}
+			}
+			ctx.Header("AUTHORED ASTEROID FAMILY", true, func() {
+				g.showcaseFamilyIndex = min(max(0, g.showcaseFamilyIndex), len(familyNames)-1)
+				ctx.Dropdown(&g.showcaseFamilyIndex, familyNames)
+				familyID := familyIDs[g.showcaseFamilyIndex]
+				ctx.Text(fmt.Sprintf("%s  ·  %s", familyID, g.content.asteroidVisuals[familyID]))
+			})
+
 			biomes := showcaseBackgroundBiomes()
 			biomeNames := make([]string, len(biomes))
 			for i, biome := range biomes {

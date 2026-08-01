@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/presentation"
 	"github.com/ignoxx/spaceminer/internal/session"
+	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
 type hudReadout struct {
@@ -104,9 +106,32 @@ func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, positi
 	drawCargoBridge(screen, bridge, cargoFraction, readout.cargo, readout.maxCargo, p, s)
 
 	drawTextCentered(screen, readout.miningState, float64(cx), float64(bridge.y-18), .5*s, p.cyan)
+	if g.mining != nil && g.mining.TargetAsteroidId != "" {
+		if target, ok := g.asteroids[g.mining.TargetAsteroidId]; ok && target.state != nil {
+			drawTextCentered(screen, fmt.Sprintf("TARGET HP %d / %d", target.state.RemainingHp, target.state.MaxHp), float64(cx), float64(bridge.y-42), .48*s, p.text)
+		}
+	}
+	if g.lootFeedback != "" && time.Now().Before(g.lootFeedbackUntil) {
+		drawTextCentered(screen, g.lootFeedback, float64(cx), float64(r.y+r.height-7), .52*s, p.amber)
+	}
 	if g.miningRejection != "" {
 		drawTextCentered(screen, "BLOCKED  "+g.miningRejection, float64(cx), float64(r.y+r.height-7), .56*s, p.amber)
 	}
+}
+
+func lootFeedbackText(update *spaceminerpb.LootUpdate) string {
+	if update == nil || len(update.Extracted) == 0 {
+		return ""
+	}
+	items := append([]*spaceminerpb.CargoItem(nil), update.Extracted...)
+	sort.Slice(items, func(i, j int) bool { return items[i].ResourceId < items[j].ResourceId })
+	parts := make([]string, 0, len(items))
+	for _, item := range items {
+		if item != nil {
+			parts = append(parts, fmt.Sprintf("+%d %s", item.Quantity, item.ResourceId))
+		}
+	}
+	return "LOOT  " + strings.Join(parts, "  ·  ")
 }
 
 func (g *game) shipRadiationResistance() float64 {
@@ -245,14 +270,22 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 			plot(flight.State.Position, 4, p.text, false)
 		}
 	}
-	plot(movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}, 6, p.cyan, true)
+	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
+	plot(station, 6, p.cyan, true)
+	if _, _, visible := project(station); !visible {
+		drawMinimapDirection(screen, cx, cy, plotRadius-13, station, player, p.cyan)
+	}
 	if g.travel.ActiveAutopilot != nil {
 		if x, y, visible := project(*g.travel.ActiveAutopilot); visible {
 			drawWaypointIcon(screen, presentation.Point{X: x, Y: y}, 7, p.cyan, true)
+		} else {
+			drawMinimapDirection(screen, cx, cy, plotRadius-13, *g.travel.ActiveAutopilot, player, p.cyan)
 		}
 	} else if g.travel.OrdinaryDestination != nil {
 		if x, y, visible := project(*g.travel.OrdinaryDestination); visible {
 			drawWaypointIcon(screen, presentation.Point{X: x, Y: y}, 7, p.amber, false)
+		} else {
+			drawMinimapDirection(screen, cx, cy, plotRadius-13, *g.travel.OrdinaryDestination, player, p.amber)
 		}
 	}
 	for _, marker := range g.personalMap.Markers {
@@ -266,4 +299,25 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 		}
 	}
 	drawTextCentered(screen, "850 GU", float64(cx), float64(cy-plotRadius+9), .52*responsiveTextScale(g.settings.TextScale, r.width, 300), p.muted)
+	if g.settings.ColorblindIndicators {
+		legendScale := .42 * responsiveTextScale(g.settings.TextScale, r.width, 300)
+		lines := minimapLegendLines(true, r.width-18, legendScale)
+		for i, line := range lines {
+			drawTextCentered(screen, line, float64(cx), float64(r.y+r.height-10-float32(len(lines)-1-i)*13), legendScale, p.text)
+		}
+	}
+}
+
+func drawMinimapDirection(screen *ebiten.Image, cx, cy, radius float32, target, player movement.Point, clr color.RGBA) {
+	dx, dy := target.X-player.X, target.Y-player.Y
+	length := math.Hypot(dx, dy)
+	if length <= 1e-6 {
+		return
+	}
+	ux, uy := float32(dx/length), float32(dy/length)
+	tipX, tipY := cx+ux*radius, cy+uy*radius
+	baseX, baseY := tipX-ux*12, tipY-uy*12
+	vector.StrokeLine(screen, cx, cy, baseX, baseY, 1.5, clr, true)
+	vector.StrokeLine(screen, tipX, tipY, baseX-uy*6, baseY+ux*6, 2, clr, true)
+	vector.StrokeLine(screen, tipX, tipY, baseX+uy*6, baseY-ux*6, 2, clr, true)
 }

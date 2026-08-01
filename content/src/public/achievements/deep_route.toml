@@ -1,0 +1,7 @@
+id = "deep_route"
+name = "Deep Route"
+description = "Survive a route into the deep radiation bands."
+icon = "images/achievements/deep_route.png"
+condition = "furthest_expedition"
+threshold = 20000
+title = "Deep Runner"

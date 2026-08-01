@@ -1,0 +1,7 @@
+id = "ten_losses"
+name = "Tenacious"
+description = "Return to the station after ten ship losses."
+icon = "images/achievements/ten_losses.png"
+condition = "deaths"
+threshold = 10
+title = "Tenacious"

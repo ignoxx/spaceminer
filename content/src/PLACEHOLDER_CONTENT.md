@@ -1,12 +1,10 @@
-# Provisional playable content tranche
+# Authored MVP content tranche
 
-Everything described here is placeholder content for engineering playtests.
-Names, copy, values, weights, unlocks, and presentation references require a
-designer review before release. Stable IDs may be retained if useful, but they
-do not imply approval of the current identity or balance.
+This directory records the authored MVP content snapshot. The IDs and rules
+are versioned with the public/server split and are safe to tune through the
+content review process without changing the accepted gameplay model.
 
-The tranche exists to exercise the accepted MVP loop without adding gameplay
-rules:
+The roster exercises the accepted MVP loop without adding gameplay rules:
 
 - `starter` is the balanced fallback and is vulnerable outside the safe belt.
 - `prototype_scout` prioritizes travel speed.
@@ -14,12 +12,18 @@ rules:
 - `prototype_deep_miner` prioritizes drill strength, mining speed, and radiation
   resistance.
 - Ship unlocks use existing achievement conditions and still require credits.
-- Five resources provide common income, biome identity, discoveries, and one
-  low-probability high-value result.
+- Twenty resources provide common income, biome identity, discoveries, and
+  progressively rarer deep-space results.
+- Ten ships reuse four source silhouettes while differentiating role, stats,
+  unlock path, palette variants, and insurance risk.
+- Fifteen asteroid families reuse the mineable artwork pool while varying
+  material identity, biome placement, palette, and hidden loot.
+- Twenty achievements provide multi-session exploration, collection, haul,
+  fleet, earnings, and recovery milestones.
 - Asteroid templates vary HP, resistance, and motion so ship tradeoffs are
   observable.
 
-Provisional invariants:
+Authored invariants:
 
 - No ship is best at every statistic.
 - The starter remains free, permanently available as the fallback, and fully
@@ -30,7 +34,7 @@ Provisional invariants:
 - Hidden loot probabilities remain under `content/src/server/`.
 - Missing art continues to use explicit development placeholders.
 
-Initial simulation-backed tuning:
+Simulation-backed tuning:
 
 - Harmful biomes deal 2.5 hull damage per second before resistance. At the
   original 5 damage per second, multiple otherwise-valid strategies either
@@ -38,9 +42,8 @@ Initial simulation-backed tuning:
 - Mining speeds are deliberately paced so mining remains observable beside
   travel time. The original values resolved most mining interactions in one to
   nine seconds.
-- These values are engineering playtest defaults, not designer-approved
-  balance. Re-run `cmd/sim` after changing them and review outcomes across all
-  ships and policies.
+- Re-run `cmd/sim` after changing them and review outcomes across the complete
+  ship roster and policy matrix.
 
 Human playtest corrections (2026-07-22):
 

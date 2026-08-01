@@ -35,6 +35,10 @@ func (r metricsRepository) ApplyPurchase(ctx context.Context, value persistence.
 	defer r.observed(time.Now())
 	return r.next.ApplyPurchase(ctx, value)
 }
+func (r metricsRepository) ApplyInsurance(ctx context.Context, value persistence.InsurancePurchase) (result persistence.InsurancePurchaseResult, err error) {
+	defer r.observed(time.Now())
+	return r.next.ApplyInsurance(ctx, value)
+}
 func (r metricsRepository) SaveExploration(ctx context.Context, value persistence.ExplorationUpdate) (err error) {
 	defer r.observed(time.Now())
 	return r.next.SaveExploration(ctx, value)

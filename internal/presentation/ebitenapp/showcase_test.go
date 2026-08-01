@@ -4,6 +4,7 @@ import (
 	"math"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -40,6 +41,20 @@ func TestShowcaseBiomeRingsGrowProgressivelyOutward(t *testing.T) {
 	}
 	if biomes[len(biomes)-1].MinDistance != biomes[len(biomes)-2].MaxDistance {
 		t.Fatalf("outer ring leaves a radial gap: %+v", biomes[len(biomes)-1])
+	}
+}
+
+func TestShowcaseFamilySelectorCoversEveryAuthoredFamily(t *testing.T) {
+	content := sessionContent{asteroidVisuals: map[string]string{
+		"umbra": "images/asteroids/asteroid_050.png", "cobalt": "images/asteroids/asteroid_021.png", "crystal": "images/asteroids/asteroid_2.png",
+	}}
+	got := showcaseFamilyIDs(content)
+	want := []string{"cobalt", "crystal", "umbra"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("showcase family IDs = %v, want %v", got, want)
+	}
+	if sorted := append([]string(nil), got...); !sort.StringsAreSorted(sorted) {
+		t.Fatalf("showcase family IDs are not stable: %v", got)
 	}
 }
 

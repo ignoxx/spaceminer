@@ -81,6 +81,28 @@ func TestAuthoredPlaceholderTrancheExercisesHorizontalProgression(t *testing.T) 
 	}
 }
 
+func TestAuthoredMVPContentTargetsHaveMeaningfulCoverage(t *testing.T) {
+	snapshot := loadAuthoredContent(t)
+	public := snapshot.Public()
+	if len(public.Ships) < 8 || len(public.Ships) > 12 {
+		t.Fatalf("authored MVP ship roster = %d, want 8–12", len(public.Ships))
+	}
+	if len(public.AsteroidFamilies) < 15 || len(public.AsteroidFamilies) > 25 {
+		t.Fatalf("authored asteroid family roster = %d, want 15–25", len(public.AsteroidFamilies))
+	}
+	if len(public.Resources) < 20 {
+		t.Fatalf("authored resource ecology = %d, want at least 20 credible discoveries", len(public.Resources))
+	}
+	if len(public.Achievements) < 20 {
+		t.Fatalf("authored achievement track = %d, want at least 20 milestones", len(public.Achievements))
+	}
+	for _, ship := range public.Ships {
+		if ship.ID != "starter" && len(ship.VisualVariations) < 2 {
+			t.Errorf("ship %q has %d visual variations, want at least 2", ship.ID, len(ship.VisualVariations))
+		}
+	}
+}
+
 func TestAuthoredProvisionalShipsUseRoleSpecificArtAndPalettes(t *testing.T) {
 	snapshot := loadAuthoredContent(t)
 	ships := make(map[string]Ship, len(snapshot.Public().Ships))
