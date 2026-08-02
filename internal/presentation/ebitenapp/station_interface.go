@@ -199,11 +199,11 @@ func (g *game) drawExpeditionSummary(screen *ebiten.Image, r rectangle, p uiPale
 	ship, _ := g.ship(v.ShipId)
 	balance, lifetime := v.Credits, v.LifetimeScore
 	accountStats, shipStats := v.AccountStatistics, v.ShipStatistics
-	progressValues := v.AchievementProgress
+	progressValues := g.expeditionSummaryAchievements()
 	if g.saleResult != nil && g.saleResult.Accepted {
 		balance, lifetime = g.saleResult.Credits, g.saleResult.LifetimeScore
 		if g.station != nil {
-			accountStats, progressValues = g.station.Statistics, g.station.AchievementProgress
+			accountStats = g.station.Statistics
 		}
 		if owned := g.ownedShip(v.ShipId); owned != nil {
 			shipStats = owned.Statistics
@@ -252,26 +252,34 @@ func (g *game) drawExpeditionSummary(screen *ebiten.Image, r rectangle, p uiPale
 		drawText(screen, fmt.Sprintf("Collection %d discovered", len(v.DiscoveryIds)), float64(leftViewport.x+8*u), float64(y+4*u), .92*s, p.muted)
 	}
 	x := r.x + r.width*.54
-	drawText(screen, "ACHIEVEMENT PROGRESS", float64(x), float64(r.y+236*u), .95*s, p.cyan)
-	ay := r.y + 268*u
-	rowStep := 30 * u
-	maxRows := max(1, int((r.y+r.height-58*u-ay)/rowStep))
-	for i, progress := range progressValues[:min(len(progressValues), maxRows)] {
-		definition, _ := g.achievement(progress.AchievementId)
-		state := fmt.Sprintf("%d / %d", progress.Current, progress.Threshold)
-		if progress.Earned {
-			state = "EARNED"
-		}
-		drawText(screen, elide(definition.Name+"  ·  "+state, 48), float64(x), float64(ay), s, p.text)
-		ay += rowStep
-		if i == maxRows-1 && len(progressValues) > maxRows {
-			drawText(screen, fmt.Sprintf("+%d more", len(progressValues)-maxRows), float64(x), float64(ay), .9*s, p.muted)
+	drawText(screen, "ACHIEVEMENT PROGRESS  ·  SCROLL", float64(x), float64(r.y+236*u), .95*s, p.cyan)
+	achievementViewport := summaryAchievementViewport(r, u)
+	rowStep := summaryAchievementRowStep(u)
+	g.achievementScroll.Set(summaryAchievementContentHeight(len(progressValues), u), achievementViewport.height)
+	drawUIViewport(screen, achievementViewport, g.achievementScroll, newUIViewportStyle(p))
+	ay := achievementViewport.y + 8*u - g.achievementScroll.Offset()
+	if len(progressValues) == 0 {
+		drawText(screen, "No achievement progress recorded", float64(achievementViewport.x+8*u), float64(ay+4*u), .9*s, p.muted)
+	} else {
+		for _, progress := range progressValues {
+			row := rectangle{x: achievementViewport.x, y: ay, width: achievementViewport.width - 12*u, height: rowStep}
+			if !uiRowVisible(row, achievementViewport) {
+				ay += rowStep
+				continue
+			}
+			definition, _ := g.achievement(progress.AchievementId)
+			state := fmt.Sprintf("%d / %d", progress.Current, progress.Threshold)
+			if progress.Earned {
+				state = "EARNED"
+			}
+			drawText(screen, elide(definition.Name+"  ·  "+state, 48), float64(achievementViewport.x+8*u), float64(ay+4*u), s, p.text)
+			ay += rowStep
 		}
 	}
 	if g.saleResult != nil && g.saleResult.Accepted {
-		drawText(screen, fmt.Sprintf("SALE  +%d credits   BALANCE %d   LIFETIME %d", g.saleResult.CreditsEarned, g.saleResult.Credits, g.saleResult.LifetimeScore), float64(x), float64(ay+16*u), 1.0*s, p.cyan)
+		drawText(screen, fmt.Sprintf("SALE  +%d credits   BALANCE %d   LIFETIME %d", g.saleResult.CreditsEarned, g.saleResult.Credits, g.saleResult.LifetimeScore), float64(achievementViewport.x), float64(r.y+r.height-38*u), .82*s, p.cyan)
 	}
-	if g.summaryScroll.NeedsScroll() {
+	if g.summaryScroll.NeedsScroll() || g.achievementScroll.NeedsScroll() {
 		drawText(screen, "WHEEL / PAGE UP · PAGE DOWN TO SCROLL", float64(r.x), float64(r.y+r.height-34*u), .72*s, p.muted)
 	}
 	drawText(screen, "Reopening this record is read-only; rewards are applied only by authoritative sale/progression operations.", float64(r.x), float64(r.y+r.height-14*u), .78*s, p.muted)
@@ -505,10 +513,28 @@ func summaryLeftViewport(r rectangle, u float32) rectangle {
 	return rectangle{x: r.x, y: r.y + 264*u, width: r.width * .48, height: max(48*u, r.height-316*u)}
 }
 
+func summaryAchievementViewport(r rectangle, u float32) rectangle {
+	return rectangle{x: r.x + r.width*.52, y: r.y + 264*u, width: r.width * .48, height: max(48*u, r.height-316*u)}
+}
+
 func summaryScrollViewport(r rectangle) rectangle {
 	body := returnSummaryBodyRect(r)
 	u := min(body.width/1052, body.height/590)
 	return summaryLeftViewport(body, u)
+}
+
+func summaryAchievementScrollViewport(r rectangle) rectangle {
+	body := returnSummaryBodyRect(r)
+	u := min(body.width/1052, body.height/590)
+	return summaryAchievementViewport(body, u)
+}
+
+func summaryAchievementRowStep(u float32) float32 {
+	return 30 * u
+}
+
+func summaryAchievementContentHeight(count int, u float32) float32 {
+	return 16*u + float32(max(1, count))*summaryAchievementRowStep(u)
 }
 
 func journalRowVisible(row, viewport rectangle) bool {
@@ -575,6 +601,27 @@ func (g *game) refreshSummaryScrollState(r rectangle) {
 		rows++
 	}
 	g.summaryScroll.Set(float32(max(1, rows))*28*u+12*u, viewport.height)
+	g.achievementScroll.Set(summaryAchievementContentHeight(len(g.expeditionSummaryAchievements()), u), summaryAchievementScrollViewport(r).height)
+}
+
+func (g *game) expeditionSummaryAchievements() []*spaceminerpb.AchievementProgress {
+	if g.expeditionSummary == nil {
+		return nil
+	}
+	if g.saleResult != nil && g.saleResult.Accepted && g.station != nil {
+		return g.station.AchievementProgress
+	}
+	return g.expeditionSummary.AchievementProgress
+}
+
+func (g *game) summaryScrollAt(r rectangle, x, y float32) *scrollState {
+	if summaryScrollViewport(r).contains(x, y) {
+		return &g.summaryScroll
+	}
+	if summaryAchievementScrollViewport(r).contains(x, y) {
+		return &g.achievementScroll
+	}
+	return nil
 }
 
 func (g *game) stationScrollAt(r rectangle, x, y float32) *scrollState {

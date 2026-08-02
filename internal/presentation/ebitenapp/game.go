@@ -112,6 +112,7 @@ type game struct {
 	stationShipCursorID       string
 	cargoScroll               scrollState
 	summaryScroll             scrollState
+	achievementScroll         scrollState
 	collectionScroll          scrollState
 	journalScroll             scrollState
 	controlsScroll            scrollState
@@ -673,17 +674,35 @@ input:
 			panel := layoutFor(g.width, g.height, g.settings.UIScale).Station
 			g.refreshSummaryScrollState(panel)
 			x, y := g.cursorPosition()
-			if summaryScrollViewport(panel).contains(float32(x), float32(y)) {
-				g.summaryScroll.Scroll(-float32(wheelY) * 42)
+			if state := g.summaryScrollAt(panel, float32(x), float32(y)); state != nil {
+				state.Scroll(-float32(wheelY) * 42)
 			}
 			return nil
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) || inpututil.IsKeyJustPressed(ebiten.KeyUp) {
-			g.summaryScroll.Page(-1)
+			panel := layoutFor(g.width, g.height, g.settings.UIScale).Station
+			x, y := g.cursorPosition()
+			state := g.summaryScrollAt(panel, float32(x), float32(y))
+			if state == nil {
+				state = &g.achievementScroll
+				if !state.NeedsScroll() {
+					state = &g.summaryScroll
+				}
+			}
+			state.Page(-1)
 			return nil
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) || inpututil.IsKeyJustPressed(ebiten.KeyDown) {
-			g.summaryScroll.Page(1)
+			panel := layoutFor(g.width, g.height, g.settings.UIScale).Station
+			x, y := g.cursorPosition()
+			state := g.summaryScrollAt(panel, float32(x), float32(y))
+			if state == nil {
+				state = &g.achievementScroll
+				if !state.NeedsScroll() {
+					state = &g.summaryScroll
+				}
+			}
+			state.Page(1)
 			return nil
 		}
 	}

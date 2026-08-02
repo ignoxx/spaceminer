@@ -623,6 +623,33 @@ func TestReturnSummaryCanKeepFlyingWithoutOpeningStation(t *testing.T) {
 	}
 }
 
+func TestReturnSummaryAchievementProgressUsesDedicatedScrollableViewport(t *testing.T) {
+	progress := make([]*spaceminerpb.AchievementProgress, 14)
+	for i := range progress {
+		progress[i] = &spaceminerpb.AchievementProgress{AchievementId: fmt.Sprintf("achievement-%d", i), Current: uint64(i), Threshold: 20}
+	}
+	g := &game{
+		settings:          DefaultSettings(),
+		expeditionSummary: &spaceminerpb.ExpeditionSummary{AchievementProgress: progress},
+	}
+	layout := layoutFor(1280, 720, g.settings.UIScale)
+	g.refreshSummaryScrollState(layout.Station)
+	if !g.achievementScroll.NeedsScroll() {
+		t.Fatal("achievement progress did not report overflow")
+	}
+	if g.summaryScroll.NeedsScroll() {
+		t.Fatal("cargo summary unexpectedly overflowed with no returned cargo")
+	}
+	viewport := summaryAchievementScrollViewport(layout.Station)
+	if got := g.summaryScrollAt(layout.Station, viewport.x+viewport.width/2, viewport.y+viewport.height/2); got != &g.achievementScroll {
+		t.Fatal("summary input did not route the achievement viewport to its own scroll state")
+	}
+	g.achievementScroll.Page(1)
+	if g.achievementScroll.Offset() <= 0 {
+		t.Fatal("achievement page down did not reveal additional progress rows")
+	}
+}
+
 func TestDuplicateExpeditionSummaryDoesNotReopenDismissedModal(t *testing.T) {
 	g := &game{station: &spaceminerpb.StationState{Docked: true}}
 	summary := &spaceminerpb.ExpeditionSummary{Id: "expedition:8", ExpeditionNumber: 8}
