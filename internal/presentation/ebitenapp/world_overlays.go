@@ -12,43 +12,51 @@ import (
 
 const HullCrisisShaderPath = "shaders/hull_crisis.kage"
 
-func (g *game) drawHullCrisis(screen *ebiten.Image, p uiPalette, now time.Time) {
+func hullCrisisPanelRect(width, height int) rectangle {
+	panelWidth := min(float32(520), max(float32(300), float32(width)-32))
+	panelHeight := float32(82)
+	return rectangle{
+		x:      (float32(width) - panelWidth) / 2,
+		y:      max(float32(16), min(float32(28), float32(height)*.04)),
+		width:  panelWidth,
+		height: panelHeight,
+	}
+}
+
+func hullCrisisCopy(stage int, radiation bool) (headline, detail string) {
+	critical := stage >= 3
+	if radiation {
+		if critical {
+			return "RADIATION CRITICAL", "Hull is draining · turn toward the SAFE BELT"
+		}
+		return "RADIATION WARNING", "Hull is taking damage · turn toward the SAFE BELT"
+	}
+	if critical {
+		return "HULL CRITICAL", "Integrity is failing · return to the station"
+	}
+	return "HULL WARNING", "Integrity is falling · return to the station"
+}
+
+func (g *game) drawHullCrisis(screen *ebiten.Image, p uiPalette) {
 	stage := g.hullCrisis.Stage
-	failureAlpha := g.hullCrisis.failureAlpha(now)
-	if stage == 0 && failureAlpha <= 0 {
+	if stage == 0 || g.hasFocusedUI() {
 		return
 	}
-	shader := g.assets.shader(HullCrisisShaderPath)
-	if shader != nil {
-		elapsed := float32(g.effectTime)
-		reduced := float32(0)
-		if g.settings.ReducedEffects {
-			elapsed = 0
-			reduced = 1
-		}
-		severity := float32(stage)
-		if failureAlpha > 0 {
-			severity = 4
-		}
-		op := &ebiten.DrawRectShaderOptions{Uniforms: map[string]any{
-			"Resolution":     []float32{float32(g.width), float32(g.height)},
-			"Time":           elapsed,
-			"Severity":       severity,
-			"ReducedEffects": reduced,
-		}}
-		screen.DrawRectShader(g.width, g.height, shader, op)
+	alert := hullCrisisPanelRect(g.width, g.height)
+	fill := p.panel
+	fill.A = 242
+	drawUIPanel(screen, alert, uiPanelStyle{Fill: fill, Stroke: p.amber, StrokeWidth: 2})
+	radiation := g.mining != nil && g.mining.RadiationExposure > g.shipRadiationResistance()
+	headline, detail := hullCrisisCopy(stage, radiation)
+	scale := responsiveTextScale(g.settings.TextScale, alert.width, 520)
+	drawText(screen, headline, float64(alert.x+16), float64(alert.y+13), .86*scale, p.amber)
+	drawText(screen, detail, float64(alert.x+16), float64(alert.y+39), .64*scale, p.text)
+	fraction := float32(0)
+	if g.mining != nil && g.mining.MaxHull > 0 {
+		fraction = hudFraction(g.mining.Hull, g.mining.MaxHull)
 	}
-	if failureAlpha <= 0 {
-		return
-	}
-	veil := color.RGBA{A: uint8(170 * failureAlpha)}
-	vector.FillRect(screen, 0, 0, float32(g.width), float32(g.height), veil, false)
-	red := color.RGBA{R: 255, G: 72, B: 46, A: uint8(255 * failureAlpha)}
-	text := color.RGBA{R: 244, G: 234, B: 226, A: uint8(255 * failureAlpha)}
-	cx, cy := float64(g.width)/2, float64(g.height)*.42
-	drawTextCentered(screen, "HULL FAILURE", cx, cy, 2.7*g.settings.TextScale, text)
-	drawTextCentered(screen, "EMERGENCY RECOVERY LINK ACTIVE", cx, cy+58, 1.0*g.settings.TextScale, red)
-	vector.StrokeLine(screen, float32(cx)-210, float32(cy)+92, float32(cx)+210, float32(cy)+92, 2, red, true)
+	drawBar(screen, alert.x+16, alert.y+64, min(float32(170), alert.width*.38), 7, fraction, p.amber, p.cyanSoft)
+	drawTextRight(screen, fmt.Sprintf("HULL %.0f%%", fraction*100), float64(alert.x+alert.width-16), float64(alert.y+58), .58*scale, p.muted)
 }
 
 func (g *game) drawBiomeIntro(screen *ebiten.Image, p uiPalette, now time.Time) {

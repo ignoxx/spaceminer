@@ -87,6 +87,85 @@ type backgroundMotionState struct {
 	lastUpdate time.Time
 }
 
+const backgroundContinuityDuration = 900 * time.Millisecond
+
+type backgroundContinuityState struct {
+	ready    bool
+	previous backgroundTransition
+	active   bool
+	from     backgroundTransition
+	to       backgroundTransition
+	started  time.Time
+}
+
+func backgroundTransitionIdentityChanged(from, to backgroundTransition) bool {
+	if math.Abs(float64(from.palette.mode-to.palette.mode)) > .49 {
+		return true
+	}
+	return math.Abs(float64(from.palette.seed-to.palette.seed)) > .06
+}
+
+func blendBackgroundContinuity(from, to backgroundTransition, progress float32) backgroundTransition {
+	progress = min(1, max(0, progress))
+	if progress >= 1 {
+		return to
+	}
+	result := from
+	const fadeOut = float32(.36)
+	const fadeIn = float32(.64)
+	switch {
+	case progress < fadeOut:
+		result.environmentAlpha = from.environmentAlpha * (1 - smoothUnit(progress/fadeOut))
+	case progress < fadeIn:
+		result.environmentAlpha = 0
+		result.palette = from.palette
+	default:
+		result = to
+		result.environmentAlpha = to.environmentAlpha * smoothUnit((progress-fadeIn)/(1-fadeIn))
+	}
+	// A state correction that skips the authored corridor still gets a short,
+	// restrained FTL bridge. The bridge peaks while the old and new skies are
+	// both hidden, so a discrete biome grammar can never flash through.
+	bridge := smoothUnit(4 * progress * (1 - progress))
+	result.ftlIntensity = max(result.ftlIntensity, .34*bridge)
+	if result.ftlIntensity > .01 && math.Hypot(float64(result.travelDirection[0]), float64(result.travelDirection[1])) <= .01 {
+		result.travelDirection = [2]float32{1, 0}
+	}
+	if bridge > .01 && math.Abs(float64(result.flow)) <= .01 {
+		result.flow = 1
+	}
+	return result
+}
+
+func (g *game) stabilizeBackgroundTransition(next backgroundTransition, now time.Time) backgroundTransition {
+	state := &g.backgroundContinuity
+	if !state.ready {
+		state.ready = true
+		state.previous = next
+		return next
+	}
+	if state.active {
+		progress := float32(now.Sub(state.started).Seconds() / backgroundContinuityDuration.Seconds())
+		if progress >= 1 {
+			state.active = false
+			state.previous = state.to
+			return state.to
+		}
+		result := blendBackgroundContinuity(state.from, state.to, progress)
+		state.previous = result
+		return result
+	}
+	if state.previous.environmentAlpha > .2 && next.environmentAlpha > .2 && backgroundTransitionIdentityChanged(state.previous, next) {
+		state.active = true
+		state.from, state.to, state.started = state.previous, next, now
+		result := blendBackgroundContinuity(state.from, state.to, 0)
+		state.previous = result
+		return result
+	}
+	state.previous = next
+	return next
+}
+
 func (g *game) updateWorldPresentation(now time.Time) {
 	flight := g.flights[g.playerShipID]
 	if flight == nil {
@@ -134,7 +213,7 @@ func (g *game) backgroundTransitionFor(position, velocity movement.Point, now ti
 	radius := math.Hypot(dx, dy)
 	if radius < 1 || base.ftlIntensity <= 0 {
 		g.backgroundMotion.flow = approachRate(g.backgroundMotion.flow, 0, now, &g.backgroundMotion.lastUpdate, 2.2)
-		return base
+		return g.stabilizeBackgroundTransition(base, now)
 	}
 	radialX, radialY := dx/radius, dy/radius
 	radialSpeed := velocity.X*radialX + velocity.Y*radialY
@@ -163,7 +242,7 @@ func (g *game) backgroundTransitionFor(position, velocity movement.Point, now ti
 	base.ftlIntensity *= float32(math.Abs(float64(g.backgroundMotion.flow))) * .58
 	base.travelDirection = [2]float32{float32(radialX), float32(radialY)}
 	base.flow = g.backgroundMotion.flow
-	return base
+	return g.stabilizeBackgroundTransition(base, now)
 }
 
 func approach(current, target float32, now time.Time, previous *time.Time) float32 {

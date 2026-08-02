@@ -156,6 +156,7 @@ type game struct {
 	lastBiomeIntros           map[string]time.Time
 	hullCrisis                hullCrisisState
 	backgroundMotion          backgroundMotionState
+	backgroundContinuity      backgroundContinuityState
 	worldTransition           backgroundTransition
 	debugUI                   debugui.DebugUI
 	settings                  Settings
@@ -521,9 +522,22 @@ func (g *game) Update() error {
 input:
 	if g.deathNoticeOpen {
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-			g.deathNoticeOpen = false
-			g.openStationWorkspace()
-			g.stationTab = 1
+			g.dismissDeathNotice()
+			return nil
+		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeySpace) {
+			g.dismissDeathNotice()
+			return nil
+		}
+		// The death modal owns pointer input before the general UI router. The
+		// old early return below made the button's click handler unreachable, so
+		// the screen looked actionable but could only be escaped with a key.
+		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) || inpututil.IsMouseButtonJustReleased(ebiten.MouseButtonLeft) {
+			// There is one safe recovery action on this screen. Accepting any
+			// pointer edge makes the recovery surface forgiving even when a
+			// window reports a slightly different logical coordinate space.
+			x, y := g.cursorPosition()
+			return g.handleDeathNoticeClick(float32(x), float32(y), layoutFor(g.width, g.height, g.settings.UIScale))
 		}
 		return nil
 	}
@@ -547,7 +561,7 @@ input:
 		return nil
 	}
 	if g.controlsOpen {
-		x, y := ebiten.CursorPosition()
+		x, y := g.cursorPosition()
 		layout := layoutFor(g.width, g.height, g.settings.UIScale)
 		if _, wheelY := ebiten.Wheel(); wheelY != 0 {
 			if controlsViewport(layout.Controls).contains(float32(x), float32(y)) {
@@ -581,7 +595,7 @@ input:
 			g.zoomWorldMap(math.Pow(.84, wheelY))
 		}
 		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-			x, y := ebiten.CursorPosition()
+			x, y := g.cursorPosition()
 			if layoutFor(g.width, g.height, g.settings.UIScale).MapButton.contains(float32(x), float32(y)) {
 				g.worldMapOpen = false
 				return nil
@@ -608,7 +622,7 @@ input:
 		// Station lists consume scroll input only inside their shared viewport.
 		// This keeps the same pointer semantics for cargo, collection, and the
 		// journal while leaving title rows clickable below.
-		x, y := ebiten.CursorPosition()
+		x, y := g.cursorPosition()
 		layout := layoutFor(g.width, g.height, g.settings.UIScale)
 		g.refreshStationScrollState(layout.Station)
 		if _, wheelY := ebiten.Wheel(); wheelY != 0 {
@@ -635,7 +649,7 @@ input:
 		}
 	}
 	if g.stationOpen && g.stationTab == 0 {
-		x, y := ebiten.CursorPosition()
+		x, y := g.cursorPosition()
 		layout := layoutFor(g.width, g.height, g.settings.UIScale)
 		g.refreshStationScrollState(layout.Station)
 		if _, wheelY := ebiten.Wheel(); wheelY != 0 {
@@ -658,7 +672,7 @@ input:
 		if wheelY != 0 {
 			panel := layoutFor(g.width, g.height, g.settings.UIScale).Station
 			g.refreshSummaryScrollState(panel)
-			x, y := ebiten.CursorPosition()
+			x, y := g.cursorPosition()
 			if summaryScrollViewport(panel).contains(float32(x), float32(y)) {
 				g.summaryScroll.Scroll(-float32(wheelY) * 42)
 			}
@@ -753,7 +767,7 @@ input:
 			return err
 		}
 	}
-	x, y := ebiten.CursorPosition()
+	x, y := g.cursorPosition()
 	return g.updatePointer(
 		now,
 		x,
@@ -761,6 +775,24 @@ input:
 		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft),
 		ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft),
 	)
+}
+
+// cursorPosition keeps input in the same coordinate space as Layout and Draw.
+// On macOS Retina windows Ebiten can report the pointer in window pixels while
+// the game canvas is laid out in logical pixels; routing the raw value directly
+// makes a button look clickable while its hit box is displaced. When both
+// spaces already match this is an inexpensive identity mapping.
+func (g *game) cursorPosition() (int, int) {
+	x, y := ebiten.CursorPosition()
+	windowWidth, windowHeight := ebiten.WindowSize()
+	if windowWidth <= 0 || windowHeight <= 0 || g.width <= 0 || g.height <= 0 {
+		return x, y
+	}
+	if windowWidth == g.width && windowHeight == g.height {
+		return x, y
+	}
+	return int(math.Round(float64(x) * float64(g.width) / float64(windowWidth))),
+		int(math.Round(float64(y) * float64(g.height) / float64(windowHeight)))
 }
 
 func (g *game) updateChatInput() error {
@@ -2391,7 +2423,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 	uiStarted := time.Now()
 	g.drawInterface(screen, palette, now, position, biome)
 	g.drawBiomeIntro(screen, palette, now)
-	g.drawHullCrisis(screen, palette, now)
+	g.drawHullCrisis(screen, palette)
 	if g.settings.Diagnostics {
 		g.debugUI.Draw(screen)
 	}

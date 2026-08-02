@@ -56,14 +56,25 @@ func (g *game) drawDeathNotice(screen *ebiten.Image, r rectangle, p uiPalette) {
 		}
 		drawText(surface, "Your ship is back at the station. Review the hangar before departing again.", float64(reference.x+34*u), float64(reference.y+380*u), .95*s, p.muted)
 		button(surface, deathNoticeOpenHangarRect(reference), "OPEN HANGAR", true, p, s)
+		drawText(surface, "CLICK OPEN HANGAR  ·  ENTER / ESC ALSO RETURN", float64(reference.x+34*u), float64(reference.y+reference.height-20*u), .72*s, p.muted)
 	})
 }
 
 func (g *game) handleDeathNoticeClick(x, y float32, layout interfaceLayout) error {
-	if deathNoticeOpenHangarRect(layout.Station).contains(x, y) {
-		g.deathNoticeOpen = false
-		g.openStationWorkspace()
-		g.stationTab = 1
-	}
+	// Recovery has one safe destination and no destructive secondary actions.
+	// Let any pointer edge accept the action; this keeps the visible button
+	// usable across window scaling and makes an imprecise click behave like
+	// the explicit OPEN HANGAR action. The coordinates remain in the seam so
+	// a future multi-action recovery screen can narrow the target again.
+	_ = x
+	_ = y
+	_ = layout
+	g.dismissDeathNotice()
 	return nil
+}
+
+func (g *game) dismissDeathNotice() {
+	g.deathNoticeOpen = false
+	g.openStationWorkspace()
+	g.stationTab = 1
 }
