@@ -611,6 +611,18 @@ func TestReturnedExpeditionOpensOpaqueSummaryAtSupportedSizes(t *testing.T) {
 	}
 }
 
+func TestReturnSummaryCanKeepFlyingWithoutOpeningStation(t *testing.T) {
+	g := &game{settings: DefaultSettings(), station: &spaceminerpb.StationState{Docked: true}, returnSummaryOpen: true}
+	layout := layoutFor(1280, 720, g.settings.UIScale)
+	button := returnSummaryContinueRect(layout.Station)
+	if err := g.handleReturnSummaryClick(button.x+button.width/2, button.y+button.height/2, layout); err != nil {
+		t.Fatalf("keep flying click error = %v", err)
+	}
+	if g.returnSummaryOpen || g.stationOpen {
+		t.Fatalf("keep flying left summary/workspace open: summary=%v station=%v", g.returnSummaryOpen, g.stationOpen)
+	}
+}
+
 func TestDuplicateExpeditionSummaryDoesNotReopenDismissedModal(t *testing.T) {
 	g := &game{station: &spaceminerpb.StationState{Docked: true}}
 	summary := &spaceminerpb.ExpeditionSummary{Id: "expedition:8", ExpeditionNumber: 8}

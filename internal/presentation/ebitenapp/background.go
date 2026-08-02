@@ -337,10 +337,35 @@ func (g *game) drawWorldVignette(screen *ebiten.Image) {
 		return
 	}
 	w, h := screen.Bounds().Dx(), screen.Bounds().Dy()
+	elapsed := float32(g.effectTime)
+	reducedEffects := float32(0)
+	if g.settings.ReducedEffects {
+		elapsed = 0
+		reducedEffects = 1
+	}
+	radiationDamage, radiationSeverity := float32(0), float32(0)
+	if g.mining != nil {
+		radiationDamage, radiationSeverity = radiationVignetteState(g.mining.RadiationExposure, g.shipRadiationResistance(), g.mining.Hull, g.mining.MaxHull)
+	}
 	op := &ebiten.DrawRectShaderOptions{Uniforms: map[string]any{
-		"Resolution": []float32{float32(w), float32(h)},
+		"Resolution":        []float32{float32(w), float32(h)},
+		"Time":              elapsed,
+		"RadiationDamage":   radiationDamage,
+		"RadiationSeverity": radiationSeverity,
+		"ReducedEffects":    reducedEffects,
 	}}
 	screen.DrawRectShader(w, h, shader, op)
+}
+
+func radiationVignetteState(exposure, resistance, hull, maximum float64) (damage, severity float32) {
+	if exposure <= resistance {
+		return 0, 0
+	}
+	severity = .25 + min(float32(.5), float32(max(0, exposure-resistance)/4))
+	if maximum > 0 {
+		severity = max(severity, float32(1-hull/maximum))
+	}
+	return 1, min(1, severity)
 }
 
 // drawForegroundSpaceVeil is a separate transparent pass intended to run

@@ -80,6 +80,7 @@ func (g *game) drawReturnSummary(screen *ebiten.Image, r rectangle, p uiPalette)
 		g.drawExpeditionSummary(surface, body, p)
 		canSell := g.station != nil && g.station.Docked && g.cargo != nil && len(g.cargo.Items) > 0 && !g.salePending
 		button(surface, returnSummarySellRect(reference), "SELL CARGO", canSell, p, s)
+		button(surface, returnSummaryContinueRect(reference), "KEEP FLYING", true, p, s)
 		button(surface, returnSummaryEnterRect(reference), "ENTER STATION", g.station != nil && g.station.Docked, p, s)
 		if g.salePending {
 			drawText(surface, "SALE PENDING…", float64(32*u), float64(reference.height-26*u), .86*s, p.amber)
@@ -95,6 +96,11 @@ func returnSummaryBodyRect(r rectangle) rectangle {
 func returnSummarySellRect(r rectangle) rectangle {
 	u := min(r.width/980, r.height/690)
 	return rectangle{x: r.x + 32*u, y: r.y + r.height - 82*u, width: 270 * u, height: 48 * u}
+}
+
+func returnSummaryContinueRect(r rectangle) rectangle {
+	u := min(r.width/980, r.height/690)
+	return rectangle{x: r.x + r.width/2 - 100*u, y: r.y + r.height - 82*u, width: 200 * u, height: 48 * u}
 }
 
 func returnSummaryEnterRect(r rectangle) rectangle {

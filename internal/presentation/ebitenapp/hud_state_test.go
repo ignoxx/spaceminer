@@ -41,12 +41,26 @@ func TestHullWarningStagesEscalateAtAuthoredFractions(t *testing.T) {
 
 func TestHullCrisisCopyExplainsRadiationActionWithoutAFullScreenAlarm(t *testing.T) {
 	headline, detail := hullCrisisCopy(3, true)
-	if headline != "RADIATION CRITICAL" || detail != "Hull is draining · turn toward the SAFE BELT" {
+	if headline != "RADIATION CRITICAL" || detail != "Hull draining · turn toward SAFE BELT" {
 		t.Fatalf("radiation critical copy = %q / %q", headline, detail)
 	}
 	headline, detail = hullCrisisCopy(2, false)
-	if headline != "HULL WARNING" || detail != "Integrity is falling · return to the station" {
+	if headline != "HULL WARNING" || detail != "Integrity falling · return to station" {
 		t.Fatalf("generic hull warning copy = %q / %q", headline, detail)
+	}
+}
+
+func TestRadiationVignetteOnlyActivatesWhenExposureExceedsResistance(t *testing.T) {
+	if damage, severity := radiationVignetteState(2, 2, 90, 90); damage != 0 || severity != 0 {
+		t.Fatalf("shielded vignette = %.2f / %.2f, want inactive", damage, severity)
+	}
+	damage, warningSeverity := radiationVignetteState(2.5, 2, 90, 90)
+	if damage != 1 || warningSeverity <= 0 {
+		t.Fatalf("radiation warning vignette = %.2f / %.2f, want active", damage, warningSeverity)
+	}
+	_, criticalSeverity := radiationVignetteState(2.5, 2, 5, 90)
+	if criticalSeverity <= warningSeverity {
+		t.Fatalf("low-hull radiation did not intensify vignette: warning=%.2f critical=%.2f", warningSeverity, criticalSeverity)
 	}
 }
 

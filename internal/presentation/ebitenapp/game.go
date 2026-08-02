@@ -699,7 +699,7 @@ input:
 		return nil
 	}
 	if g.returnSummaryOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		g.enterStationFromSummary()
+		g.dismissReturnSummary()
 		return nil
 	}
 	if g.stationOpen && inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
@@ -1635,8 +1635,17 @@ func (g *game) enterStationFromSummary() {
 	g.stationTab = 0
 }
 
+func (g *game) dismissReturnSummary() {
+	g.returnSummaryOpen = false
+	g.stationOpen = false
+}
+
 func (g *game) handleReturnSummaryClick(x, y float32, layout interfaceLayout) error {
 	r := layout.Station
+	if returnSummaryContinueRect(r).contains(x, y) {
+		g.dismissReturnSummary()
+		return nil
+	}
 	if returnSummaryEnterRect(r).contains(x, y) {
 		g.enterStationFromSummary()
 		return nil

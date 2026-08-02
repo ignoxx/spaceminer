@@ -3,6 +3,10 @@
 package main
 
 var Resolution vec2
+var Time float
+var RadiationDamage float
+var RadiationSeverity float
+var ReducedEffects float
 
 func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	uv := (dstPos.xy-Resolution*0.5) / max(Resolution.y, 1.0)
@@ -10,5 +14,18 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	edge := smoothstep(0.20, 0.79, distance)
 	edge = pow(edge, 1.26)
 	corner := smoothstep(0.56, 0.93, distance)
-	return vec4(0.0, 0.0, 0.0, clamp(edge*0.54+corner*0.10, 0.0, 0.64))
+	baseAlpha := clamp(edge*0.62+corner*0.13, 0.0, 0.72)
+	tint := vec3(0.0)
+	alpha := baseAlpha
+	if RadiationDamage > 0.5 {
+		pulse := 1.0
+		if ReducedEffects < 0.5 {
+			pulse = 0.84 + 0.16*sin(Time*(1.65+RadiationSeverity*0.85))
+		}
+		redMask := edge*(1.0-corner*0.68)
+		redLevel := clamp(0.24+RadiationSeverity*0.16+(pulse-0.84)*0.45, 0.0, 0.58)
+		tint = vec3(0.65, 0.01, 0.005)*redMask*redLevel
+		alpha = baseAlpha*(0.60+RadiationSeverity*0.08)
+	}
+	return vec4(tint, clamp(alpha, 0.0, 0.72))
 }
