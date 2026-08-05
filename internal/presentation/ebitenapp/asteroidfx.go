@@ -369,6 +369,7 @@ func (r *assetRuntime) asteroidShaderUniforms(familyID, biomeID string, appearan
 		"BaseColor": palette.base, "LightColor": palette.light,
 		"RimColor": palette.rim, "ShadowColor": palette.shadow, "AccentColor": palette.accent,
 		"FeatureMode": palette.featureMode, "Appearance": appearance,
+		"GlowOnly": float32(0), "GlowColor": [3]float32{}, "GlowStrength": float32(0),
 	}
 	r.asteroidUniforms[key] = uniforms
 	return uniforms
@@ -418,6 +419,43 @@ func (g *game) drawAsteroidAsset(screen *ebiten.Image, at presentation.Point, si
 	op.GeoM.Scale(scale, scale)
 	op.GeoM.Translate(float64(at.X), float64(at.Y))
 	screen.DrawImage(surface, op)
+	return true
+}
+
+// drawAsteroidGlowAsset renders the same authored alpha silhouette through the
+// asteroid shader's halo branch. The halo is therefore irregular with the
+// rock, and never a transparent quad around it.
+func (g *game) drawAsteroidGlowAsset(screen *ebiten.Image, at presentation.Point, size float32, authored, familyID, biomeID string, visualHash uint32, intensity float32) bool {
+	logicalAsset := asteroidVisualForHash(visualHash, authored)
+	base := g.assets.image(logicalAsset)
+	shader := g.assets.shader(AsteroidShaderPath)
+	if base == nil || shader == nil {
+		return false
+	}
+	bounds := base.Bounds()
+	palette := asteroidPaletteFor(familyID, biomeID)
+	baseUniforms := g.assets.asteroidShaderUniforms(familyID, biomeID, 0)
+	uniforms := make(map[string]any, len(baseUniforms)+3)
+	for key, value := range baseUniforms {
+		uniforms[key] = value
+	}
+	red, green, blue := asteroidGlowColor(familyID, biomeID)
+	uniforms["GlowOnly"] = float32(1)
+	uniforms["GlowColor"] = [3]float32{red, green, blue}
+	uniforms["GlowStrength"] = intensity
+	uniforms["BaseColor"] = palette.base
+	op := &ebiten.DrawRectShaderOptions{Uniforms: uniforms, Blend: ebiten.BlendLighter}
+	op.Images[0] = base
+	if normal := g.assets.image(normalMapPath(logicalAsset)); normal != nil {
+		op.Images[1] = normal
+	}
+	scale := float64(size) / float64(max(bounds.Dx(), bounds.Dy()))
+	angle := float64(visualHash%6283) / 1000
+	op.GeoM.Translate(-float64(bounds.Dx())/2, -float64(bounds.Dy())/2)
+	op.GeoM.Rotate(angle)
+	op.GeoM.Scale(scale, scale)
+	op.GeoM.Translate(float64(at.X), float64(at.Y))
+	screen.DrawRectShader(bounds.Dx(), bounds.Dy(), shader, op)
 	return true
 }
 

@@ -19,12 +19,12 @@ import (
 
 func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, position movement.Point, biome session.BiomeDefinition) {
 	l := layoutFor(g.width, g.height, g.settings.UIScale)
-	// The console is one composed flight instrument: the radar is its visual
-	// centre and the essential ship state wraps around it.
-	g.drawMinimap(screen, l.Minimap, p, position)
-	g.drawStatus(screen, l.Console, p, position, biome)
+	// The bottom console owns the only live navigation scope. Its side rails
+	// carry essential ship and expedition state without competing with the
+	// world or creating a second minimap elsewhere on the flight HUD.
+	g.drawBottomFlightConsole(screen, l.FlightConsole, p, now, position, biome)
 	if label, available := g.stationAccess(); available && !g.stationOpen && !g.worldMapOpen && !g.returnSummaryOpen {
-		drawTextCentered(screen, label, float64(l.Console.x+l.Console.width/2), float64(l.Console.y-18), .58*responsiveTextScale(g.settings.TextScale, l.Console.width, 900), p.cyan)
+		drawTextCentered(screen, label, float64(l.FlightConsole.Bounds.x+l.FlightConsole.Bounds.width/2), float64(l.FlightConsole.Bounds.y-18), .58*responsiveTextScale(g.settings.TextScale, l.FlightConsole.Bounds.width, 900), p.cyan)
 	}
 	if panelExpanded(g.settings, "chat") {
 		g.drawChatPanel(screen, l.Chat, p)
@@ -63,7 +63,9 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 
 func drawConsolePanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 	fill := p.panel
-	fill.A = 218
+	fill.A = 164
+	stroke := p.cyanSoft
+	stroke.A = 150
 	cut := min(float32(18), r.width*.05)
 	fillHUDPolygon(screen, []presentation.Point{
 		{X: r.x + cut, Y: r.y},
@@ -72,9 +74,9 @@ func drawConsolePanel(screen *ebiten.Image, r rectangle, p uiPalette) {
 		{X: r.x + r.width - cut, Y: r.y + r.height},
 		{X: r.x, Y: r.y + r.height},
 		{X: r.x, Y: r.y + cut},
-	}, fill, p.cyanSoft)
-	vector.FillRect(screen, r.x, r.y+cut, 3, r.height-cut*2, p.cyanSoft, false)
-	vector.StrokeLine(screen, r.x+14, r.y+29, r.x+r.width-14, r.y+29, 1, p.cyanSoft, true)
+	}, fill, stroke)
+	vector.FillRect(screen, r.x, r.y+cut, 2, r.height-cut*2, stroke, false)
+	vector.StrokeLine(screen, r.x+14, r.y+29, r.x+r.width-14, r.y+29, 1, stroke, true)
 }
 
 func radiationStatus(position movement.Point, world session.WorldDefinition, exposure, resistance float64) string {
@@ -442,13 +444,13 @@ func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {
 	drawSettingsColumn(screen, l.Controls, "FLIGHT CONTROLS", "Click a keycap to rebind", p, s)
 
 	drawSettingChoice(screen, l.Rows["vsync"], "VERTICAL SYNC", onOff(g.settings.VSync), p, s)
-	drawSettingMeter(screen, l.Rows["volume"], "MASTER AUDIO", g.settings.MasterVolume, fmt.Sprintf("%.0f%%", g.settings.MasterVolume*100), p, s)
+	drawSettingSlider(screen, l.Rows["volume"], "MASTER AUDIO", settingsSliderFraction("volume", g.settings.MasterVolume), settingsPercent(g.settings.MasterVolume), p, s)
 	drawSettingChoice(screen, l.Rows["background"], "SPACE BACKGROUND", onOff(g.settings.SpaceBackground), p, s)
 	drawSettingChoice(screen, l.Rows["quality"], "BACKGROUND DETAIL", strings.ToUpper(backgroundQualityLabel(g.settings.BackgroundQuality)), p, s)
 	drawSettingChoice(screen, l.Rows["reduced"], "REDUCED EFFECTS", onOff(g.settings.ReducedEffects), p, s)
 
-	drawSettingChoice(screen, l.Rows["ui_scale"], "HUD SCALE", fmt.Sprintf("%.0f%%", g.settings.UIScale*100), p, s)
-	drawSettingChoice(screen, l.Rows["text_scale"], "TEXT SCALE", fmt.Sprintf("%.0f%%", g.settings.TextScale*100), p, s)
+	drawSettingSlider(screen, l.Rows["ui_scale"], "HUD SCALE", settingsSliderFraction("ui_scale", g.settings.UIScale), settingsPercent(g.settings.UIScale), p, s)
+	drawSettingSlider(screen, l.Rows["text_scale"], "TEXT SCALE", settingsSliderFraction("text_scale", g.settings.TextScale), settingsPercent(g.settings.TextScale), p, s)
 	drawSettingChoice(screen, l.Rows["indicators"], "SHAPE INDICATORS", onOff(g.settings.ColorblindIndicators), p, s)
 	drawSettingChoice(screen, l.Rows["chat"], "COMMS PANEL", onOff(panelExpanded(g.settings, "chat")), p, s)
 
@@ -457,7 +459,7 @@ func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {
 	}
 	feedback := g.bindingFeedback
 	if feedback == "" {
-		feedback = "Select any setting to cycle it"
+		feedback = "Drag the sliders · select any other setting to change it"
 	}
 	drawText(screen, elide(feedback, 86), float64(l.Panel.x+30), float64(l.Panel.y+l.Panel.height-24), .68*s, p.muted)
 }
@@ -467,6 +469,10 @@ func onOff(value bool) string {
 		return "ON"
 	}
 	return "OFF"
+}
+
+func settingsPercent(value float64) string {
+	return fmt.Sprintf("%.0f%%", value*100)
 }
 
 func settingActionLabel(action string) string {
@@ -490,9 +496,10 @@ func drawSettingChoice(screen *ebiten.Image, r rectangle, label, value string, p
 	drawUISettingRow(screen, newUISettingRow(r, label, value, p, scale))
 }
 
-func drawSettingMeter(screen *ebiten.Image, r rectangle, label string, fraction float64, value string, p uiPalette, scale float64) {
+func drawSettingSlider(screen *ebiten.Image, r rectangle, label string, fraction float64, value string, p uiPalette, scale float64) {
 	row := newUISettingRow(r, label, value, p, scale)
 	row.HasMeter = true
+	row.HasSlider = true
 	row.MeterFraction = fraction
 	drawUISettingRow(screen, row)
 }

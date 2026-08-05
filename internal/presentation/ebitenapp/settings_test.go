@@ -28,6 +28,58 @@ func TestSettingsRoundTripAndNormalize(t *testing.T) {
 	}
 }
 
+func TestSettingsSlidersExposeFineMouseRanges(t *testing.T) {
+	for _, test := range []struct {
+		action   string
+		minimum  float64
+		maximum  float64
+		midpoint float64
+	}{
+		{action: "volume", minimum: 0, maximum: 1, midpoint: .5},
+		{action: "ui_scale", minimum: .75, maximum: 1.5, midpoint: 1.13},
+		{action: "text_scale", minimum: .85, maximum: 1.4, midpoint: 1.13},
+	} {
+		t.Run(test.action, func(t *testing.T) {
+			minimum, ok := settingsSliderValue(test.action, 0)
+			if !ok || minimum != test.minimum {
+				t.Fatalf("minimum = %.2f/%t, want %.2f", minimum, ok, test.minimum)
+			}
+			maximum, ok := settingsSliderValue(test.action, 1)
+			if !ok || maximum != test.maximum {
+				t.Fatalf("maximum = %.2f/%t, want %.2f", maximum, ok, test.maximum)
+			}
+			midpoint, ok := settingsSliderValue(test.action, .5)
+			if !ok || midpoint != test.midpoint {
+				t.Fatalf("midpoint = %.2f/%t, want %.2f", midpoint, ok, test.midpoint)
+			}
+		})
+	}
+}
+
+func TestSettingsSliderUpdatesWhileMouseIsHeld(t *testing.T) {
+	g := &game{settings: DefaultSettings(), settingsOpen: true, width: 1280, height: 720}
+	layout := settingsPanelLayout(layoutFor(g.width, g.height, g.settings.UIScale).Map)
+	track := settingsSliderTrack(layout.Rows["ui_scale"])
+	if err := g.updatePointer(time.Unix(1, 0), int(track.x), int(track.y), true, true); err != nil {
+		t.Fatal(err)
+	}
+	if g.settingsSlider != "ui_scale" || g.settings.UIScale != .75 {
+		t.Fatalf("slider start = %q, HUD scale %.2f; want ui_scale/.75", g.settingsSlider, g.settings.UIScale)
+	}
+	if err := g.updatePointer(time.Unix(1, 0), int(track.x+track.width/2), int(track.y), false, true); err != nil {
+		t.Fatal(err)
+	}
+	if g.settings.UIScale != 1.13 {
+		t.Fatalf("held slider HUD scale = %.2f, want 1.13", g.settings.UIScale)
+	}
+	if err := g.updatePointer(time.Unix(1, 0), int(track.x+track.width/2), int(track.y), false, false); err != nil {
+		t.Fatal(err)
+	}
+	if g.settingsSlider != "" {
+		t.Fatalf("slider remained active after release: %q", g.settingsSlider)
+	}
+}
+
 func TestBackgroundSettingsDefaultAndNormalize(t *testing.T) {
 	settings := DefaultSettings()
 	if !settings.SpaceBackground || settings.BackgroundQuality != backgroundQualityMedium {
@@ -88,7 +140,7 @@ func TestResponsiveLayoutKeepsPanelsEdgeAnchored(t *testing.T) {
 	if standard.Chat.x != wide.Chat.x {
 		t.Fatal("chat moved away from its edge anchor on ultrawide layout")
 	}
-	if got := wide.Console.x + wide.Console.width/2; math.Abs(float64(got-1720)) > .001 {
+	if got := wide.FlightConsole.Bounds.x + wide.FlightConsole.Bounds.width/2; math.Abs(float64(got-1720)) > .001 {
 		t.Fatalf("bottom console center = %.1f, want 1720", got)
 	}
 	if got := 3440 - int(wide.MapButton.x+wide.MapButton.width); got != 48 {
@@ -99,15 +151,15 @@ func TestResponsiveLayoutKeepsPanelsEdgeAnchored(t *testing.T) {
 func TestFlightConsoleIsBottomCenteredAndUtilityControlsAreFortyFourPixels(t *testing.T) {
 	for _, size := range [][2]int{{1280, 720}, {1506, 947}, {2560, 1440}, {3440, 1440}} {
 		layout := layoutFor(size[0], size[1], 1)
-		if got := layout.Console.x + layout.Console.width/2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
+		if got := layout.FlightConsole.Bounds.x + layout.FlightConsole.Bounds.width/2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
 			t.Fatalf("%dx%d console center %.1f, want %.1f", size[0], size[1], got, float32(size[0])/2)
 		}
-		if got := layout.Minimap.x + layout.Minimap.width/2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
+		if got := layout.FlightConsole.Minimap.x + layout.FlightConsole.Minimap.width/2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
 			t.Fatalf("%dx%d radar center %.1f, want %.1f", size[0], size[1], got, float32(size[0])/2)
 		}
-		if !layout.Console.contains(layout.Minimap.x, layout.Minimap.y) ||
-			!layout.Console.contains(layout.Minimap.x+layout.Minimap.width, layout.Minimap.y+layout.Minimap.height) {
-			t.Fatalf("%dx%d radar escaped composed console: console=%+v radar=%+v", size[0], size[1], layout.Console, layout.Minimap)
+		if !layout.FlightConsole.Bounds.contains(layout.FlightConsole.Minimap.x, layout.FlightConsole.Minimap.y) ||
+			!layout.FlightConsole.Bounds.contains(layout.FlightConsole.Minimap.x+layout.FlightConsole.Minimap.width, layout.FlightConsole.Minimap.y+layout.FlightConsole.Minimap.height) {
+			t.Fatalf("%dx%d radar escaped composed console: console=%+v radar=%+v", size[0], size[1], layout.FlightConsole.Bounds, layout.FlightConsole.Minimap)
 		}
 		for name, control := range map[string]rectangle{
 			"chat": layout.ChatToggle, "map": layout.MapButton,
@@ -181,7 +233,7 @@ func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
 		for _, scale := range []float64{.75, 1, 1.5} {
 			layout := layoutFor(size[0], size[1], scale)
 			panels := map[string]rectangle{
-				"console": layout.Console, "chat": layout.Chat, "minimap": layout.Minimap,
+				"console": layout.FlightConsole.Bounds, "chat": layout.Chat, "minimap": layout.FlightConsole.Minimap,
 				"map": layout.Map, "diagnostics": layout.Diagnostics, "station": layout.Station,
 				"profile": layout.Profile, "controls": layout.Controls, "notifications": layout.Notifications,
 			}
@@ -197,7 +249,7 @@ func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
 				}
 			}
 			centerX, centerY := float32(size[0])/2, float32(size[1])/2
-			if layout.Console.contains(centerX, centerY) || layout.Chat.contains(centerX, centerY) {
+			if layout.FlightConsole.Bounds.contains(centerX, centerY) || layout.Chat.contains(centerX, centerY) {
 				t.Fatalf("%dx%d scale %.2f essential panel obscures exact world center", size[0], size[1], scale)
 			}
 		}
@@ -225,12 +277,12 @@ func TestPublicProfileKeepsReferenceGeometryAtSupportedSizes(t *testing.T) {
 
 func TestSmallViewportRadarRemainsLargeAndInsideConsole(t *testing.T) {
 	layout := layoutFor(1280, 720, 1)
-	if layout.Minimap.width < 280 {
-		t.Fatalf("small radar diameter %.1f is no longer the console focus", layout.Minimap.width)
+	if layout.FlightConsole.Minimap.width < 280 {
+		t.Fatalf("small radar diameter %.1f is no longer the console focus", layout.FlightConsole.Minimap.width)
 	}
-	if !layout.Console.contains(layout.Minimap.x, layout.Minimap.y) ||
-		!layout.Console.contains(layout.Minimap.x+layout.Minimap.width, layout.Minimap.y+layout.Minimap.height) {
-		t.Fatalf("small radar escaped console: console=%+v radar=%+v", layout.Console, layout.Minimap)
+	if !layout.FlightConsole.Bounds.contains(layout.FlightConsole.Minimap.x, layout.FlightConsole.Minimap.y) ||
+		!layout.FlightConsole.Bounds.contains(layout.FlightConsole.Minimap.x+layout.FlightConsole.Minimap.width, layout.FlightConsole.Minimap.y+layout.FlightConsole.Minimap.height) {
+		t.Fatalf("small radar escaped console: console=%+v radar=%+v", layout.FlightConsole.Bounds, layout.FlightConsole.Minimap)
 	}
 }
 
@@ -249,7 +301,7 @@ func TestSmallViewportNotificationsStayBetweenMinimapAndDiagnostics(t *testing.T
 			r.y+r.height > layout.Notifications.y+layout.Notifications.height {
 			t.Fatalf("notification outside reserved area: notification=%+v area=%+v", r, layout.Notifications)
 		}
-		if overlaps(r, layout.Minimap) || overlaps(r, layout.Diagnostics) {
+		if overlaps(r, layout.FlightConsole.Minimap) || overlaps(r, layout.Diagnostics) {
 			t.Fatalf("notification overlaps minimap or diagnostics: %+v", r)
 		}
 	}
@@ -258,10 +310,10 @@ func TestSmallViewportNotificationsStayBetweenMinimapAndDiagnostics(t *testing.T
 func TestSmallViewportCapsUIScaleWithoutCompoundingTextScale(t *testing.T) {
 	normal := layoutFor(1280, 720, 1)
 	enlarged := layoutFor(1280, 720, 1.5)
-	if enlarged.Status.width != normal.Status.width || enlarged.Chat.width != normal.Chat.width {
-		t.Fatalf("small viewport compounded UI scale: normal=%+v/%+v enlarged=%+v/%+v", normal.Status, normal.Chat, enlarged.Status, enlarged.Chat)
+	if enlarged.FlightConsole.Bounds.width != normal.FlightConsole.Bounds.width || enlarged.Chat.width != normal.Chat.width {
+		t.Fatalf("small viewport compounded UI scale: normal=%+v/%+v enlarged=%+v/%+v", normal.FlightConsole.Bounds, normal.Chat, enlarged.FlightConsole.Bounds, enlarged.Chat)
 	}
-	if got := responsiveTextScale(1.4, enlarged.Status.width, 650); got > 1.4 {
+	if got := responsiveTextScale(1.4, enlarged.FlightConsole.Bounds.width, 650); got > 1.4 {
 		t.Fatalf("automatic layout enlarged text scale to %.2f", got)
 	}
 	stationRatio := enlarged.Station.width / enlarged.Station.height

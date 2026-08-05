@@ -6,6 +6,7 @@ package ebitenapp
 func (g *game) closeWorkspaceOverlays() {
 	g.worldMapOpen = false
 	g.settingsOpen = false
+	g.settingsSlider = ""
 	g.controlsOpen = false
 	g.stationOpen = false
 	g.returnSummaryOpen = false

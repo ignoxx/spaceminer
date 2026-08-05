@@ -1,7 +1,6 @@
 package ebitenapp
 
 import (
-	"image"
 	"image/color"
 	"math"
 
@@ -43,6 +42,27 @@ const (
 // pebbleSpeedScale converts beam length into debris flight speed so rocks
 // take roughly half a second to reach the ship regardless of distance.
 const pebbleFlightSeconds = 0.55
+
+// interceptAim solves for the point where a rock moving at speed c will meet a
+// ship at (sx, sy) moving with velocity (vx, vy), given the rock starts at
+// (px, py). Aiming at this point lets collected debris fly into the moving
+// ship instead of trailing behind its path. For a stationary ship it reduces
+// to the ship's own position.
+func interceptAim(px, py, sx, sy, vx, vy, c float32) (float32, float32) {
+	rx, ry := sx-px, sy-py
+	a := vx*vx + vy*vy - c*c
+	b := 2 * (rx*vx + ry*vy)
+	d := rx*rx + ry*ry
+	disc := b*b - 4*a*d
+	if a >= 0 || disc < 0 {
+		return sx, sy
+	}
+	t := (-b - float32(math.Sqrt(float64(disc)))) / (2 * a)
+	if t <= 0 {
+		return sx, sy
+	}
+	return sx + vx*t, sy + vy*t
+}
 
 type pebble struct {
 	x, y, vx, vy float32
@@ -202,6 +222,8 @@ type miningFX struct {
 	shipID       string
 	asteroidID   string
 	shipX, shipY float32
+	shipSpeed    float32
+	shipVX, shipVY float32
 	astX, astY   float32
 	radius       float32
 
@@ -423,7 +445,11 @@ func (f *miningFX) advance(dt float64, shipX, shipY, impactX, impactY float32, s
 		}
 	}
 	beamLength := float32(math.Hypot(float64(shipX-impactX), float64(shipY-impactY)))
-	cruise := beamLength / pebbleFlightSeconds
+	// The pebble speed cap must always exceed the ship's own speed, or a moving
+	// ship outruns the debris and the collected rocks never reach it. The beam
+	// term keeps the stationary feel (rocks cross in roughly pebbleFlightSeconds)
+	// while the ship-speed floor guarantees they can always catch up.
+	cruise := max(beamLength/pebbleFlightSeconds, f.shipSpeed*1.4)
 	for f.spawnAcc >= 1 {
 		f.spawnAcc--
 		for i := range f.pebbles {
@@ -459,8 +485,17 @@ func (f *miningFX) advance(dt float64, shipX, shipY, impactX, impactY float32, s
 			p.alive = false
 			continue
 		}
-		p.vx += dx / d * accel * float32(dt)
-		p.vy += dy / d * accel * float32(dt)
+		// Aim at the intercept point where the rock will meet the moving ship,
+		// so debris flies into the ship instead of trailing behind its path.
+		// Re-aimed every frame, the point converges on the ship as the rock
+		// closes.
+		aimX, aimY := interceptAim(p.x, p.y, shipX, shipY, f.shipVX, f.shipVY, cruise)
+		ax, ay := aimX-p.x, aimY-p.y
+		ad := float32(math.Hypot(float64(ax), float64(ay)))
+		if ad > 0 {
+			p.vx += ax / ad * accel * float32(dt)
+			p.vy += ay / ad * accel * float32(dt)
+		}
 		if speed := float32(math.Hypot(float64(p.vx), float64(p.vy))); speed > cruise {
 			p.vx, p.vy = p.vx/speed*cruise, p.vy/speed*cruise
 		}
@@ -584,44 +619,6 @@ func (f *miningFX) depleted() bool {
 		}
 	}
 	return true
-}
-
-var softDotImage *ebiten.Image
-
-func newSoftDotSource() *image.RGBA {
-	const n = 64
-	img := image.NewRGBA(image.Rect(0, 0, n, n))
-	for y := 0; y < n; y++ {
-		for x := 0; x < n; x++ {
-			d := math.Hypot(float64(x-n/2)+0.5, float64(y-n/2)+0.5) / (n / 2)
-			// Reach zero well before the texture border. Linear filtering can
-			// no longer expose a faint square around large blasts.
-			a := math.Max(0, math.Min(1, (0.91-d)/0.91))
-			a = a * a * (3 - 2*a)
-			img.SetRGBA(x, y, color.RGBA{R: 255, G: 255, B: 255, A: uint8(255 * a * a)})
-		}
-	}
-	return img
-}
-
-// softDot is a small radial-gradient sprite used for all additive glows.
-func softDot() *ebiten.Image {
-	if softDotImage == nil {
-		softDotImage = ebiten.NewImageFromImage(newSoftDotSource())
-	}
-	return softDotImage
-}
-
-// drawGlow stamps one additive soft dot. alpha carries the intensity.
-func drawGlow(dst *ebiten.Image, x, y, diameter float32, r, g, b, alpha float32) {
-	if alpha <= 0.003 || diameter <= 0 {
-		return
-	}
-	op := &ebiten.DrawImageOptions{Blend: ebiten.BlendLighter, Filter: ebiten.FilterLinear}
-	op.ColorScale.Scale(alpha*r, alpha*g, alpha*b, alpha)
-	op.GeoM.Scale(float64(diameter)/64, float64(diameter)/64)
-	op.GeoM.Translate(float64(x-diameter/2), float64(y-diameter/2))
-	dst.DrawImage(softDot(), op)
 }
 
 // drawBeam renders the scanning mining laser plus its impact flare and melt

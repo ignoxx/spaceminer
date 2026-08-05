@@ -8,8 +8,15 @@ var RimColor vec3
 var ShadowColor vec3
 var AccentColor vec3
 var FeatureMode float
+var GlowOnly float
+var GlowColor vec3
+var GlowStrength float
 // 0 mineable, 1 decorative belt stone, 2 depleted coal-black residual core.
 var Appearance float
+
+func sourceAlpha(p vec2) float {
+	return imageSrc0At(p).a
+}
 
 func hash21(p vec2) float {
 	p = fract(p * vec2(123.34, 456.21))
@@ -20,7 +27,22 @@ func hash21(p vec2) float {
 func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	base := imageSrc0At(srcPos)
 	if base.a <= 0.001 {
-		return vec4(0)
+		if GlowOnly <= .5 {
+			return vec4(0)
+		}
+	}
+
+	// Glow is derived from the authored silhouette instead of a separate
+	// rectangular sprite. The progressively wider alpha taps create a soft
+	// material halo around the rock and naturally disappear at transparent
+	// padding, even when the source image is rotated and scaled.
+	if GlowOnly > .5 {
+		near := max(max(sourceAlpha(srcPos+vec2(-5.0, 0.0)), sourceAlpha(srcPos+vec2(5.0, 0.0))), max(sourceAlpha(srcPos+vec2(0.0, -5.0)), sourceAlpha(srcPos+vec2(0.0, 5.0))))
+		mid := max(max(sourceAlpha(srcPos+vec2(-12.0, 0.0)), sourceAlpha(srcPos+vec2(12.0, 0.0))), max(sourceAlpha(srcPos+vec2(0.0, -12.0)), sourceAlpha(srcPos+vec2(0.0, 12.0))))
+		far := max(max(sourceAlpha(srcPos+vec2(-22.0, 0.0)), sourceAlpha(srcPos+vec2(22.0, 0.0))), max(sourceAlpha(srcPos+vec2(0.0, -22.0)), sourceAlpha(srcPos+vec2(0.0, 22.0))))
+		halo := clamp(near*.72+mid*.42+far*.18+base.a*.08, 0.0, 1.0)
+		alpha := clamp(halo*GlowStrength, 0.0, .82)
+		return vec4(GlowColor*alpha, alpha)
 	}
 
 	// The authored sprite is intentionally a flat blue color key with black

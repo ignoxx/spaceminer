@@ -123,10 +123,10 @@ func TestSelectableShowcaseUIStatesHaveDistinctTruthfulRendererInput(t *testing.
 func TestProductionFactsTriggerEveryRepresentativeCueOnce(t *testing.T) {
 	var triggered []assets.Cue
 	g := &game{settings: DefaultSettings(), cueSink: func(cue assets.Cue) { triggered = append(triggered, cue) }}
-	g.applyMiningState(&spaceminerpb.PlayerMiningState{MiningActive: true})
-	g.applyMiningState(&spaceminerpb.PlayerMiningState{MiningActive: true})
-	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 24, Capacity: 24})
-	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 24, Capacity: 24})
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{MiningActive: true}, testTime)
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{MiningActive: true}, testTime)
+	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 24, Capacity: 24}, testTime)
+	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 24, Capacity: 24}, testTime)
 	g.applyProgressNotification(&spaceminerpb.ProgressNotification{Id: "discovery", Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY, Label: "Ferrite"}, testTime)
 	g.applyProgressNotification(&spaceminerpb.ProgressNotification{Id: "achievement", Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_ACHIEVEMENT, Label: "First Haul"}, testTime)
 	g.applySaleResult(&spaceminerpb.SaleResult{Accepted: true})

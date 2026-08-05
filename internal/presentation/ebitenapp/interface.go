@@ -11,12 +11,17 @@ import (
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
+type flightConsoleLayout struct {
+	Bounds, Minimap rectangle
+}
+
 type interfaceLayout struct {
-	Scale                                                              float32
-	Console, Status, Chat, Minimap, Map, Diagnostics, Station, Profile rectangle
-	Controls, Notifications                                            rectangle
-	ChatToggle, MapButton, SettingsButton                              rectangle
-	DiagnosticsButton                                                  rectangle
+	Scale                                    float32
+	FlightConsole                            flightConsoleLayout
+	Chat, Map, Diagnostics, Station, Profile rectangle
+	Controls, Notifications                  rectangle
+	ChatToggle, MapButton, SettingsButton    rectangle
+	DiagnosticsButton                        rectangle
 }
 
 type worldMapLayout struct {
@@ -178,9 +183,12 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	if w <= 1280 {
 		consoleScale = min(consoleScale, 1)
 	}
-	consoleWidth := 900 * consoleScale
-	consoleHeight := 330 * consoleScale
-	minimapSize := min(300*consoleScale, consoleHeight-24, consoleWidth*.36)
+	consoleWidth := 840 * consoleScale
+	// The bottom flight console is a compact radial instrument. Its scope is
+	// intentionally the largest element; the metric quadrants sit outside it
+	// without opaque cards that would turn the whole instrument into a box.
+	minimapSize := min(306*consoleScale, consoleWidth*.43)
+	consoleHeight := max(270*consoleScale, minimapSize+18*consoleScale)
 	diagnosticsWidth := min(430*s, rightLimit)
 	diagnosticsHeight := min(250*s, h*.32)
 	mapWidth := min(1440*s, float32(width)-2*margin)
@@ -195,8 +203,8 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	controlsHeight := min(760*s, float32(height)-2*margin)
 	consoleX := w/2 - consoleWidth/2
 	consoleY := h - margin - consoleHeight
-	console := rectangle{x: consoleX, y: consoleY, width: consoleWidth, height: consoleHeight}
-	minimap := rectangle{x: w/2 - minimapSize/2, y: consoleY + 8, width: minimapSize, height: minimapSize}
+	consoleBounds := rectangle{x: consoleX, y: consoleY, width: consoleWidth, height: consoleHeight}
+	minimap := rectangle{x: w/2 - minimapSize/2, y: consoleY + 9*consoleScale, width: minimapSize, height: minimapSize}
 	diagnostics := rectangle{x: w - margin - diagnosticsWidth, y: margin, width: diagnosticsWidth, height: diagnosticsHeight}
 	chatToggle, mapButton, settingsButton, diagnosticsButton := hudControlRects(width, height, margin)
 	// Progress feedback is intentionally a small side rail. The journal is the
@@ -206,11 +214,11 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	notificationTop := diagnostics.y + diagnostics.height + 12
 	notificationBottom := consoleY - 12
 	return interfaceLayout{
-		Scale:       s,
-		Console:     console,
-		Status:      console,
+		Scale: s,
+		FlightConsole: flightConsoleLayout{
+			Bounds: consoleBounds, Minimap: minimap,
+		},
 		Chat:        rectangle{x: margin, y: margin, width: chatWidth, height: chatHeight},
-		Minimap:     minimap,
 		Map:         rectangle{x: float32(width)/2 - mapWidth/2, y: float32(height)/2 - mapHeight/2, width: mapWidth, height: mapHeight},
 		Diagnostics: diagnostics,
 		Station:     rectangle{x: w/2 - stationWidth/2, y: h/2 - stationHeight/2, width: stationWidth, height: stationHeight},

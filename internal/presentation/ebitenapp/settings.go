@@ -3,6 +3,7 @@ package ebitenapp
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 
@@ -98,6 +99,47 @@ func (s *Settings) normalize() {
 		used[key] = action
 	}
 	s.Version = settingsVersion
+}
+
+type settingsSliderSpec struct {
+	min, max float64
+}
+
+func settingsSliderSpecFor(action string) (settingsSliderSpec, bool) {
+	switch action {
+	case "volume":
+		return settingsSliderSpec{min: 0, max: 1}, true
+	case "ui_scale":
+		return settingsSliderSpec{min: .75, max: 1.5}, true
+	case "text_scale":
+		return settingsSliderSpec{min: .85, max: 1.4}, true
+	default:
+		return settingsSliderSpec{}, false
+	}
+}
+
+func settingsSliderActions() []string {
+	return []string{"volume", "ui_scale", "text_scale"}
+}
+
+func settingsSliderFraction(action string, value float64) float64 {
+	spec, ok := settingsSliderSpecFor(action)
+	if !ok || spec.max <= spec.min {
+		return 0
+	}
+	return max(0, min(1, (value-spec.min)/(spec.max-spec.min)))
+}
+
+func settingsSliderValue(action string, fraction float64) (float64, bool) {
+	spec, ok := settingsSliderSpecFor(action)
+	if !ok {
+		return 0, false
+	}
+	fraction = max(0, min(1, fraction))
+	// Settings are intentionally quantized to hundredths. This keeps saved
+	// values stable while still providing the fine-grained mouse control the
+	// settings screen promises.
+	return math.Round((spec.min+fraction*(spec.max-spec.min))*100) / 100, true
 }
 
 func LoadSettings(path string) (Settings, error) {

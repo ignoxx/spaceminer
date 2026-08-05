@@ -52,70 +52,385 @@ func hudFraction(value, maximum float64) float32 {
 	return float32(max(0, min(1, value/maximum)))
 }
 
-// drawStatus is a compact cockpit instrument rather than a set of dashboard
-// cards. Two articulated system vanes embrace the always-present navigation
-// scope; empty space between them keeps the world visible.
-func (g *game) drawStatus(screen *ebiten.Image, r rectangle, p uiPalette, position movement.Point, biome session.BiomeDefinition) {
+type flightMetricData struct {
+	label, value, detail string
+	detailCenter         float32
+	fraction, emphasis   float32
+	accent               color.RGBA
+	pulse                flightMetricPulseFrame
+	alert                flightMetricAlertFrame
+}
+
+type flightMetricPulse struct {
+	lastFraction    float32
+	displayFraction float32
+	lastFrameAt     float64
+	startedAt       float64
+	direction       float32
+	pulseActive     bool
+	initialized     bool
+}
+
+type flightMetricPulseFrame struct {
+	fraction, phase, strength, direction float32
+}
+
+const flightMetricPulseDuration = .64
+
+// flightMetricAlertFrame drives the flash that explains why mining stopped:
+// the bar swells in, breathes a few times, and a bright spark orbits it, all
+// settling into a soft steady highlight while the condition (cargo full or
+// battery empty) still holds.
+type flightMetricAlertFrame struct {
+	burst  float32 // 0..1 animated flash envelope (attack then decay)
+	steady float32 // 0..1 persistent highlight while the condition holds
+	pulse  float32 // -1..1 soft brightness breathing during the blink window
+	phase  float32 // 0..1 spark position along the arc
+}
+
+const (
+	flightMetricAlertBurst   = 1.4
+	flightMetricAlertBlink   = 1.0
+	flightMetricAlertBlinkHz = 4.0
+	flightMetricAlertAttack  = .22
+	// flightMetricAlertPulseHz is the calm breathing rate the full/empty bar
+	// keeps after the initial flash, and the orbit rate of the burst spark.
+	flightMetricAlertPulseHz = 1.2
+)
+
+func computeFlightMetricAlertFrame(startedAt, now time.Time, steady bool) flightMetricAlertFrame {
+	var frame flightMetricAlertFrame
+	if steady {
+		frame.steady = 1
+	}
+	if startedAt.IsZero() {
+		return frame
+	}
+	age := max(0, now.Sub(startedAt).Seconds())
+	// The phase advances continuously so the bar keeps calmly breathing for as
+	// long as the condition holds, not just during the initial flash.
+	frame.phase = float32(math.Mod(age*flightMetricAlertPulseHz, 1))
+	if age >= flightMetricAlertBurst {
+		return frame
+	}
+	t := float32(age / flightMetricAlertBurst)
+	switch {
+	case t < flightMetricAlertAttack:
+		frame.burst = t / flightMetricAlertAttack
+	default:
+		p := (t - flightMetricAlertAttack) / (1 - flightMetricAlertAttack)
+		frame.burst = 1 - p*p
+	}
+	if age < flightMetricAlertBlink {
+		frame.pulse = float32(math.Cos(age * flightMetricAlertBlinkHz * 2 * math.Pi))
+	}
+	return frame
+}
+
+// drawBottomFlightConsole is the quiet flight instrument shown at the bottom
+// of the world. The navigation scope is deliberately the only minimap; four
+// small metric quadrants wrap around it as a radial instrument instead of a
+// dashboard made from side cards.
+func (g *game) drawBottomFlightConsole(screen *ebiten.Image, l flightConsoleLayout, p uiPalette, now time.Time, position movement.Point, biome session.BiomeDefinition) {
 	readout := g.flightHUDReadout()
-	radarDiameter := min(r.height-24, r.width*.36)
-	cx := r.x + r.width/2
-	cy := r.y + 8 + radarDiameter/2
-	radarRadius := radarDiameter / 2
-	innerGap := radarRadius * .91
-	s := responsiveTextScale(g.settings.TextScale, r.width, 900)
-
-	glass := p.panel
-	glass.A = 186
-	outer := radarRadius + 178
-	left := []presentation.Point{
-		{X: cx - outer, Y: cy - 55},
-		{X: cx - innerGap - 18, Y: cy - 88},
-		{X: cx - innerGap + 2, Y: cy + 68},
-		{X: cx - outer + 34, Y: cy + 44},
-	}
-	right := []presentation.Point{
-		{X: cx + outer, Y: cy - 55},
-		{X: cx + innerGap + 18, Y: cy - 88},
-		{X: cx + innerGap - 2, Y: cy + 68},
-		{X: cx + outer - 34, Y: cy + 44},
-	}
-	fillHUDPolygon(screen, left, glass, p.cyanSoft)
-	fillHUDPolygon(screen, right, glass, p.cyanSoft)
-
-	// The biome reads like etched scope telemetry, not a title card.
-	vector.StrokeLine(screen, cx-48, r.y+6, cx-18, r.y+6, 1, p.cyanSoft, true)
-	vector.StrokeLine(screen, cx+18, r.y+6, cx+48, r.y+6, 1, p.cyanSoft, true)
-	drawTextCentered(screen, strings.ToUpper(biome.Name), float64(cx), float64(r.y), .52*s, p.cyan)
+	s := responsiveTextScale(g.settings.TextScale, l.Bounds.width, 840)
+	cx := l.Minimap.x + l.Minimap.width/2
+	cy := l.Minimap.y + l.Minimap.height/2
+	plotRadius := min(l.Minimap.width, l.Minimap.height) * .41
+	metricRadius := plotRadius + 14*float32(s)
 
 	hullFraction := hudFraction(readout.hull, readout.maxHull)
 	energyFraction := hudFraction(readout.energy, readout.maxEnergy)
 	cargoFraction := hudFraction(float64(readout.cargo), float64(readout.maxCargo))
-	drawSegmentedArc(screen, cx, cy, radarRadius+8, 2.28, 4.00, 17, 5, hullFraction, p.amber, p.cyanSoft)
-	drawSegmentedArc(screen, cx, cy, radarRadius+8, -0.86, 0.86, 17, 5, energyFraction, p.cyan, p.cyanSoft)
-
-	leftX := cx - outer + 22
-	rightX := cx + outer - 22
-	drawReadout(screen, leftX, cy-42, "HULL", readout.hull, readout.maxHull, p.amber, false, s)
-	drawReadout(screen, rightX, cy-42, "ENERGY", readout.energy, readout.maxEnergy, p.cyan, true, s)
-	radiation := radiationStatus(position, g.content.world, readout.radiation, g.shipRadiationResistance())
-	drawText(screen, elide(radiation, 26), float64(leftX), float64(cy+28), .51*s, p.muted)
-	drawTextRight(screen, fmt.Sprintf("%d  CREDITS", g.credits), float64(rightX), float64(cy+28), .56*s, p.text)
-
-	bridgeWidth := radarDiameter * .72
-	bridge := rectangle{x: cx - bridgeWidth/2, y: r.y + r.height - 37, width: bridgeWidth, height: 29}
-	drawCargoBridge(screen, bridge, cargoFraction, readout.cargo, readout.maxCargo, p, s)
-
-	drawTextCentered(screen, readout.miningState, float64(cx), float64(bridge.y-18), .5*s, p.cyan)
+	radiationResistance := max(g.shipRadiationResistance(), 1)
+	radiationFraction := hudFraction(readout.radiation, radiationResistance)
+	targetDetail := ""
 	if g.mining != nil && g.mining.TargetAsteroidId != "" {
-		if target, ok := g.asteroids[g.mining.TargetAsteroidId]; ok && target.state != nil {
-			drawTextCentered(screen, fmt.Sprintf("TARGET HP %d / %d", target.state.RemainingHp, target.state.MaxHp), float64(cx), float64(bridge.y-42), .48*s, p.text)
+		target, ok := g.asteroids[g.mining.TargetAsteroidId]
+		if ok && target.state != nil {
+			targetDetail = fmt.Sprintf("TARGET  %d / %d HP", target.state.RemainingHp, target.state.MaxHp)
 		}
 	}
-	if g.lootFeedback != "" && time.Now().Before(g.lootFeedbackUntil) {
-		drawTextCentered(screen, g.lootFeedback, float64(cx), float64(r.y+r.height-7), .52*s, p.amber)
+	metrics := [4]flightMetricData{
+		{label: "HULL", value: formatHUDValue(readout.hull, readout.maxHull), fraction: hullFraction, emphasis: 1 - hullFraction, accent: p.amber},
+		{label: "ENERGY", value: formatHUDValue(readout.energy, readout.maxEnergy), fraction: energyFraction, emphasis: 1 - energyFraction, accent: p.cyan},
+		{label: "RADIATION", value: formatHUDValue(readout.radiation, radiationResistance), fraction: radiationFraction, emphasis: radiationFraction, accent: p.magenta},
+		{label: "CARGO", value: fmt.Sprintf("%d / %d CU", readout.cargo, readout.maxCargo), detail: fmt.Sprintf("%d CR", g.credits), detailCenter: .90, fraction: cargoFraction, emphasis: cargoFraction, accent: p.cargo},
 	}
+	angles := [4][2]float32{
+		{float32(math.Pi), float32(math.Pi * 1.5)},
+		{float32(-math.Pi / 2), 0},
+		{float32(math.Pi / 2), float32(math.Pi)},
+		{0, float32(math.Pi / 2)},
+	}
+	gaps := [4]float32{.09, .09, .25, .25}
+	centers := [4]float32{
+		float32(math.Pi * 1.25), float32(-math.Pi * .25),
+		float32(math.Pi * .75), .70,
+	}
+	values := [4]float32{hullFraction, energyFraction, radiationFraction, cargoFraction}
+	pulses := g.flightMetricPulseFrames(values)
+	cargoAlert := computeFlightMetricAlertFrame(g.cargoAlertAt, now, readout.maxCargo > 0 && readout.cargo >= readout.maxCargo)
+	energyAlert := computeFlightMetricAlertFrame(g.energyAlertAt, now, readout.maxEnergy > 0 && readout.energy <= 0)
+	for i := range metrics {
+		metrics[i].pulse = pulses[i]
+		metrics[i].fraction = pulses[i].fraction
+		if i < 2 {
+			metrics[i].emphasis = 1 - pulses[i].fraction
+		} else {
+			metrics[i].emphasis = pulses[i].fraction
+		}
+	}
+	metrics[1].alert = energyAlert
+	metrics[3].alert = cargoAlert
+	g.drawMinimap(screen, l.Minimap, p, position)
+	// The scope is the base layer; the four metric arcs sit above it so their
+	// semantic colors cannot be washed out by the cyan navigation ring.
+	for i, metric := range metrics {
+		drawFlightMetricArc(screen, cx, cy, metricRadius, angles[i][0], angles[i][1], gaps[i], metric.fraction, metric.emphasis, metric.accent, metric.pulse, metric.alert, float32(s))
+		drawCurvedMetricPair(screen, cx, cy, metricRadius+10*float32(s), centers[i], metric, s)
+	}
+	status := readout.miningState
+	statusColor := p.cyan
+
 	if g.miningRejection != "" {
-		drawTextCentered(screen, "BLOCKED  "+g.miningRejection, float64(cx), float64(r.y+r.height-7), .56*s, p.amber)
+		status, statusColor = "BLOCKED  "+g.miningRejection, p.amber
+	} else if readout.maxCargo > 0 && readout.cargo >= readout.maxCargo {
+		status, statusColor = "CARGO FULL  ·  SELL AT STATION", p.cargo
+	} else if readout.maxEnergy > 0 && readout.energy <= 0 {
+		status, statusColor = "ENERGY EMPTY  ·  RECHARGING", p.amber
+	} else if g.lootFeedback != "" && now.Before(g.lootFeedbackUntil) {
+		status, statusColor = g.lootFeedback, p.amber
+	}
+	statusLabel := elide(status, 32)
+	statusScale := fitUITextScale(statusLabel, .44*s, float64(l.Minimap.width*.88))
+	drawTextCentered(screen, statusLabel, float64(cx), float64(cy+plotRadius+18*float32(s)), statusScale, statusColor)
+	if targetDetail != "" {
+		targetLabel := elide(targetDetail, 24)
+		targetScale := fitUITextScale(targetLabel, .36*s, float64(l.Minimap.width*.84))
+		drawTextCentered(screen, targetLabel, float64(cx), float64(cy+plotRadius+30*float32(s)), targetScale, p.text)
+	}
+}
+
+func formatHUDValue(value, maximum float64) string {
+	if maximum <= 0 {
+		return "-- / --"
+	}
+	return fmt.Sprintf("%.0f / %.0f", value, maximum)
+}
+
+func drawFlightMetricArc(screen *ebiten.Image, cx, cy, radius, start, end, gap, fraction, emphasis float32, accent color.RGBA, pulse flightMetricPulseFrame, alert flightMetricAlertFrame, scale float32) {
+	fraction = max(0, min(1, fraction))
+	emphasis = max(0, min(1, emphasis))
+	track := metricTrackColor(accent)
+	trackWidth := 5.6 * scale * (1 + .10*emphasis)
+	trackStart, trackEnd := start+gap, end-gap
+	// The alert animates in and breathes instead of popping: the active bar
+	// grows and pulses in brightness, and a bright spark orbits the arc. No
+	// thick halo is drawn, so the glow never covers the status text below.
+	alerting := alert.burst > .005 || alert.steady > .005
+	barPulse := float32(1)
+	barGrowth := float32(0)
+	calm := float32(0)
+	if alerting {
+		// calm is a 0..1 slow sine. While full/empty the bar visibly breathes:
+		// it swells and dims between a resting and an emphasized state instead
+		// of sitting still, so the reason mining stopped stays obvious.
+		calm = float32(.5 + .5*math.Sin(2*math.Pi*float64(alert.phase)))
+		barPulse = 1 + .5*alert.burst
+		barGrowth = .6 * alert.burst
+		if alert.steady > .005 {
+			barPulse *= .55 + .65*calm
+			barGrowth += (.25 + .35*calm) * alert.steady
+		}
+	}
+	strokeArc(screen, cx, cy, radius, trackStart, trackEnd, trackWidth, track)
+	pulseAngle := trackStart
+	if pulse.strength > .001 {
+		travel := pulse.phase
+		if pulse.direction < 0 {
+			travel = 1 - travel
+		}
+		pulseAngle = trackStart + (trackEnd-trackStart)*travel
+		pulseGlow := accent
+		pulseGlow.A = uint8(44 + 54*pulse.strength)
+		pulseWindow := (.10 + .035*pulse.strength) * (trackEnd - trackStart)
+		pulseStart := max(trackStart, pulseAngle-pulseWindow)
+		pulseEnd := min(trackEnd, pulseAngle+pulseWindow)
+		strokeArc(screen, cx, cy, radius, pulseStart, pulseEnd, trackWidth+1.7*scale*pulse.strength, pulseGlow)
+	}
+	if fraction > .001 {
+		active := accent
+		active.A = uint8(min(255, (210+45*emphasis)*barPulse))
+		activeEnd := trackStart + (trackEnd-trackStart)*fraction
+		activeWidth := (3.5 * scale * (1 + .20*emphasis + .08*pulse.strength)) * (1 + barGrowth)
+		strokeArc(screen, cx, cy, radius, trackStart, activeEnd, activeWidth, active)
+	}
+	if pulse.strength > .001 {
+		pulseX := cx + radius*float32(math.Cos(float64(pulseAngle)))
+		pulseY := cy + radius*float32(math.Sin(float64(pulseAngle)))
+		pulseColor := accent
+		pulseColor.A = uint8(170 + 58*pulse.strength)
+		vector.FillCircle(screen, pulseX, pulseY, (1.9+1.4*pulse.strength)*scale, pulseColor, true)
+	}
+	if alert.burst > .005 {
+		sparkAngle := trackStart + (trackEnd-trackStart)*alert.phase
+		sparkX := cx + radius*float32(math.Cos(float64(sparkAngle)))
+		sparkY := cy + radius*float32(math.Sin(float64(sparkAngle)))
+		spark := accent
+		spark.A = uint8(255 * alert.burst)
+		vector.FillCircle(screen, sparkX, sparkY, (2.2+1.6*alert.burst)*scale, spark, true)
+	}
+	if alert.steady > .005 && fraction >= .999 {
+		// Full gauge: a bright rounded cap at the leading end marks the bar as
+		// complete, so a full hold reads as finished at a glance. It breathes
+		// in time with the calm steady pulse.
+		cap := accent
+		cap.A = uint8(150 + 105*calm)
+		capX := cx + radius*float32(math.Cos(float64(trackEnd)))
+		capY := cy + radius*float32(math.Sin(float64(trackEnd)))
+		vector.FillCircle(screen, capX, capY, (2.0+1.3*calm)*scale, cap, true)
+	}
+}
+
+func metricTrackColor(accent color.RGBA) color.RGBA {
+	return color.RGBA{
+		R: uint8(float32(accent.R) * .16), G: uint8(float32(accent.G) * .16), B: uint8(float32(accent.B) * .16), A: 228,
+	}
+}
+
+func (g *game) flightMetricPulseFrames(values [4]float32) [4]flightMetricPulseFrame {
+	var frames [4]flightMetricPulseFrame
+	for i, value := range values {
+		state := &g.flightMetricPulses[i]
+		if !state.initialized {
+			state.lastFraction = value
+			state.displayFraction = value
+			state.lastFrameAt = g.effectTime
+			state.initialized = true
+			frames[i].fraction = value
+			continue
+		}
+		if math.Abs(float64(value-state.lastFraction)) > .001 {
+			state.direction = 1
+			if value < state.lastFraction {
+				state.direction = -1
+			}
+			state.lastFraction = value
+			if !state.pulseActive {
+				state.startedAt = g.effectTime
+				state.pulseActive = true
+			}
+		}
+		deltaTime := g.effectTime - state.lastFrameAt
+		if deltaTime > 0 {
+			response := float32(1 - math.Exp(-deltaTime*12))
+			state.displayFraction += (state.lastFraction - state.displayFraction) * response
+		}
+		state.lastFrameAt = g.effectTime
+		if state.pulseActive {
+			age := g.effectTime - state.startedAt
+			if age < 0 || age >= flightMetricPulseDuration {
+				state.pulseActive = false
+			} else {
+				phase := float32(age / flightMetricPulseDuration)
+				strength := 1 - phase
+				strength *= strength
+				frames[i] = flightMetricPulseFrame{fraction: state.displayFraction, phase: phase, strength: strength, direction: state.direction}
+				continue
+			}
+		}
+		frames[i].fraction = state.displayFraction
+	}
+	return frames
+}
+
+func strokeArc(screen *ebiten.Image, cx, cy, radius, start, end, width float32, clr color.RGBA) {
+	if end <= start {
+		return
+	}
+	path := &vector.Path{}
+	path.MoveTo(cx+radius*float32(math.Cos(float64(start))), cy+radius*float32(math.Sin(float64(start))))
+	path.Arc(cx, cy, radius, start, end, vector.Clockwise)
+	options := &vector.DrawPathOptions{AntiAlias: true}
+	options.ColorScale.ScaleWithColor(clr)
+	// Rounded caps give the bar smooth, domed ends instead of hard cutoffs.
+	vector.StrokePath(screen, path, &vector.StrokeOptions{Width: width, LineCap: vector.LineCapRound}, options)
+}
+
+func drawCurvedMetricPair(screen *ebiten.Image, cx, cy, radius, centerAngle float32, metric flightMetricData, scale float64) {
+	emphasis := float64(max(0, min(1, metric.emphasis)))
+	labelScale := .47 * scale * (1 + .06*emphasis)
+	valueScale := .67 * scale * (1 + .10*emphasis)
+	labelFace := activeFontRuntime.face(labelScale)
+	valueFace := activeFontRuntime.face(valueScale)
+	labelWidth, _ := text.Measure(metric.label, labelFace, 0)
+	valueWidth, _ := text.Measure(metric.value, valueFace, 0)
+	gapWidth, _ := text.Measure("  ", labelFace, 0)
+	totalAngle := (labelWidth + gapWidth + valueWidth) / float64(radius)
+	direction := curvedTextDirection(centerAngle)
+	startAngle := float64(centerAngle) - direction*totalAngle/2
+	drawCurvedTextRun(screen, metric.label, cx, cy, radius, startAngle, direction, labelScale, metric.accent)
+	startAngle += direction * (labelWidth + gapWidth) / float64(radius)
+	valueColor := color.RGBA{R: 224, G: 242, B: 246, A: 255}
+	if alert := metric.alert; alert.burst > .005 {
+		// The value text breathes between accent and a dim whisper while the
+		// flash runs, so the alert reads as motion rather than a hard blink.
+		strength := .55 + .45*alert.pulse
+		valueColor = metric.accent
+		valueColor.A = uint8(90 + 165*strength)
+	} else if alert.steady > .005 {
+		// While full/empty, the value stays in its accent color and breathes
+		// strongly in time with the bar so it stays readable from a glance.
+		calm := float32(.5 + .5*math.Sin(2*math.Pi*float64(alert.phase)))
+		valueColor = metric.accent
+		valueColor.A = uint8(120 + 135*calm)
+	}
+	drawCurvedTextRun(screen, metric.value, cx, cy, radius, startAngle, direction, valueScale, valueColor)
+	if metric.detail != "" {
+		detailCenter := centerAngle
+		if metric.detailCenter != 0 {
+			detailCenter = metric.detailCenter
+		}
+		drawCurvedText(screen, elide(metric.detail, 18), cx, cy, radius+12*float32(scale), detailCenter, .34*scale, color.RGBA{R: 125, G: 158, B: 173, A: 255})
+	}
+}
+
+func curvedTextDirection(centerAngle float32) float64 {
+	if math.Sin(float64(centerAngle)) > 0 {
+		return -1
+	}
+	return 1
+}
+
+func drawCurvedText(screen *ebiten.Image, value string, cx, cy, radius, centerAngle float32, scale float64, clr color.RGBA) {
+	face := activeFontRuntime.face(scale)
+	width, _ := text.Measure(value, face, 0)
+	direction := curvedTextDirection(centerAngle)
+	startAngle := float64(centerAngle) - direction*width/(2*float64(radius))
+	drawCurvedTextRun(screen, value, cx, cy, radius, startAngle, direction, scale, clr)
+}
+
+func drawCurvedTextRun(screen *ebiten.Image, value string, cx, cy, radius float32, startAngle, direction, scale float64, clr color.RGBA) {
+	face := activeFontRuntime.face(scale)
+	angle := startAngle
+	for _, runeValue := range []rune(value) {
+		glyph := string(runeValue)
+		width, height := text.Measure(glyph, face, 0)
+		if width <= 0 {
+			continue
+		}
+		center := angle + direction*width/(2*float64(radius))
+		x := float64(cx) + math.Cos(center)*float64(radius)
+		y := float64(cy) + math.Sin(center)*float64(radius)
+		tangent := center + direction*math.Pi/2
+		op := &text.DrawOptions{}
+		op.ColorScale.ScaleWithColor(clr)
+		op.GeoM.Translate(-width/2, -height/2)
+		op.GeoM.Rotate(tangent)
+		op.GeoM.Translate(x, y)
+		text.Draw(screen, glyph, face, op)
+		angle += direction * width / float64(radius)
 	}
 }
 
@@ -128,7 +443,7 @@ func lootFeedbackText(update *spaceminerpb.LootUpdate) string {
 	parts := make([]string, 0, len(items))
 	for _, item := range items {
 		if item != nil {
-			parts = append(parts, fmt.Sprintf("+%d %s", item.Quantity, item.ResourceId))
+			parts = append(parts, fmt.Sprintf("+%d %s", item.Quantity, strings.ToUpper(item.ResourceId)))
 		}
 	}
 	return "LOOT  " + strings.Join(parts, "  ·  ")
@@ -180,44 +495,11 @@ func fillHUDPolygon(screen *ebiten.Image, points []presentation.Point, fill, str
 	vector.StrokePath(screen, path, &vector.StrokeOptions{Width: 1.2, LineJoin: vector.LineJoinBevel}, strokeOptions)
 }
 
-func drawSegmentedArc(screen *ebiten.Image, cx, cy, radius, start, end float32, segments int, width float32, fraction float32, fill, empty color.RGBA) {
-	fraction = max(0, min(1, fraction))
-	span := (end - start) / float32(segments)
-	for i := 0; i < segments; i++ {
-		gap := span * .18
-		a := start + float32(i)*span + gap
-		b := start + float32(i+1)*span - gap
-		clr := empty
-		clr.A = 95
-		if float32(i+1)/float32(segments) <= fraction+.001 {
-			clr = fill
-		}
-		path := &vector.Path{}
-		path.MoveTo(cx+radius*float32(math.Cos(float64(a))), cy+radius*float32(math.Sin(float64(a))))
-		path.Arc(cx, cy, radius, a, b, vector.Clockwise)
-		options := &vector.DrawPathOptions{AntiAlias: true}
-		options.ColorScale.ScaleWithColor(clr)
-		vector.StrokePath(screen, path, &vector.StrokeOptions{Width: width, LineCap: vector.LineCapButt}, options)
-	}
-}
-
-func drawCargoBridge(screen *ebiten.Image, r rectangle, fraction float32, used, capacity uint32, p uiPalette, scale float64) {
-	back := p.panel
-	back.A = 235
-	vector.FillRect(screen, r.x, r.y, r.width, r.height, back, false)
-	vector.StrokeLine(screen, r.x, r.y, r.x+12, r.y+r.height, 1, p.cyanSoft, true)
-	vector.StrokeLine(screen, r.x+r.width, r.y, r.x+r.width-12, r.y+r.height, 1, p.cyanSoft, true)
-	inset := float32(5)
-	vector.FillRect(screen, r.x+inset, r.y+r.height-5, (r.width-inset*2)*fraction, 2, p.amber, false)
-	drawText(screen, "CARGO", float64(r.x+18), float64(r.y+7), .58*scale, p.amber)
-	drawTextRight(screen, fmt.Sprintf("%d/%d", used, capacity), float64(r.x+r.width-18), float64(r.y+5), .77*scale, p.text)
-}
-
 func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
 	cx, cy := r.x+r.width/2, r.y+r.height/2
 	plotRadius := min(r.width, r.height) * .41
 	glass := p.panel
-	glass.A = 188
+	glass.A = 142
 	vector.FillCircle(screen, cx, cy, plotRadius+7, glass, true)
 	vector.StrokeCircle(screen, cx, cy, plotRadius+7, 2, p.cyanSoft, true)
 	vector.StrokeCircle(screen, cx, cy, plotRadius, 1.2, p.cyan, true)

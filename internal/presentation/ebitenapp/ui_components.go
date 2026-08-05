@@ -382,6 +382,7 @@ type uiSettingRowStyle struct {
 	ValueGap             float32
 	ValueWidthRatio      float32
 	MeterHeight          float32
+	SliderThumbRadius    float32
 	ListeningStrokeWidth float32
 	LabelScale           float64
 	ValueScale           float64
@@ -402,7 +403,8 @@ func newUISettingRowStyle(p uiPalette) uiSettingRowStyle {
 		Padding:              10,
 		ValueGap:             8,
 		ValueWidthRatio:      .38,
-		MeterHeight:          2,
+		MeterHeight:          4,
+		SliderThumbRadius:    5,
 		ListeningStrokeWidth: 2,
 		LabelScale:           .61,
 		ValueScale:           .74,
@@ -416,6 +418,7 @@ type uiSettingRow struct {
 	Scale         float64
 	MeterFraction float64
 	HasMeter      bool
+	HasSlider     bool
 	Listening     bool
 	Style         uiSettingRowStyle
 }
@@ -442,6 +445,17 @@ func (row uiSettingRow) textBounds() (label, value rectangle) {
 	return label, value
 }
 
+func uiSettingTrackBounds(bounds rectangle, style uiSettingRowStyle) rectangle {
+	padding := min(max(0, style.Padding), bounds.width/2)
+	height := min(max(1, style.MeterHeight), bounds.height)
+	return rectangle{
+		x:      bounds.x + padding,
+		y:      bounds.y + bounds.height - height - 4,
+		width:  max(1, bounds.width-2*padding),
+		height: height,
+	}
+}
+
 func drawUISettingRow(screen *ebiten.Image, row uiSettingRow) {
 	if row.Bounds.width <= 0 || row.Bounds.height <= 0 {
 		return
@@ -456,11 +470,15 @@ func drawUISettingRow(screen *ebiten.Image, row uiSettingRow) {
 
 	if row.HasMeter {
 		fraction := max(0, min(1, row.MeterFraction))
-		padding := min(max(0, style.Padding), row.Bounds.width/2)
-		width := max(1, row.Bounds.width-2*padding)
-		y := row.Bounds.y + row.Bounds.height - style.MeterHeight - 4
-		vector.FillRect(screen, row.Bounds.x+padding, y, width, style.MeterHeight, style.MeterTrack, false)
-		vector.FillRect(screen, row.Bounds.x+padding, y, width*float32(fraction), style.MeterHeight, style.MeterFill, false)
+		track := uiSettingTrackBounds(row.Bounds, style)
+		vector.FillRect(screen, track.x, track.y, track.width, track.height, style.MeterTrack, false)
+		vector.FillRect(screen, track.x, track.y, track.width*float32(fraction), track.height, style.MeterFill, false)
+		if row.HasSlider {
+			thumbX := track.x + track.width*float32(fraction)
+			thumbY := track.y + track.height/2
+			vector.FillCircle(screen, thumbX, thumbY, style.SliderThumbRadius, style.MeterFill, true)
+			vector.StrokeCircle(screen, thumbX, thumbY, style.SliderThumbRadius+1.2, 1, style.ValueText, true)
+		}
 	}
 	if row.Listening {
 		vector.StrokeRect(screen, row.Bounds.x, row.Bounds.y, row.Bounds.width, row.Bounds.height, style.ListeningStrokeWidth, style.ListeningStroke, false)

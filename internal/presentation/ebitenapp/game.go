@@ -165,6 +165,7 @@ type game struct {
 	settingsPath              string
 	worldMapOpen              bool
 	settingsOpen              bool
+	settingsSlider            string
 	controlsOpen              bool
 	mapMarkerTyping           bool
 	mapMarkerInput            string
@@ -185,12 +186,15 @@ type game struct {
 	width, height             int
 	frame                     frameStats
 	render                    renderFrameStats
+	flightMetricPulses        [4]flightMetricPulse
+	cargoAlertAt              time.Time
+	energyAlertAt             time.Time
 	updateStarted             time.Time
 	rebindingAction           string
 	bindingFeedback           string
 }
 
-type uiPalette struct{ space, star, cyan, cyanSoft, amber, panel, text, muted color.RGBA }
+type uiPalette struct{ space, star, cyan, cyanSoft, amber, cargo, magenta, panel, text, muted color.RGBA }
 
 type sessionContent struct {
 	asteroidFamilies map[string]string
@@ -205,6 +209,48 @@ type sessionContent struct {
 type asteroidView struct {
 	state      *spaceminerpb.AsteroidState
 	receivedAt time.Time
+}
+
+type asteroidRenderEntry struct {
+	id             string
+	view           asteroidView
+	worldPosition  movement.Point
+	screenPosition presentation.Point
+	size           float32
+	depth          float32
+}
+
+// sortedAsteroidRenderEntries gives every world pass the same painter order.
+// Authoritative world position supplies the presentation depth, so a local
+// idle bob cannot make two overlapping silhouettes swap layers. The stable ID
+// tie-breaker prevents equal-depth overlaps from changing with map iteration.
+func (g *game) sortedAsteroidRenderEntries(camera presentation.Camera, now time.Time) []asteroidRenderEntry {
+	entries := make([]asteroidRenderEntry, 0, len(g.asteroids))
+	for id, asteroid := range g.asteroids {
+		if asteroid.state == nil {
+			continue
+		}
+		worldPosition := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+		baseScreenPosition := camera.WorldToScreen(worldPosition)
+		screenPosition := baseScreenPosition
+		floatX, floatY := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
+		screenPosition.X += floatX
+		screenPosition.Y += floatY
+		entries = append(entries, asteroidRenderEntry{
+			id: id, view: asteroid, worldPosition: worldPosition, screenPosition: screenPosition,
+			size: asteroidDisplaySize(asteroid.state), depth: baseScreenPosition.Y,
+		})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].depth != entries[j].depth {
+			return entries[i].depth < entries[j].depth
+		}
+		if entries[i].worldPosition.X != entries[j].worldPosition.X {
+			return entries[i].worldPosition.X < entries[j].worldPosition.X
+		}
+		return entries[i].id < entries[j].id
+	})
+	return entries
 }
 
 type asteroidWorldPresentation uint8
@@ -384,7 +430,8 @@ func (g *game) Update() error {
 				if event.Recovery.PersonalMap != nil {
 					g.setPersonalMap(personalMapFromWire(event.Recovery.PersonalMap))
 				}
-				g.applyMiningState(event.Recovery.PlayerMining)
+				g.mining = nil
+				g.applyMiningState(event.Recovery.PlayerMining, now)
 				g.cargo = event.Recovery.Cargo
 				g.session.AcknowledgeRecovery()
 				continue
@@ -419,7 +466,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.PlayerMining != nil {
-				g.applyMiningState(event.PlayerMining)
+				g.applyMiningState(event.PlayerMining, now)
 				continue
 			}
 			if event.MiningCommandRejected != nil {
@@ -427,7 +474,7 @@ func (g *game) Update() error {
 				continue
 			}
 			if event.Cargo != nil {
-				g.applyCargoUpdate(event.Cargo)
+				g.applyCargoUpdate(event.Cargo, now)
 				continue
 			}
 			if event.Loot != nil {
@@ -750,6 +797,8 @@ input:
 	if g.justPressed("settings") {
 		if g.settingsOpen {
 			g.settingsOpen = false
+			g.settingsSlider = ""
+			g.persistSettings()
 		} else {
 			g.openSettingsModal()
 		}
@@ -866,8 +915,25 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 	if pressed && g.stationOpen {
 		return g.handleStationClick(px, py, layout)
 	}
-	if pressed && g.settingsOpen {
-		g.handleSettingsClick(px, py, layout)
+	if g.settingsOpen {
+		settingsLayout := settingsPanelLayout(layout.Map)
+		if g.settingsSlider != "" {
+			if down {
+				g.updateSettingsSlider(g.settingsSlider, px, settingsLayout)
+			} else {
+				g.persistSettings()
+				g.settingsSlider = ""
+			}
+			return nil
+		}
+		if pressed {
+			if action, ok := settingsSliderAt(settingsLayout, px, py); ok {
+				g.settingsSlider = action
+				g.updateSettingsSlider(action, px, settingsLayout)
+				return nil
+			}
+			g.handleSettingsClick(px, py, layout)
+		}
 		return nil
 	}
 	if pressed {
@@ -1334,7 +1400,7 @@ func (g *game) updateMiningFX(now time.Time) {
 
 	active := map[string]struct{}{}
 	g.miningByAsteroid = map[string]string{}
-	advance := func(shipID, asteroidID, biomeID, familyID string, shipX, shipY, astX, astY, radius, hpFraction float32, miningSpeed, drillStrength float64) {
+	advance := func(shipID, asteroidID, biomeID, familyID string, shipX, shipY, shipSpeed, shipVX, shipVY, astX, astY, radius, hpFraction float32, miningSpeed, drillStrength float64) {
 		key := miningPairKey(shipID, asteroidID)
 		fx := g.miningFXs[key]
 		if fx == nil {
@@ -1347,7 +1413,8 @@ func (g *game) updateMiningFX(now time.Time) {
 		}
 		g.miningStages[asteroidID] = stage
 		g.miningByAsteroid[asteroidID] = key
-		fx.shipID, fx.asteroidID, fx.shipX, fx.shipY = shipID, asteroidID, shipX, shipY
+		fx.shipID, fx.asteroidID, fx.shipX, fx.shipY, fx.shipSpeed = shipID, asteroidID, shipX, shipY, shipSpeed
+		fx.shipVX, fx.shipVY = shipVX, shipVY
 		fx.astX, fx.astY, fx.radius, fx.stage = astX, astY, radius, stage
 		fx.style = miningVisualStyleFor(biomeID, familyID)
 		fx.beamCount = miningBeamCount(miningSpeed, drillStrength)
@@ -1382,7 +1449,7 @@ func (g *game) updateMiningFX(now time.Time) {
 			if asteroid.MaxHP > 0 {
 				fraction = asteroid.HP / asteroid.MaxHP
 			}
-			advance(showcaseHeroFXID, asteroid.ID, biome.ID, familyID, ship.At.X, ship.At.Y, at.X, at.Y, asteroid.Size/2, fraction, g.showcaseMiningSpeed, g.showcaseDrillPower)
+			advance(showcaseHeroFXID, asteroid.ID, biome.ID, familyID, ship.At.X, ship.At.Y, 0, 0, 0, at.X, at.Y, asteroid.Size/2, fraction, g.showcaseMiningSpeed, g.showcaseDrillPower)
 			if depleted {
 				if fx := g.miningFXs[miningPairKey(showcaseHeroFXID, asteroid.ID)]; fx != nil {
 					fx.triggerDepletionBurstSized(at.X, at.Y, asteroid.Size/2)
@@ -1398,6 +1465,14 @@ func (g *game) updateMiningFX(now time.Time) {
 			}
 			shipState := flight.PresentedAt(now)
 			position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+			shipVX, shipVY := float32(0), float32(0)
+			if shipState.Speed > 0 {
+				vx := shipState.Destination.X - shipState.Position.X
+				vy := shipState.Destination.Y - shipState.Position.Y
+				if dist := math.Hypot(vx, vy); dist > 0 {
+					shipVX, shipVY = float32(vx/dist*shipState.Speed), float32(vy/dist*shipState.Speed)
+				}
+			}
 			fraction := float32(1)
 			if asteroid.state.GetMaxHp() > 0 {
 				fraction = float32(asteroid.state.GetRemainingHp()) / float32(asteroid.state.GetMaxHp())
@@ -1406,6 +1481,7 @@ func (g *game) updateMiningFX(now time.Time) {
 			advance(
 				shipID, asteroidID, asteroid.state.GetBiomeId(), asteroid.state.GetFamilyId(),
 				float32(shipState.Position.X), float32(shipState.Position.Y),
+				float32(shipState.Speed), shipVX, shipVY,
 				float32(position.X), float32(position.Y),
 				asteroidDisplaySize(asteroid.state)*.5, fraction,
 				shipDefinition.MiningSpeed, shipDefinition.DrillStrength,
@@ -1420,8 +1496,23 @@ func (g *game) updateMiningFX(now time.Time) {
 			fx.triggerDepletionBurstSized(fx.astX, fx.astY, fx.radius)
 		}
 		// Mining stopped or the pair vanished: stop spawning, let everything
-		// already in flight finish, then retire the effect when drained.
-		fx.advance(dt, fx.shipX, fx.shipY, fx.astX, fx.astY, fx.stage, g.effectTime, false)
+		// already in flight finish, then retire the effect when drained. Keep
+		// homing toward the ship's live position so in-flight rocks still land.
+		shipX, shipY := fx.shipX, fx.shipY
+		if flight := g.flights[fx.shipID]; flight != nil {
+			state := flight.PresentedAt(now)
+			shipX, shipY = float32(state.Position.X), float32(state.Position.Y)
+			fx.shipSpeed = float32(state.Speed)
+			fx.shipVX, fx.shipVY = 0, 0
+			if state.Speed > 0 {
+				vx := state.Destination.X - state.Position.X
+				vy := state.Destination.Y - state.Position.Y
+				if dist := math.Hypot(vx, vy); dist > 0 {
+					fx.shipVX, fx.shipVY = float32(vx/dist*state.Speed), float32(vy/dist*state.Speed)
+				}
+			}
+		}
+		fx.advance(dt, shipX, shipY, fx.astX, fx.astY, fx.stage, g.effectTime, false)
 		if fx.depleted() {
 			delete(g.miningFXs, key)
 		}
@@ -1431,6 +1522,102 @@ func (g *game) updateMiningFX(now time.Time) {
 			delete(g.miningStages, id)
 		}
 	}
+}
+
+// miningLockGraceFraction is how far beyond the ship's mining range the hull
+// keeps facing the targeted asteroid after the laser drops out of range. The
+// server only reports MiningActive while in range, so without this margin the
+// ship would snap back to its flight heading the instant it drifts past the
+// range edge.
+const miningLockGraceFraction = 0.5
+
+// miningLockTargetID returns the asteroid a ship faces while mining it, or ""
+// when the hull should follow normal flight facing. Remote ships lock only
+// while the server broadcasts their laser as live. The local player also keeps
+// facing for a small grace distance beyond its mining range, as long as mining
+// is still intended and would resume the moment the ship is back in range.
+func (g *game) miningLockTargetID(shipID string, shipPos movement.Point, now time.Time) string {
+	if shipID != g.playerShipID {
+		if g.activeMining != nil {
+			return g.activeMining[shipID]
+		}
+		return ""
+	}
+	if g.mining == nil || g.mining.TargetAsteroidId == "" {
+		return ""
+	}
+	if g.mining.MiningActive {
+		return g.mining.TargetAsteroidId
+	}
+	if !g.mining.MiningIntent || !g.localMiningStillMineable() {
+		return ""
+	}
+	asteroid, ok := g.asteroids[g.mining.TargetAsteroidId]
+	if !ok || asteroid.state == nil {
+		return ""
+	}
+	rangeLimit := g.localMiningRange()
+	if rangeLimit <= 0 {
+		return ""
+	}
+	position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+	if math.Hypot(position.X-shipPos.X, position.Y-shipPos.Y) > rangeLimit*(1+miningLockGraceFraction) {
+		return ""
+	}
+	return g.mining.TargetAsteroidId
+}
+
+// localMiningStillMineable reports whether the targeted asteroid would still
+// accept the laser right now, ignoring range. Cargo full, empty energy, and a
+// depleted rock all end mining, so they must end the lock-on face too.
+func (g *game) localMiningStillMineable() bool {
+	if g.mining.Energy <= 0 {
+		return false
+	}
+	if g.cargo != nil && g.cargo.Capacity > 0 && g.cargo.Used >= g.cargo.Capacity {
+		return false
+	}
+	asteroid, ok := g.asteroids[g.mining.TargetAsteroidId]
+	if !ok || asteroid.state == nil || asteroidIsDepleted(asteroid.state) {
+		return false
+	}
+	return true
+}
+
+// localMiningRange returns the local ship's mining range from its authored
+// definition, falling back to the entity-to-definition map when the owned-ship
+// selection has not been received yet.
+func (g *game) localMiningRange() float64 {
+	defID := g.currentShipID
+	if defID == "" {
+		defID = g.shipDefinitions[g.playerShipID]
+	}
+	if ship, ok := g.ship(defID); ok {
+		return ship.MiningRange
+	}
+	return 0
+}
+
+// shipTargetAngle decides the angle a ship should face: the asteroid it is
+// mining (with the local grace zone beyond range), otherwise the flight
+// destination while moving, otherwise the current angle. Mining lock-on is
+// pure presentation; it never feeds back into movement or mining state.
+func (g *game) shipTargetAngle(shipID string, state movement.State, now time.Time) float64 {
+	if asteroidID := g.miningLockTargetID(shipID, state.Position, now); asteroidID != "" {
+		if asteroid, ok := g.asteroids[asteroidID]; ok && asteroid.state != nil {
+			position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+			dx, dy := position.X-state.Position.X, position.Y-state.Position.Y
+			if dx != 0 || dy != 0 {
+				return math.Atan2(-dy, dx)
+			}
+		}
+	}
+	dx := state.Destination.X - state.Position.X
+	dy := state.Destination.Y - state.Position.Y
+	if dx == 0 && dy == 0 || state.Speed <= 0 {
+		return g.shipAngles[shipID]
+	}
+	return math.Atan2(-dy, dx)
 }
 
 func (g *game) updateShipAngles(now time.Time) {
@@ -1444,15 +1631,7 @@ func (g *game) updateShipAngles(now time.Time) {
 	g.lastAngleUpdate = now
 	const rotationSpeed = 5.0
 	for id, flight := range g.flights {
-		state := flight.State.At(now)
-		dx := state.Destination.X - state.Position.X
-		dy := state.Destination.Y - state.Position.Y
-		var target float64
-		if dx == 0 && dy == 0 || state.Speed <= 0 {
-			target = g.shipAngles[id]
-		} else {
-			target = math.Atan2(-dy, dx)
-		}
+		target := g.shipTargetAngle(id, flight.State.At(now), now)
 		diff := shortestAngleDiff(target, g.shipAngles[id])
 		maxStep := rotationSpeed * dt
 		if math.Abs(diff) <= maxStep {
@@ -1770,17 +1949,22 @@ func (g *game) applyInterestEvent(event gameclient.EntityEvent, receivedAt time.
 	return false
 }
 
-func (g *game) applyMiningState(next *spaceminerpb.PlayerMiningState) {
+func (g *game) applyMiningState(next *spaceminerpb.PlayerMiningState, now time.Time) {
 	if next == nil {
 		return
 	}
 	if next.MiningActive && (g.mining == nil || !g.mining.MiningActive) {
 		g.triggerCue(assets.CueMining)
 	}
+	// The battery just ran dry: flash the ENERGY arc so the reason the laser
+	// stopped is readable without studying the numbers.
+	if g.mining != nil && next.Energy <= 0 && g.mining.Energy > 0 {
+		g.energyAlertAt = now
+	}
 	previousStage := g.hullCrisis.Stage
 	g.hullCrisis.Stage = hullWarningStage(next.Hull, next.MaxHull)
 	if g.hullCrisis.Stage == 4 && previousStage < 4 {
-		g.hullCrisis.FailedAt = time.Now()
+		g.hullCrisis.FailedAt = now
 		g.hullCrisis.FailureSeen = true
 	}
 	if g.mining == nil || next.TargetAsteroidId != g.mining.TargetAsteroidId || !next.MiningIntent || next.MiningActive {
@@ -1789,7 +1973,7 @@ func (g *game) applyMiningState(next *spaceminerpb.PlayerMiningState) {
 	g.mining = next
 }
 
-func (g *game) applyCargoUpdate(next *spaceminerpb.CargoUpdate) {
+func (g *game) applyCargoUpdate(next *spaceminerpb.CargoUpdate, now time.Time) {
 	if next == nil {
 		return
 	}
@@ -1797,6 +1981,7 @@ func (g *game) applyCargoUpdate(next *spaceminerpb.CargoUpdate) {
 	isFull := next.Capacity > 0 && next.Used >= next.Capacity
 	if isFull && !wasFull {
 		g.triggerCue(assets.CueCargoFull)
+		g.cargoAlertAt = now
 	}
 	g.cargo = next
 }
@@ -1960,10 +2145,12 @@ func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
 	l := settingsPanelLayout(layout.Map)
 	if l.Close.contains(x, y) {
 		g.settingsOpen = false
+		g.settingsSlider = ""
 		return
 	}
 	if !l.Panel.contains(x, y) {
 		g.settingsOpen = false
+		g.settingsSlider = ""
 		return
 	}
 	action := ""
@@ -1978,17 +2165,11 @@ func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
 		g.settings.VSync = !g.settings.VSync
 		ebiten.SetVsyncEnabled(g.settings.VSync)
 	case "volume":
-		g.settings.MasterVolume = math.Mod(g.settings.MasterVolume+.25, 1.25)
-	case "ui_scale":
-		g.settings.UIScale += .1
-		if g.settings.UIScale > 1.5 {
-			g.settings.UIScale = .75
-		}
-	case "text_scale":
-		g.settings.TextScale += .1
-		if g.settings.TextScale > 1.4 {
-			g.settings.TextScale = .85
-		}
+		g.settingsSlider = action
+		g.updateSettingsSlider(action, x, l)
+	case "ui_scale", "text_scale":
+		g.settingsSlider = action
+		g.updateSettingsSlider(action, x, l)
 	case "reduced":
 		g.settings.ReducedEffects = !g.settings.ReducedEffects
 	case "background":
@@ -2002,7 +2183,72 @@ func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
 	case "lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls":
 		g.beginRebind(action)
 	}
-	_ = SaveSettings(g.settingsPath, g.settings)
+	g.persistSettings()
+}
+
+func settingsSliderAt(layout settingsLayout, x, y float32) (string, bool) {
+	for _, action := range settingsSliderActions() {
+		if layout.Rows[action].contains(x, y) {
+			return action, true
+		}
+	}
+	return "", false
+}
+
+func settingsSliderTrack(r rectangle) rectangle {
+	const (
+		padding = float32(10)
+		height  = float32(4)
+	)
+	return rectangle{
+		x:      r.x + padding,
+		y:      r.y + r.height - height - 4,
+		width:  max(1, r.width-2*padding),
+		height: height,
+	}
+}
+
+func (g *game) updateSettingsSlider(action string, x float32, layout settingsLayout) {
+	row, ok := layout.Rows[action]
+	if !ok {
+		return
+	}
+	track := settingsSliderTrack(row)
+	fraction := float64((x - track.x) / max(1, track.width))
+	value, ok := settingsSliderValue(action, fraction)
+	if !ok {
+		return
+	}
+	switch action {
+	case "volume":
+		g.settings.MasterVolume = value
+	case "ui_scale":
+		g.settings.UIScale = value
+	case "text_scale":
+		g.settings.TextScale = value
+	default:
+		return
+	}
+	g.bindingFeedback = fmt.Sprintf("%s  %s", settingsSliderLabel(action), settingsPercent(value))
+}
+
+func settingsSliderLabel(action string) string {
+	switch action {
+	case "volume":
+		return "MASTER AUDIO"
+	case "ui_scale":
+		return "HUD SCALE"
+	case "text_scale":
+		return "TEXT SCALE"
+	default:
+		return "SETTING"
+	}
+}
+
+func (g *game) persistSettings() {
+	if g.settingsPath != "" {
+		_ = SaveSettings(g.settingsPath, g.settings)
+	}
 }
 
 func (g *game) beginRebind(action string) {
@@ -2031,13 +2277,14 @@ func (g *game) uiAt(x, y float32, layout interfaceLayout) bool {
 	if g.profileOpen && layout.Profile.contains(x, y) {
 		return true
 	}
-	if layout.Console.contains(x, y) {
+	// Only the visible console element owns input. The console bounds are a
+	// wide invisible box around the minimap and metric arcs; letting the whole
+	// box swallow clicks would block world movement in a large dead zone left,
+	// right, and above the minimap.
+	if layout.FlightConsole.Minimap.contains(x, y) {
 		return true
 	}
 	if panelExpanded(g.settings, "chat") && layout.Chat.contains(x, y) {
-		return true
-	}
-	if layout.Minimap.contains(x, y) {
 		return true
 	}
 	if layout.ChatToggle.contains(x, y) ||
@@ -2159,6 +2406,8 @@ func (g *game) Draw(screen *ebiten.Image) {
 		cyan:     color.RGBA{R: 72, G: 224, B: 226, A: 255},
 		cyanSoft: color.RGBA{R: 31, G: 101, B: 119, A: 190},
 		amber:    color.RGBA{R: 255, G: 183, B: 77, A: 255},
+		cargo:    color.RGBA{R: 255, G: 151, B: 49, A: 255},
+		magenta:  color.RGBA{R: 222, G: 117, B: 244, A: 255},
 		panel:    color.RGBA{R: 9, G: 24, B: 43, A: 232},
 		text:     color.RGBA{R: 224, G: 242, B: 246, A: 255},
 		muted:    color.RGBA{R: 125, G: 158, B: 173, A: 255},
@@ -2216,17 +2465,19 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 		g.render.DrawnObjects++
 	}
+	asteroidEntries := g.sortedAsteroidRenderEntries(camera, now)
 	// Decorative rubble belongs to the field, not to gameplay entities. Its
 	// broad shared-axis offsets make a continuous belt instead of two obvious
 	// children attached to every mineable asteroid.
 	drawBeltStones := func(foreground bool) {
-		for _, asteroid := range g.asteroids {
+		for _, entry := range asteroidEntries {
+			asteroid := entry.view
 			if asteroid.state.GetPosition() == nil && asteroid.state.GetOrbit() == nil {
 				continue
 			}
 			// The cluster travels with its authoritative parent, while each stud
 			// adds a separate deterministic local drift below.
-			anchorPosition := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
+			anchorPosition := entry.worldPosition
 			parentFloatX, parentFloatY := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
 			stones, count := decorativeBeltStones(asteroid.state)
 			for i := 0; i < count; i++ {
@@ -2255,6 +2506,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 	}
 	drawBeltStones(false)
+	// Auras sit behind mineable silhouettes so material color can glow through
+	// the field without bleaching the authored asteroid surface.
+	g.drawAsteroidWorldGlowPass(screen, asteroidEntries)
 	// Navigation belongs to the world plane. Draw it before ships so a nearby
 	// destination never stamps a bright glyph over the controlled hull.
 	if g.travel.ActiveAutopilot != nil {
@@ -2315,11 +2569,10 @@ func (g *game) Draw(screen *ebiten.Image) {
 			g.render.DrawnPlayerShips++
 		}
 	}
-	for _, asteroid := range g.asteroids {
-		position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
-		at := camera.WorldToScreen(position)
-		size := asteroidDisplaySize(asteroid.state)
-		floatX, floatY := asteroidFloatOffset(asteroid.state, g.effectTime, g.settings.ReducedEffects)
+	for _, entry := range asteroidEntries {
+		asteroid := entry.view
+		at := entry.screenPosition
+		size := entry.size
 		shakeX, shakeY := float32(0), float32(0)
 		if !visibleInViewport(at, size, g.width, g.height) {
 			continue
@@ -2330,7 +2583,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 				shakeX, shakeY = fx.shakeOffset(g.effectTime, g.miningStages[asteroid.state.AsteroidId])
 			}
 		}
-		pose := asteroidPose(at, floatX, floatY, shakeX, shakeY)
+		pose := asteroidPose(at, 0, 0, shakeX, shakeY)
 		at, studAnchor := pose.Core, pose.Cluster
 		if worldPresentationForAsteroid(asteroid.state) == asteroidWorldDepletedCore {
 			if !g.drawAsteroidSprite(
@@ -2435,14 +2688,22 @@ func (g *game) Draw(screen *ebiten.Image) {
 	g.drawForegroundSpaceVeil(screen, position, transition)
 	for id, saved := range g.personalMap.SavedCoordinates() {
 		selected := g.travel.SelectedSaved != nil && g.travel.SelectedSaved.ID == id
-		label := destinationWorldLabel(saved.Label, selected)
 		accent := palette.muted
 		if selected {
 			accent = palette.amber
 		}
 		at := camera.WorldToScreen(saved.Point)
-		if visibleInViewport(at, 26, g.width, g.height) {
-			drawWorldAnnotation(screen, at, label, accent)
+		if !visibleInViewport(at, 30, g.width, g.height) {
+			continue
+		}
+		// Keep the world view visually consistent with the navigation scope:
+		// destinations use the diamond waypoint and personal markers use the
+		// saved-location pin. Names remain available in the map archive rather
+		// than competing with nearby asteroid and ship labels in flight.
+		if _, isDestination := g.personalMap.Destinations[id]; isDestination {
+			drawWaypointIcon(screen, at, 10, accent, selected)
+		} else {
+			drawSavedLocationIcon(screen, at.X, at.Y, 7, accent, selected)
 		}
 	}
 

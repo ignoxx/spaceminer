@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,34 @@ func TestAsteroidHitTestingUsesWorldCoordinates(t *testing.T) {
 	}
 	if _, hit := asteroidAt(movement.Point{X: 0, Y: 0}, asteroids, now, 28); hit {
 		t.Fatal("hit asteroid outside world-space radius")
+	}
+}
+
+func TestAsteroidRenderOrderIsStableForEqualDepthOverlaps(t *testing.T) {
+	now := time.Unix(10, 0)
+	makeAsteroid := func(id string, point movement.Point) asteroidView {
+		x, y := movement.Quantize(point)
+		return asteroidView{
+			state:      &spaceminerpb.AsteroidState{AsteroidId: id, Position: &spaceminerpb.QuantizedPoint{X: x, Y: y}, MaxHp: 50},
+			receivedAt: now,
+		}
+	}
+	g := &game{
+		asteroids: map[string]asteroidView{
+			"b-tie": makeAsteroid("b-tie", movement.Point{X: 0, Y: 0}),
+			"a-low": makeAsteroid("a-low", movement.Point{X: 0, Y: -5}),
+			"a-tie": makeAsteroid("a-tie", movement.Point{X: 0, Y: 0}),
+		},
+		settings: DefaultSettings(),
+	}
+	entries := g.sortedAsteroidRenderEntries(presentation.NewCamera(movement.Point{}, 100, 100), now)
+	got := make([]string, len(entries))
+	for i, entry := range entries {
+		got[i] = entry.id
+	}
+	want := []string{"a-low", "a-tie", "b-tie"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("asteroid painter order = %v, want %v", got, want)
 	}
 }
 
@@ -131,22 +160,23 @@ func TestConnectedInterestEventsAddAndRemoveAsteroidViews(t *testing.T) {
 }
 
 func TestAuthoritativeMiningProgressClearsStaleRejection(t *testing.T) {
+	now := time.Unix(10, 0)
 	g := &game{
 		mining:          &spaceminerpb.PlayerMiningState{TargetAsteroidId: "old"},
 		miningRejection: "asteroid is out of mining range",
 	}
-	g.applyMiningState(&spaceminerpb.PlayerMiningState{TargetAsteroidId: "new"})
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{TargetAsteroidId: "new"}, now)
 	if g.miningRejection != "" {
 		t.Fatalf("target change retained rejection %q", g.miningRejection)
 	}
 	g.mining = &spaceminerpb.PlayerMiningState{TargetAsteroidId: "new", MiningIntent: true}
 	g.miningRejection = "asteroid is out of mining range"
-	g.applyMiningState(&spaceminerpb.PlayerMiningState{TargetAsteroidId: "new"})
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{TargetAsteroidId: "new"}, now)
 	if g.miningRejection != "" {
 		t.Fatalf("cancelled mining retained rejection %q", g.miningRejection)
 	}
 	g.miningRejection = "insufficient energy"
-	g.applyMiningState(&spaceminerpb.PlayerMiningState{TargetAsteroidId: "new", MiningIntent: true, MiningActive: true})
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{TargetAsteroidId: "new", MiningIntent: true, MiningActive: true}, now)
 	if g.miningRejection != "" {
 		t.Fatalf("active mining retained rejection %q", g.miningRejection)
 	}
@@ -326,10 +356,10 @@ func TestWorldOwnedHeldGestureDoesNotActivateCrossedPresentationHandlers(t *test
 		name string
 		x, y int
 	}{
-		{"flight console", int(layout.Console.x + 2), int(layout.Console.y + 2)},
+		{"flight console", int(layout.FlightConsole.Bounds.x + 2), int(layout.FlightConsole.Bounds.y + 2)},
 		{"diagnostics toggle", int(layout.DiagnosticsButton.x + 2), int(layout.DiagnosticsButton.y + 2)},
 		{"chat", int(layout.Chat.x + 2), int(layout.Chat.y + 50)},
-		{"minimap", int(layout.Minimap.x + 2), int(layout.Minimap.y + 2)},
+		{"minimap", int(layout.FlightConsole.Minimap.x + 2), int(layout.FlightConsole.Minimap.y + 2)},
 	} {
 		t.Run(crossed.name, func(t *testing.T) {
 			if err := g.updatePointer(now.Add(50*time.Millisecond), crossed.x, crossed.y, false, true); err != nil {
@@ -826,8 +856,8 @@ func TestRenderedStationHasWorldHitAreaWithoutHUDAffordance(t *testing.T) {
 	if stationHitRadius >= stationPresentationSize*.25 {
 		t.Fatalf("station interaction radius %v grew with monumental visual size %v", stationHitRadius, stationPresentationSize)
 	}
-	if !g.uiAt(layout.Console.x+1, layout.Console.y+1, layout) {
-		t.Fatal("flight console leaked its composed input surface")
+	if !g.uiAt(layout.FlightConsole.Minimap.x+1, layout.FlightConsole.Minimap.y+1, layout) {
+		t.Fatal("minimap leaked its input surface")
 	}
 	if !screenPointAt(
 		presentation.Point{X: 100, Y: 100},
@@ -1016,8 +1046,8 @@ func TestDisabledHangarActionsShareDrawAndInputPredicate(t *testing.T) {
 func TestUIOwnsPanelAndModalInput(t *testing.T) {
 	g := &game{settings: DefaultSettings()}
 	layout := layoutFor(2560, 1440, 1)
-	if !g.uiAt(layout.Status.x+1, layout.Status.y+1, layout) {
-		t.Fatal("status click leaked to world")
+	if !g.uiAt(layout.FlightConsole.Minimap.x+1, layout.FlightConsole.Minimap.y+1, layout) {
+		t.Fatal("minimap click leaked to world")
 	}
 	if g.uiAt(1200, 700, layout) {
 		t.Fatal("uncovered world point treated as UI")
@@ -1050,12 +1080,12 @@ func TestHiddenPanelsAndClosedOverlaysDoNotOwnInput(t *testing.T) {
 		})
 	}
 	g.settings.Panels["status"] = false
-	if !g.uiAt(layout.Console.x+1, layout.Console.y+1, layout) {
-		t.Fatal("legacy status=false hid the non-collapsible essential flight spine")
+	if !g.uiAt(layout.FlightConsole.Minimap.x+1, layout.FlightConsole.Minimap.y+1, layout) {
+		t.Fatal("legacy status=false hid the non-collapsible essential minimap input")
 	}
 	g.settings.Panels["minimap"] = false
-	if !g.uiAt(layout.Minimap.x+1, layout.Minimap.y+1, layout) {
-		t.Fatal("collapsed radar punched an input hole through the surrounding console")
+	if !g.uiAt(layout.FlightConsole.Minimap.x+1, layout.FlightConsole.Minimap.y+1, layout) {
+		t.Fatal("collapsed radar punched an input hole through the visible console")
 	}
 
 	g.settings = DefaultSettings()
@@ -1298,5 +1328,200 @@ func TestStationClickTargetsAtMultipleScales(t *testing.T) {
 	}
 	if g.stationOpen {
 		t.Fatal("click outside station did not close")
+	}
+}
+
+func TestShipFacesAsteroidWhileActivelyMining(t *testing.T) {
+	now := time.Unix(1000, 0)
+	makeAsteroid := func(x, y int32) asteroidView {
+		return asteroidView{
+			state: &spaceminerpb.AsteroidState{
+				AsteroidId:       "ast",
+				Position:         &spaceminerpb.QuantizedPoint{X: x, Y: y},
+				ServerTimeMillis: now.UnixMilli(),
+			},
+			receivedAt: now,
+		}
+	}
+	within := func(name string, got, want float64) {
+		t.Helper()
+		if math.Abs(got-want) > 1e-9 {
+			t.Fatalf("%s = %v, want %v", name, got, want)
+		}
+	}
+	g := &game{
+		playerShipID: "me",
+		shipAngles:   map[string]float64{"me": math.Pi},
+		asteroids:    map[string]asteroidView{"ast": makeAsteroid(10000, 0)},
+		mining:       &spaceminerpb.PlayerMiningState{TargetAsteroidId: "ast", MiningActive: true},
+		activeMining: map[string]string{"me": "ast"},
+	}
+	idle := movement.State{Position: movement.Point{}, Destination: movement.Point{}, Speed: 0, UpdatedAt: now}
+	within("mining faces asteroid east", g.shipTargetAngle("me", idle, now), 0)
+
+	g.asteroids["ast"] = makeAsteroid(0, 10000)
+	within("mining faces asteroid below", g.shipTargetAngle("me", idle, now), -math.Pi/2)
+
+	g.mining.MiningActive = false
+	delete(g.activeMining, "me")
+	within("idle keeps current angle", g.shipTargetAngle("me", idle, now), math.Pi)
+	moving := movement.State{Position: movement.Point{}, Destination: movement.Point{X: 100}, Speed: 10, UpdatedAt: now}
+	within("moving faces destination", g.shipTargetAngle("me", moving, now), 0)
+
+	g.mining.MiningActive = true
+	g.asteroids["ast"] = makeAsteroid(0, -10000)
+	within("mining overrides destination while moving", g.shipTargetAngle("me", moving, now), math.Pi/2)
+
+	g.mining.MiningActive = false
+	within("remote mining faces its asteroid", g.shipTargetAngle("other", idle, now), 0)
+	g.activeMining["other"] = "ast"
+	within("remote mining faces its asteroid", g.shipTargetAngle("other", idle, now), math.Pi/2)
+	delete(g.activeMining, "other")
+	within("remote idle keeps current angle", g.shipTargetAngle("other", idle, now), 0)
+
+	delete(g.asteroids, "ast")
+	g.activeMining["me"] = "ast"
+	within("mining without asteroid view keeps current angle", g.shipTargetAngle("me", idle, now), math.Pi)
+}
+
+func TestUpdateShipAnglesRotatesTowardMinedAsteroid(t *testing.T) {
+	now := time.Unix(1000, 0)
+	last := now.Add(-16 * time.Millisecond)
+	g := &game{
+		playerShipID:    "me",
+		shipAngles:      map[string]float64{"me": 0},
+		shipFrames:      map[string]int{},
+		lastAngleUpdate: last,
+		asteroids: map[string]asteroidView{"ast": {
+			state: &spaceminerpb.AsteroidState{
+				AsteroidId:       "ast",
+				Position:         &spaceminerpb.QuantizedPoint{X: 0, Y: -10000},
+				ServerTimeMillis: now.UnixMilli(),
+			},
+			receivedAt: now,
+		}},
+		mining: &spaceminerpb.PlayerMiningState{TargetAsteroidId: "ast", MiningActive: true},
+		flights: map[string]*gameclient.Flight{"me": {State: movement.State{
+			Position: movement.Point{}, Destination: movement.Point{X: 500}, Speed: 0, UpdatedAt: last,
+		}}},
+	}
+	g.updateShipAngles(now)
+	got := g.shipAngles["me"]
+	if got <= 0 || got >= math.Pi/2 {
+		t.Fatalf("angle %v did not start rotating toward asteroid (want (0, pi/2))", got)
+	}
+	for i := 0; i < 40; i++ {
+		g.updateShipAngles(g.lastAngleUpdate.Add(16 * time.Millisecond))
+	}
+	if math.Abs(g.shipAngles["me"]-math.Pi/2) > 1e-3 {
+		t.Fatalf("angle %v did not converge on mined asteroid", g.shipAngles["me"])
+	}
+}
+
+func TestShipKeepsFacingMinedAsteroidWithinGraceBeyondRange(t *testing.T) {
+	now := time.Unix(1000, 0)
+	makeAsteroid := func() asteroidView {
+		return asteroidView{
+			state: &spaceminerpb.AsteroidState{
+				AsteroidId:       "ast",
+				Position:         &spaceminerpb.QuantizedPoint{X: 0, Y: 0},
+				MaxHp:            100,
+				ServerTimeMillis: now.UnixMilli(),
+			},
+			receivedAt: now,
+		}
+	}
+	stateAt := func(x float64) movement.State {
+		return movement.State{Position: movement.Point{X: x}, Destination: movement.Point{}, Speed: 0, UpdatedAt: now}
+	}
+	g := &game{
+		playerShipID:  "me",
+		currentShipID: "starter",
+		shipAngles:    map[string]float64{"me": 0},
+		asteroids:     map[string]asteroidView{"ast": makeAsteroid()},
+		mining: &spaceminerpb.PlayerMiningState{
+			TargetAsteroidId: "ast", MiningIntent: true, MiningActive: false, Energy: 50,
+		},
+		content: sessionContent{
+			ships: []session.ShipDefinition{{ID: "starter", MiningRange: 100}},
+		},
+	}
+	within := func(name string, got, want float64) {
+		t.Helper()
+		if d := math.Abs(math.Mod(got-want+3*math.Pi, 2*math.Pi) - math.Pi); d > 1e-9 {
+			t.Fatalf("%s = %v, want %v", name, got, want)
+		}
+	}
+	within("in range keeps facing", g.shipTargetAngle("me", stateAt(80), now), math.Pi)
+	within("inside grace zone keeps facing", g.shipTargetAngle("me", stateAt(120), now), math.Pi)
+	within("beyond grace zone releases lock", g.shipTargetAngle("me", stateAt(160), now), 0)
+
+	g.mining.Energy = 0
+	within("empty energy releases lock", g.shipTargetAngle("me", stateAt(80), now), 0)
+	g.mining.Energy = 50
+	g.cargo = &spaceminerpb.CargoUpdate{Used: 50, Capacity: 50}
+	within("full cargo releases lock", g.shipTargetAngle("me", stateAt(80), now), 0)
+	g.cargo = nil
+	asteroid := makeAsteroid()
+	asteroid.state.Depleted = true
+	g.asteroids["ast"] = asteroid
+	within("depleted asteroid releases lock", g.shipTargetAngle("me", stateAt(80), now), 0)
+	g.asteroids["ast"] = makeAsteroid()
+	g.mining.MiningIntent = false
+	within("cancelled intent releases lock", g.shipTargetAngle("me", stateAt(80), now), 0)
+}
+
+func TestCargoFullFlashTriggersOnFillTransition(t *testing.T) {
+	now := time.Unix(10, 0)
+	g := &game{}
+	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 10, Capacity: 50}, now)
+	if !g.cargoAlertAt.IsZero() {
+		t.Fatal("partial cargo triggered the full flash")
+	}
+	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 50, Capacity: 50}, now)
+	if g.cargoAlertAt.IsZero() {
+		t.Fatal("cargo reaching capacity did not trigger the flash")
+	}
+}
+
+func TestEnergyEmptyFlashTriggersOnDrainTransition(t *testing.T) {
+	now := time.Unix(10, 0)
+	g := &game{mining: &spaceminerpb.PlayerMiningState{Energy: 30, MaxEnergy: 100}}
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{Energy: 30, MaxEnergy: 100}, now)
+	if !g.energyAlertAt.IsZero() {
+		t.Fatal("unchanged battery update triggered the flash")
+	}
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{Energy: 0, MaxEnergy: 100}, now)
+	if g.energyAlertAt.IsZero() {
+		t.Fatal("battery draining to zero did not trigger the flash")
+	}
+	g2 := &game{}
+	g2.applyMiningState(&spaceminerpb.PlayerMiningState{Energy: 0, MaxEnergy: 100}, now)
+	if !g2.energyAlertAt.IsZero() {
+		t.Fatal("recovery-reported empty battery flashed the meter")
+	}
+}
+
+func TestFlightMetricAlertFrameDecaysAndBlinks(t *testing.T) {
+	start := time.Unix(10, 0)
+	swell := computeFlightMetricAlertFrame(start, start.Add(300*time.Millisecond), true)
+	if swell.burst <= .9 || swell.steady <= 0 || swell.pulse == 0 {
+		t.Fatalf("swelling alert frame = %+v", swell)
+	}
+	if swell.phase < 0 || swell.phase > 1 {
+		t.Fatalf("spark phase out of range: %+v", swell)
+	}
+	settled := computeFlightMetricAlertFrame(start, start.Add(2*time.Second), false)
+	if settled.burst != 0 || settled.steady != 0 || settled.pulse != 0 || settled.phase < 0 || settled.phase > 1 {
+		t.Fatalf("settled alert frame = %+v", settled)
+	}
+	persistent := computeFlightMetricAlertFrame(start, start.Add(10*time.Second), true)
+	if persistent.steady != 1 || persistent.burst != 0 {
+		t.Fatalf("persistent alert frame = %+v", persistent)
+	}
+	// The attack ramp means the flash swells in from zero instead of popping.
+	instant := computeFlightMetricAlertFrame(start, start, false)
+	if instant.burst != 0 {
+		t.Fatalf("flash started at full strength: %+v", instant)
 	}
 }

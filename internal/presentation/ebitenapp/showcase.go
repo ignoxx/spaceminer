@@ -213,6 +213,14 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 		if familyVisual == "" {
 			familyVisual = asteroid.Asset
 		}
+		if !g.settings.ReducedEffects {
+			intensity := float32(.72)
+			if fixture.Mining {
+				intensity = 1.02
+			}
+			pulse := float32(.94 + .06*math.Sin(fxTime*.64+float64(stableVisualHash(asteroid.ID)%6283)/1000))
+			g.drawAsteroidGlowAsset(g.worldSurface, asteroidAt, asteroid.Size, familyVisual, familyID, biome.ID, stableVisualHash(asteroid.ID), intensity*pulse)
+		}
 		for i, offset := range []presentation.Point{
 			{X: -118, Y: -34}, {X: 94, Y: 48}, {X: -72, Y: 88}, {X: 142, Y: -82},
 		} {
