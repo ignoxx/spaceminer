@@ -18,8 +18,8 @@ func (g *game) drawDeathNotice(screen *ebiten.Image, r rectangle, p uiPalette) {
 		u := min(reference.width/1120, reference.height/780)
 		s := g.settings.TextScale * float64(u)
 		fillPanel(surface, reference, stationWorkspaceFill(p.panel), p.amber)
-		drawText(surface, "SHIP LOST", float64(reference.x+34*u), float64(reference.y+40*u), 1.65*s, p.amber)
-		drawText(surface, "EMERGENCY RECOVERY WINDOW", float64(reference.x+34*u), float64(reference.y+78*u), .95*s, p.cyan)
+		drawText(surface, "Ship lost", float64(reference.x+34*u), float64(reference.y+36*u), 1.45*s, p.amber)
+		drawText(surface, "Emergency recovery", float64(reference.x+34*u), float64(reference.y+72*u), .9*s, p.cyan)
 		notice := g.deathNotice
 		if notice == nil {
 			drawText(surface, "Recovery state unavailable.", float64(reference.x+34*u), float64(reference.y+150*u), 1.05*s, p.muted)

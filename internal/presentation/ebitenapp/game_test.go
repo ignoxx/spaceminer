@@ -357,7 +357,7 @@ func TestWorldOwnedHeldGestureDoesNotActivateCrossedPresentationHandlers(t *test
 		x, y int
 	}{
 		{"flight console", int(layout.FlightConsole.Bounds.x + 2), int(layout.FlightConsole.Bounds.y + 2)},
-		{"diagnostics toggle", int(layout.DiagnosticsButton.x + 2), int(layout.DiagnosticsButton.y + 2)},
+		{"map button", int(layout.MapButton.x + 2), int(layout.MapButton.y + 2)},
 		{"chat", int(layout.Chat.x + 2), int(layout.Chat.y + 50)},
 		{"minimap", int(layout.FlightConsole.Minimap.x + 2), int(layout.FlightConsole.Minimap.y + 2)},
 	} {
@@ -378,10 +378,11 @@ func TestWorldOwnedHeldGestureDoesNotActivateCrossedPresentationHandlers(t *test
 	}
 
 	g.stationOpen = true
-	tabWidth := (float32(1120) - 56) / float32(len(stationTabs))
-	stationScale := layout.Station.width / 1120
-	stationTabX := layout.Station.x + (28+tabWidth*1.5)*stationScale
-	stationTabY := layout.Station.y + 100*stationScale
+	u := min(layout.Station.width/1120, layout.Station.height/780)
+	tabBounds := rectangle{x: layout.Station.x + 28*u, y: layout.Station.y + 74*u, width: layout.Station.width - 56*u, height: 34 * u}
+			pills := uiTabs{Bounds: tabBounds, Labels: stationTabs}.Rects()
+	stationTabX := pills[1].x + pills[1].width/2
+	stationTabY := pills[1].y + pills[1].height/2
 	if err := g.updatePointer(now.Add(50*time.Millisecond), int(stationTabX), int(stationTabY), false, true); err != nil {
 		t.Fatalf("crossing station tab handler: %v", err)
 	}
@@ -565,7 +566,7 @@ func TestStationWorkspaceOwnsInputAndUsesProgressiveTabs(t *testing.T) {
 	if !g.uiAt(layout.Station.x+10, layout.Station.y+10, layout) {
 		t.Fatal("station workspace leaked input to world")
 	}
-	if len(stationTabs) != 5 || stationTabs[0] != "CARGO" || stationTabs[4] != "PROFILE" {
+	if len(stationTabs) != 3 || stationTabs[0] != "TRADE" || stationTabs[2] != "LOG" {
 		t.Fatalf("station tabs=%v", stationTabs)
 	}
 	if g.ownedShip("starter") == nil || g.ownedShip("hidden") != nil {
@@ -573,26 +574,16 @@ func TestStationWorkspaceOwnsInputAndUsesProgressiveTabs(t *testing.T) {
 	}
 }
 
-func TestHUDModuleButtonsOwnOnlyVisibleInteractiveRegions(t *testing.T) {
+func TestChatPanelOwnsPointerWhenExpanded(t *testing.T) {
 	g := &game{settings: DefaultSettings(), width: 1280, height: 720}
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
-	if err := g.updatePointer(time.Now(), int(layout.ChatToggle.x+22), int(layout.ChatToggle.y+22), true, true); err != nil {
-		t.Fatal(err)
-	}
-	if panelExpanded(g.settings, "chat") {
-		t.Fatal("chat toggle did not minimize module")
-	}
+	setPanelExpanded(&g.settings, "chat", false)
 	if g.uiAt(layout.Chat.x+10, layout.Chat.y+10, layout) {
-		t.Fatal("minimized chat body still owned pointer input")
+		t.Fatal("collapsed chat body owned pointer input")
 	}
-	if !g.uiAt(layout.ChatToggle.x+10, layout.ChatToggle.y+10, layout) {
-		t.Fatal("minimized chat icon did not own its pointer target")
-	}
-	if err := g.updatePointer(time.Now(), int(layout.ChatToggle.x+22), int(layout.ChatToggle.y+22), true, true); err != nil {
-		t.Fatal(err)
-	}
-	if !panelExpanded(g.settings, "chat") {
-		t.Fatal("chat toggle did not restore module")
+	setPanelExpanded(&g.settings, "chat", true)
+	if !g.uiAt(layout.Chat.x+10, layout.Chat.y+10, layout) {
+		t.Fatal("expanded chat body did not own pointer input")
 	}
 }
 
@@ -691,11 +682,11 @@ func TestDuplicateExpeditionSummaryDoesNotReopenDismissedModal(t *testing.T) {
 	}
 }
 
-func TestFreshStationStateOpensAndDepartureWinsOverProfileReply(t *testing.T) {
+func TestFreshStationStateStaysClosedAndDepartureWinsOverProfileReply(t *testing.T) {
 	g := &game{}
 	g.applyStationState(&spaceminerpb.StationState{Docked: true, Credits: 12})
-	if !g.stationOpen || g.credits != 12 {
-		t.Fatalf("fresh docked state open=%v credits=%d", g.stationOpen, g.credits)
+	if g.stationOpen || g.credits != 12 {
+		t.Fatalf("fresh docked state open=%v credits=%d, want world-first start with workspace closed", g.stationOpen, g.credits)
 	}
 	g.stationOpen = false
 	requestID := g.beginProfileRequest("neighbour-account")
@@ -819,15 +810,18 @@ func TestAdministratorModerationTargetSurvivesProfileClosure(t *testing.T) {
 func TestStationAccessClosesReopensAndPreservesPlayerChoice(t *testing.T) {
 	g := &game{settings: DefaultSettings()}
 	g.applyStationState(&spaceminerpb.StationState{Docked: true, Credits: 12})
-	if label, enabled := g.stationAccess(); !enabled || label != "H  ·  CLOSE STATION" {
-		t.Fatalf("initial station access = %q, enabled=%v", label, enabled)
+	if label, enabled := g.stationAccess(); !enabled || label != "H  ·  OPEN STATION" {
+		t.Fatalf("initial docked access = %q, enabled=%v, want world-first OPEN STATION hint", label, enabled)
+	}
+	if !g.toggleStation() || !g.stationOpen {
+		t.Fatal("docked station did not open on explicit toggle")
+	}
+	g.applyStationState(&spaceminerpb.StationState{Docked: true, Credits: 13})
+	if !g.stationOpen {
+		t.Fatal("routine docked update closed a player-opened station")
 	}
 	if !g.toggleStation() || g.stationOpen {
 		t.Fatal("docked station did not close")
-	}
-	g.applyStationState(&spaceminerpb.StationState{Docked: true, Credits: 13})
-	if g.stationOpen {
-		t.Fatal("routine docked update reopened a player-closed station")
 	}
 	if !g.toggleStation() || !g.stationOpen {
 		t.Fatal("docked station did not reopen")
@@ -1301,17 +1295,18 @@ func TestStationClickTargetsAtMultipleScales(t *testing.T) {
 		{width: 2560, height: 1440},
 	}
 	scales := []float64{0.75, 1.0, 1.5}
-	testTabs := []int{0, 1, 2, 3, 4}
+	testTabs := []int{0, 1, 2}
 	for _, size := range sizes {
 		for _, scale := range scales {
 			layout := layoutFor(size.width, size.height, scale)
 			r := layout.Station
 			u := min(r.width/1120, r.height/780)
-			tabWidth := (r.width - 56*u) / float32(len(stationTabs))
+			tabBounds := rectangle{x: r.x + 28*u, y: r.y + 74*u, width: r.width - 56*u, height: 34 * u}
+	pills := uiTabs{Bounds: tabBounds, Labels: stationTabs}.Rects()
 			for _, tab := range testTabs {
 				g.stationTab = 99
-				tabCenterX := r.x + 28*u + float32(tab)*tabWidth + tabWidth/2
-				tabCenterY := r.y + 112*u
+				tabCenterX := pills[tab].x + pills[tab].width/2
+				tabCenterY := pills[tab].y + pills[tab].height/2
 				if err := g.handleStationClick(tabCenterX, tabCenterY, layout); err != nil {
 					t.Fatalf("%dx%d scale=%.2f tab=%d click returned error: %v", size.width, size.height, scale, tab, err)
 				}

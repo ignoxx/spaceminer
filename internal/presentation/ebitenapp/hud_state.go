@@ -260,6 +260,19 @@ func approachRate(current, target float32, now time.Time, previous *time.Time, r
 	return current + (target-current)*weight
 }
 
+// approachPoint is the vector form of approachRate used for smoothed camera
+// and presentation offsets that should not snap when their target changes.
+func approachPoint(current, target movement.Point, now time.Time, previous *time.Time, rate float64) movement.Point {
+	if previous.IsZero() {
+		*previous = now
+		return target
+	}
+	dt := min(now.Sub(*previous).Seconds(), .1)
+	*previous = now
+	weight := float64(1 - math.Exp(-dt*rate))
+	return movement.Point{X: current.X + (target.X-current.X)*weight, Y: current.Y + (target.Y-current.Y)*weight}
+}
+
 func chatWindow(total, capacity, offset int) (start, end, clamped int) {
 	if capacity <= 0 || total <= 0 {
 		return 0, 0, 0

@@ -112,7 +112,7 @@ func runPlaytestPanelCapture(output string) error {
 		g.settings.UIScale, g.settings.TextScale, g.settings.MasterVolume = .85, .95, .8
 		g.settingsOpen = true
 		g.drawInterface(screen, p, time.Unix(1, 0), movement.Point{}, session.BiomeDefinition{ID: "eventide_halo", Name: "Eventide Halo"})
-	}}, {"return", func(screen *ebiten.Image) { g.drawReturnSummary(screen, stationRect, p) }}, {"hangar", func(screen *ebiten.Image) { g.stationTab = 1; g.drawStation(screen, stationRect, p) }}, {"journal", func(screen *ebiten.Image) { g.stationTab = 2; g.drawStation(screen, stationRect, p) }}, {"profile", func(screen *ebiten.Image) {
+	}}, {"return", func(screen *ebiten.Image) { g.drawReturnSummary(screen, stationRect, p) }}, {"hangar", func(screen *ebiten.Image) { g.stationTab = 1; g.drawStation(screen, stationRect, p) }}, {"log", func(screen *ebiten.Image) { g.stationTab = 2; g.drawStation(screen, stationRect, p) }}, {"profile", func(screen *ebiten.Image) {
 		g.drawProfileOverlay(screen, rectangle{width: 720, height: 552}, p)
 	}}}
 	runner := &captureRunner{width: int(stationRect.width), height: int(stationRect.height), output: output, captures: captures}

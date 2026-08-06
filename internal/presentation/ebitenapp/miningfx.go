@@ -219,13 +219,13 @@ type miningFX struct {
 	beamAlpha float64 // 1 while lasering; quick fade when mining stops
 	stage     int
 
-	shipID       string
-	asteroidID   string
-	shipX, shipY float32
-	shipSpeed    float32
+	shipID         string
+	asteroidID     string
+	shipX, shipY   float32
+	shipSpeed      float32
 	shipVX, shipVY float32
-	astX, astY   float32
-	radius       float32
+	astX, astY     float32
+	radius         float32
 
 	pebbles [maxPebbles]pebble
 	chunks  [maxChunks]chunk
@@ -327,9 +327,10 @@ func (f *miningFX) impactAt(t float64, radius float32) (float32, float32) {
 }
 
 // shakeOffset is the micro-vibration of an asteroid being mined. Amplitude
-// grows with damage stage as the rock comes apart.
+// grows gently with damage stage as the rock comes apart, staying subtle so
+// the cut reads as a calm tremor rather than a violent rattle.
 func (f *miningFX) shakeOffset(t float64, stage int) (float32, float32) {
-	amp := 0.5 + 0.45*float64(stage)
+	amp := 0.25 + 0.18*float64(stage)
 	return float32(math.Sin(t*27+f.seed) * amp), float32(math.Cos(t*31+f.seed*2.1) * amp)
 }
 

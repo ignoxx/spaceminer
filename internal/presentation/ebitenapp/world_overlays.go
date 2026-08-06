@@ -45,7 +45,7 @@ func (g *game) drawHullCrisis(screen *ebiten.Image, p uiPalette) {
 	alert := hullCrisisPanelRect(g.width, g.height)
 	fill := p.panel
 	fill.A = 242
-	drawUIPanel(screen, alert, uiPanelStyle{Fill: fill, Stroke: p.amber, StrokeWidth: 2})
+	drawFloatingCard(screen, alert, fill, p.amber)
 	radiation := g.mining != nil && g.mining.RadiationExposure > g.shipRadiationResistance()
 	headline, detail := hullCrisisCopy(stage, radiation)
 	scale := responsiveTextScale(g.settings.TextScale, alert.width, 460)
@@ -81,8 +81,8 @@ func (g *game) drawBiomeIntro(screen *ebiten.Image, p uiPalette, now time.Time) 
 	dim := color.RGBA{R: p.muted.R, G: p.muted.G, B: p.muted.B, A: uint8(205 * alpha)}
 	cx := float64(g.width) / 2
 	y := float64(g.height) * .22
-	drawTextCentered(screen, strings.ToUpper(biome.Name), cx, y, 2.45*g.settings.TextScale, ink)
-	vector.StrokeLine(screen, float32(cx)-250, float32(y)+56, float32(cx)+250, float32(y)+56, 2, accent, true)
-	drawTextCentered(screen, strings.Join(families, "  /  "), cx, y+78, .96*g.settings.TextScale, accent)
-	drawTextCentered(screen, fmt.Sprintf("RADIATION %.0f  ·  %s", biome.Radiation, strings.ToUpper(biome.ExplorationSignificance)), cx, y+108, .78*g.settings.TextScale, dim)
+	drawTextCentered(screen, strings.ToUpper(biome.Name), cx, y, 2.2*g.settings.TextScale, ink)
+	vector.StrokeLine(screen, float32(cx)-220, float32(y)+52, float32(cx)+220, float32(y)+52, 1.5, accent, true)
+	drawTextCentered(screen, strings.Join(families, "  /  "), cx, y+76, .92*g.settings.TextScale, accent)
+	drawTextCentered(screen, fmt.Sprintf("Radiation %.0f · %s", biome.Radiation, strings.ToUpper(biome.ExplorationSignificance)), cx, y+104, .74*g.settings.TextScale, dim)
 }

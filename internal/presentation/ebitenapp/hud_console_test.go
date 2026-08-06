@@ -36,24 +36,14 @@ func TestOrbitalConsoleCentersRadarAndStaysBottomAnchored(t *testing.T) {
 	}
 }
 
-func TestUtilityRailHasFourStableToggleTargetsWithoutRadarToggle(t *testing.T) {
+func TestExpeditionLayoutProvidesRailButtonsAndTopCenteredToasts(t *testing.T) {
 	layout := layoutFor(1280, 720, 1)
-	rects := []rectangle{
-		layout.ChatToggle,
-		layout.MapButton,
-		layout.SettingsButton,
-		layout.DiagnosticsButton,
+	if layout.MapButton.width <= 0 || layout.MapButton.x < 20 || layout.MapButton.x > layout.MapButton.width+layout.MapButton.x {
+		t.Fatalf("map button = %+v", layout.MapButton)
 	}
-	for i, r := range rects {
-		if r.width != hudControlSize || r.height != hudControlSize {
-			t.Fatalf("control %d = %+v, want %.0f square", i, r, hudControlSize)
-		}
-		if i > 0 {
-			wantY := rects[i-1].y + hudControlSize + hudControlGap
-			if r.y != wantY {
-				t.Fatalf("control %d y %.1f, want %.1f", i, r.y, wantY)
-			}
-		}
+	center := layout.Notifications.x + layout.Notifications.width/2
+	if math.Abs(float64(center-640)) > 2 {
+		t.Fatalf("notification center %.1f, want 640", center)
 	}
 }
 

@@ -36,6 +36,11 @@ func (g *game) updateDebugUI() (debugui.InputCapturingState, error) {
 			ctx.Checkbox(&g.settings.ReducedEffects, "Reduced effects")
 			ctx.Checkbox(&g.settings.SpaceBackground, "Space background")
 			ctx.Checkbox(&g.settings.ColorblindIndicators, "Shape indicators")
+			ctx.Text("TEXT SHARPNESS  (flight console supersample)")
+			ctx.SliderF(&g.consoleSupersample, 1, 4, 1, 0)
+			ctx.Text("CAMERA FEEL  (lookahead toward flight)")
+			ctx.SliderF(&g.cameraLookahead, 0, .8, .05, 2)
+			ctx.Checkbox(&g.miningFeedback, "World mining feedback (range chevrons, lock HP, loot popups)")
 		})
 		return nil
 	})

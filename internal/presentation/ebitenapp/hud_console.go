@@ -127,13 +127,53 @@ func computeFlightMetricAlertFrame(startedAt, now time.Time, steady bool) flight
 	return frame
 }
 
+const (
+	// defaultConsoleSupersample renders the whole flight console (radar arcs,
+	// minimap, curved labels, status text) at this multiple of native
+	// resolution and then downsamples it. Rotated text and small vector work
+	// come out sharp instead of pixelated. Debug UI can switch 1/2/3/4.
+	defaultConsoleSupersample = 4.0
+	defaultCameraLookahead    = 0.05
+)
+
 // drawBottomFlightConsole is the quiet flight instrument shown at the bottom
 // of the world. The navigation scope is deliberately the only minimap; four
 // small metric quadrants wrap around it as a radial instrument instead of a
 // dashboard made from side cards.
+//
+// The whole console is composed at supersampled resolution so the curved
+// metric labels and the small status text stay crisp, matching how the station
+// panel preserves the ADR-0039 reference-canvas invariant.
 func (g *game) drawBottomFlightConsole(screen *ebiten.Image, l flightConsoleLayout, p uiPalette, now time.Time, position movement.Point, biome session.BiomeDefinition) {
+	ss := max(1.0, g.consoleSupersample)
+	width := int(math.Ceil(float64(l.Bounds.width) * ss))
+	height := int(math.Ceil(float64(l.Bounds.height) * ss))
+	if g.consoleSurface == nil || g.consoleSurface.Bounds().Dx() != width || g.consoleSurface.Bounds().Dy() != height {
+		g.consoleSurface = ebiten.NewImage(width, height)
+	}
+	g.consoleSurface.Clear()
+	// The console is composed in its own local coordinates (origin at the
+	// console's top-left) so content lands inside the surface; the minimap
+	// rect is first made relative to the console bounds, then supersampled.
+	scaled := flightConsoleLayout{
+		Bounds: rectangle{width: l.Bounds.width * float32(ss), height: l.Bounds.height * float32(ss)},
+		Minimap: rectangle{
+			x:      (l.Minimap.x - l.Bounds.x) * float32(ss),
+			y:      (l.Minimap.y - l.Bounds.y) * float32(ss),
+			width:  l.Minimap.width * float32(ss),
+			height: l.Minimap.height * float32(ss),
+		},
+	}
+	g.drawBottomFlightConsoleInto(g.consoleSurface, scaled, p, now, position, biome, ss)
+	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+	op.GeoM.Scale(1/ss, 1/ss)
+	op.GeoM.Translate(math.Round(float64(l.Bounds.x)), math.Round(float64(l.Bounds.y)))
+	screen.DrawImage(g.consoleSurface, op)
+}
+
+func (g *game) drawBottomFlightConsoleInto(screen *ebiten.Image, l flightConsoleLayout, p uiPalette, now time.Time, position movement.Point, biome session.BiomeDefinition, ss float64) {
 	readout := g.flightHUDReadout()
-	s := responsiveTextScale(g.settings.TextScale, l.Bounds.width, 840)
+	s := ss * responsiveTextScale(g.settings.TextScale, l.Bounds.width, 840)
 	cx := l.Minimap.x + l.Minimap.width/2
 	cy := l.Minimap.y + l.Minimap.height/2
 	plotRadius := min(l.Minimap.width, l.Minimap.height) * .41
@@ -144,18 +184,15 @@ func (g *game) drawBottomFlightConsole(screen *ebiten.Image, l flightConsoleLayo
 	cargoFraction := hudFraction(float64(readout.cargo), float64(readout.maxCargo))
 	radiationResistance := max(g.shipRadiationResistance(), 1)
 	radiationFraction := hudFraction(readout.radiation, radiationResistance)
-	targetDetail := ""
-	if g.mining != nil && g.mining.TargetAsteroidId != "" {
-		target, ok := g.asteroids[g.mining.TargetAsteroidId]
-		if ok && target.state != nil {
-			targetDetail = fmt.Sprintf("TARGET  %d / %d HP", target.state.RemainingHp, target.state.MaxHp)
-		}
+	creditsDetail := ""
+	if g.station != nil && g.station.Docked {
+		creditsDetail = fmt.Sprintf("%d CR", g.credits)
 	}
 	metrics := [4]flightMetricData{
 		{label: "HULL", value: formatHUDValue(readout.hull, readout.maxHull), fraction: hullFraction, emphasis: 1 - hullFraction, accent: p.amber},
 		{label: "ENERGY", value: formatHUDValue(readout.energy, readout.maxEnergy), fraction: energyFraction, emphasis: 1 - energyFraction, accent: p.cyan},
 		{label: "RADIATION", value: formatHUDValue(readout.radiation, radiationResistance), fraction: radiationFraction, emphasis: radiationFraction, accent: p.magenta},
-		{label: "CARGO", value: fmt.Sprintf("%d / %d CU", readout.cargo, readout.maxCargo), detail: fmt.Sprintf("%d CR", g.credits), detailCenter: .90, fraction: cargoFraction, emphasis: cargoFraction, accent: p.cargo},
+		{label: "CARGO", value: fmt.Sprintf("%d / %d CU", readout.cargo, readout.maxCargo), detail: creditsDetail, detailCenter: .90, fraction: cargoFraction, emphasis: cargoFraction, accent: p.cargo},
 	}
 	angles := [4][2]float32{
 		{float32(math.Pi), float32(math.Pi * 1.5)},
@@ -183,33 +220,34 @@ func (g *game) drawBottomFlightConsole(screen *ebiten.Image, l flightConsoleLayo
 	}
 	metrics[1].alert = energyAlert
 	metrics[3].alert = cargoAlert
-	g.drawMinimap(screen, l.Minimap, p, position)
+	g.drawMinimap(screen, l.Minimap, p, position, ss)
 	// The scope is the base layer; the four metric arcs sit above it so their
 	// semantic colors cannot be washed out by the cyan navigation ring.
 	for i, metric := range metrics {
 		drawFlightMetricArc(screen, cx, cy, metricRadius, angles[i][0], angles[i][1], gaps[i], metric.fraction, metric.emphasis, metric.accent, metric.pulse, metric.alert, float32(s))
 		drawCurvedMetricPair(screen, cx, cy, metricRadius+10*float32(s), centers[i], metric, s)
 	}
+	// The console keeps only the persistent flight and mining state. Event
+	// feedback (loot gains, cargo full, blocked attempts) lives in the world
+	// next to the action, so the scope stays calm instead of flashing banners.
 	status := readout.miningState
 	statusColor := p.cyan
-
-	if g.miningRejection != "" {
-		status, statusColor = "BLOCKED  "+g.miningRejection, p.amber
-	} else if readout.maxCargo > 0 && readout.cargo >= readout.maxCargo {
-		status, statusColor = "CARGO FULL  ·  SELL AT STATION", p.cargo
-	} else if readout.maxEnergy > 0 && readout.energy <= 0 {
-		status, statusColor = "ENERGY EMPTY  ·  RECHARGING", p.amber
-	} else if g.lootFeedback != "" && now.Before(g.lootFeedbackUntil) {
-		status, statusColor = g.lootFeedback, p.amber
+	if readout.maxEnergy > 0 && readout.energy <= 0 {
+		status, statusColor = "RECHARGING", p.amber
 	}
-	statusLabel := elide(status, 32)
-	statusScale := fitUITextScale(statusLabel, .44*s, float64(l.Minimap.width*.88))
-	drawTextCentered(screen, statusLabel, float64(cx), float64(cy+plotRadius+18*float32(s)), statusScale, statusColor)
-	if targetDetail != "" {
-		targetLabel := elide(targetDetail, 24)
-		targetScale := fitUITextScale(targetLabel, .36*s, float64(l.Minimap.width*.84))
-		drawTextCentered(screen, targetLabel, float64(cx), float64(cy+plotRadius+30*float32(s)), targetScale, p.text)
-	}
+	statusLabel := elide(status, 28)
+	statusScale := fitUITextScale(statusLabel, .8*s, float64(l.Minimap.width*.8))
+	statusWidth, statusHeight := measureText(statusLabel, statusScale)
+	// The readout sits in the gap below the arc ring, clear of the radiation
+	// and cargo bars, as part of the radial instrument rather than a box.
+	statusY := cy + plotRadius + float32(20*s)
+	breath := 0.5 + 0.5*math.Sin(g.effectTime*4)
+	dot := statusColor
+	dot.A = uint8(120 + 120*breath)
+	dotX := float32(cx) - float32(statusWidth)/2 - float32(9*s)
+	dotY := statusY + float32(statusHeight)/2
+	vector.FillCircle(screen, dotX, dotY, float32(3.5*s), dot, true)
+	drawText(screen, statusLabel, float64(cx)-statusWidth/2, float64(statusY), statusScale, statusColor)
 }
 
 func formatHUDValue(value, maximum float64) string {
@@ -359,9 +397,10 @@ func strokeArc(screen *ebiten.Image, cx, cy, radius, start, end, width float32, 
 }
 
 func drawCurvedMetricPair(screen *ebiten.Image, cx, cy, radius, centerAngle float32, metric flightMetricData, scale float64) {
-	emphasis := float64(max(0, min(1, metric.emphasis)))
-	labelScale := .47 * scale * (1 + .06*emphasis)
-	valueScale := .67 * scale * (1 + .10*emphasis)
+	// The label and value sizes are fixed per role so all four quadrants read
+	// identically; only the arcs carry the state-driven emphasis.
+	labelScale := .85 * scale
+	valueScale := 1.0 * scale
 	labelFace := activeFontRuntime.face(labelScale)
 	valueFace := activeFontRuntime.face(valueScale)
 	labelWidth, _ := text.Measure(metric.label, labelFace, 0)
@@ -392,7 +431,7 @@ func drawCurvedMetricPair(screen *ebiten.Image, cx, cy, radius, centerAngle floa
 		if metric.detailCenter != 0 {
 			detailCenter = metric.detailCenter
 		}
-		drawCurvedText(screen, elide(metric.detail, 18), cx, cy, radius+12*float32(scale), detailCenter, .34*scale, color.RGBA{R: 125, G: 158, B: 173, A: 255})
+		drawCurvedText(screen, elide(metric.detail, 18), cx, cy, radius+12*float32(scale), detailCenter, .75*scale, color.RGBA{R: 125, G: 158, B: 173, A: 255})
 	}
 }
 
@@ -474,7 +513,13 @@ func drawTextRight(screen *ebiten.Image, value string, right, y, scale float64, 
 }
 
 func measureText(value string, scale float64) (float64, float64) {
-	return text.Measure(value, activeFontRuntime.face(scale), 0)
+	sprite := activeTextSprites.get(value, activeFontRuntime, scale)
+	return float64(sprite.Bounds().Dx()) / textSupersample, float64(sprite.Bounds().Dy()) / textSupersample
+}
+
+func measureTextWidth(value string, scale float64) float64 {
+	width, _ := measureText(value, scale)
+	return width
 }
 
 func fillHUDPolygon(screen *ebiten.Image, points []presentation.Point, fill, stroke color.RGBA) {
@@ -495,7 +540,7 @@ func fillHUDPolygon(screen *ebiten.Image, points []presentation.Point, fill, str
 	vector.StrokePath(screen, path, &vector.StrokeOptions{Width: 1.2, LineJoin: vector.LineJoinBevel}, strokeOptions)
 }
 
-func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
+func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point, ss float64) {
 	cx, cy := r.x+r.width/2, r.y+r.height/2
 	plotRadius := min(r.width, r.height) * .41
 	glass := p.panel
@@ -580,12 +625,12 @@ func (g *game) drawMinimap(screen *ebiten.Image, r rectangle, p uiPalette, playe
 			drawWaypointIcon(screen, presentation.Point{X: x, Y: y}, 5, p.amber, false)
 		}
 	}
-	drawTextCentered(screen, "850 GU", float64(cx), float64(cy-plotRadius+9), .52*responsiveTextScale(g.settings.TextScale, r.width, 300), p.muted)
+	drawTextCentered(screen, "850 GU", float64(cx), float64(cy-plotRadius+9*float32(ss)), .52*ss*responsiveTextScale(g.settings.TextScale, r.width, 300), p.muted)
 	if g.settings.ColorblindIndicators {
-		legendScale := .42 * responsiveTextScale(g.settings.TextScale, r.width, 300)
+		legendScale := ss * .9 * responsiveTextScale(g.settings.TextScale, r.width, 300)
 		lines := minimapLegendLines(true, r.width-18, legendScale)
 		for i, line := range lines {
-			drawTextCentered(screen, line, float64(cx), float64(r.y+r.height-10-float32(len(lines)-1-i)*13), legendScale, p.text)
+			drawTextCentered(screen, line, float64(cx), float64(r.y+r.height-10-float32(len(lines)-1-i)*13*float32(ss)), legendScale, p.text)
 		}
 	}
 }

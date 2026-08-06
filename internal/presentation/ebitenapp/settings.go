@@ -28,6 +28,7 @@ type Settings struct {
 	ReducedEffects       bool              `json:"reduced_effects"`
 	ColorblindIndicators bool              `json:"colorblind_indicators"`
 	SpaceBackground      bool              `json:"space_background"`
+	ShowOwnShipLabel     bool              `json:"show_own_ship_label"`
 	BackgroundQuality    string            `json:"background_quality"`
 	Panels               map[string]bool   `json:"panels"`
 	Bindings             map[string]string `json:"bindings"`
@@ -38,8 +39,9 @@ func DefaultSettings() Settings {
 		Version: settingsVersion, WindowWidth: 1280, WindowHeight: 720, VSync: true,
 		MasterVolume: 0.8, UIScale: 1, TextScale: 1,
 		SpaceBackground: true, BackgroundQuality: backgroundQualityMedium,
-		Panels:   map[string]bool{"chat": true, "status": true},
-		Bindings: map[string]string{"controls": "F4", "station": "H", "world_map": "Tab", "diagnostics": "F3", "mine": "Space", "lock_heading": "Shift", "cancel_autopilot": "Escape", "settings": "F10"},
+		ShowOwnShipLabel: false,
+		Panels:           map[string]bool{"chat": true, "status": true},
+		Bindings:         map[string]string{"controls": "F4", "station": "H", "world_map": "Tab", "diagnostics": "F3", "mine": "Space", "lock_heading": "Shift", "cancel_autopilot": "Escape", "settings": "F10"},
 	}
 }
 

@@ -242,7 +242,7 @@ func drawUITabs(screen *ebiten.Image, tabs uiTabs) []rectangle {
 	rects := tabs.Rects()
 	for i, bounds := range rects {
 		if i == tabs.Selected {
-			vector.FillRect(screen, bounds.x, bounds.y, bounds.width-6, tabs.Style.IndicatorHeight, tabs.Style.Indicator, false)
+			vector.FillRect(screen, bounds.x, bounds.y+bounds.height-tabs.Style.IndicatorHeight, bounds.width-6, tabs.Style.IndicatorHeight, tabs.Style.Indicator, false)
 		}
 		clr := tabs.Style.InactiveText
 		if i == tabs.Selected {

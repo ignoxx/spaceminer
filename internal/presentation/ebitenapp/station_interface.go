@@ -16,7 +16,7 @@ import (
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
-var stationTabs = []string{"CARGO", "HANGAR", "JOURNAL", "RANKS", "PROFILE"}
+var stationTabs = []string{"TRADE", "SHIPS", "LOG"}
 var leaderboardCategories = []string{"lifetime_score", "discoveries_collected", "ships_collected", "furthest_expedition", "largest_cargo_haul"}
 
 func (g *game) drawStation(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -36,23 +36,28 @@ func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
 	s := g.settings.TextScale * float64(u)
 	docked := g.station != nil && g.station.Docked
 	state := "EXPEDITION ACTIVE"
+	stateColor := p.cyan
 	if docked {
 		state = "DOCKED · STATION SERVICES READY"
 	}
-	drawText(screen, g.content.world.StationName, float64(r.x+28*u), float64(r.y+24*u), 1.55*s, p.text)
-	drawText(screen, state, float64(r.x+28*u), float64(r.y+58*u), .95*s, p.cyan)
-	button(screen, stationCloseRect(r), "×  CLOSE", true, p, .82*s)
+	headerY := r.y + 18*u
+	drawText(screen, g.content.world.StationName, float64(r.x+28*u), float64(headerY), 1.35*s, p.text)
+	drawText(screen, state, float64(r.x+28*u), float64(headerY+30*u), .82*s, stateColor)
+	if docked {
+		drawTextRight(screen, fmt.Sprintf("%d CR", g.credits), float64(r.x+r.width-28*u), float64(headerY+4*u), .9*s, p.cargo)
+	}
+	button(screen, stationCloseRect(r), "CLOSE", true, p, .78*s)
 	drawUITabs(screen, uiTabs{
-		Bounds:   rectangle{x: r.x + 28*u, y: r.y + 90*u, width: r.width - 56*u, height: 36 * u},
+		Bounds:   rectangle{x: r.x + 28*u, y: r.y + 74*u, width: r.width - 56*u, height: 34 * u},
 		Labels:   stationTabs,
 		Selected: g.stationTab,
-		Scale:    .92 * s,
+		Scale:    .86 * s,
 		Style:    newUITabsStyle(p),
 	})
-	vector.StrokeLine(screen, r.x+28*u, r.y+138*u, r.x+r.width-28*u, r.y+138*u, max(1, u), p.cyanSoft, true)
+	vector.StrokeLine(screen, r.x+28*u, r.y+114*u, r.x+r.width-28*u, r.y+114*u, 1, p.cyanSoft, true)
 	body := stationBodyRect(r)
 	if g.station == nil {
-		drawText(screen, "Waiting for authoritative station state…", float64(body.x), float64(body.y), 1.05*s, p.muted)
+		drawText(screen, "Waiting for authoritative station state…", float64(body.x), float64(body.y), 1.0*s, p.muted)
 		return
 	}
 	switch g.stationTab {
@@ -61,21 +66,17 @@ func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
 	case 1:
 		g.drawHangar(screen, body, p)
 	case 2:
-		g.drawJournal(screen, body, p)
-	case 3:
-		g.drawLeaderboard(screen, body, p)
-	case 4:
-		g.drawProfile(screen, body, p)
+		g.drawStationLog(screen, body, p)
 	}
 }
 
 func (g *game) drawReturnSummary(screen *ebiten.Image, r rectangle, p uiPalette) {
-	drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.stationSurface, func(surface *ebiten.Image, reference rectangle) {
+		drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.stationSurface, func(surface *ebiten.Image, reference rectangle) {
 		fillPanel(surface, reference, stationWorkspaceFill(p.panel), p.amber)
 		u := min(reference.width/980, reference.height/690)
 		s := g.settings.TextScale * float64(u)
-		drawText(surface, "EXPEDITION COMPLETE", float64(28*u), float64(24*u), 1.45*s, p.text)
-		drawText(surface, "RETURN TELEMETRY  ·  CARGO SECURED", float64(28*u), float64(58*u), .9*s, p.cyan)
+		drawText(surface, "Expedition complete", float64(28*u), float64(28*u), 1.35*s, p.text)
+		drawText(surface, "Cargo secured — review manifest below", float64(28*u), float64(58*u), .86*s, p.muted)
 		body := returnSummaryBodyRect(reference)
 		g.drawExpeditionSummary(surface, body, p)
 		canSell := g.station != nil && g.station.Docked && g.cargo != nil && len(g.cargo.Items) > 0 && !g.salePending
@@ -90,7 +91,7 @@ func (g *game) drawReturnSummary(screen *ebiten.Image, r rectangle, p uiPalette)
 
 func returnSummaryBodyRect(r rectangle) rectangle {
 	u := min(r.width/980, r.height/690)
-	return rectangle{x: r.x + 32*u, y: r.y + 102*u, width: r.width - 64*u, height: r.height - 220*u}
+	return rectangle{x: r.x + 32*u, y: r.y + 92*u, width: r.width - 64*u, height: r.height - 200*u}
 }
 
 func returnSummarySellRect(r rectangle) rectangle {
@@ -118,18 +119,18 @@ func stationWorkspaceFill(panel color.RGBA) color.RGBA {
 
 func stationCloseRect(r rectangle) rectangle {
 	u := min(r.width/1120, r.height/780)
-	return rectangle{x: r.x + r.width - 146*u, y: r.y + 18*u, width: 118 * u, height: 36 * u}
+	return rectangle{x: r.x + r.width - 132*u, y: r.y + 16*u, width: 104 * u, height: 34 * u}
 }
 
 func stationBodyRect(r rectangle) rectangle {
 	u := min(r.width/1120, r.height/780)
-	return rectangle{x: r.x + 34*u, y: r.y + 160*u, width: r.width - 68*u, height: r.height - 190*u}
+	return rectangle{x: r.x + 34*u, y: r.y + 132*u, width: r.width - 68*u, height: r.height - 160*u}
 }
 
 func (g *game) drawStationCargo(screen *ebiten.Image, r rectangle, p uiPalette) {
 	u := min(r.width/1052, r.height/590)
 	s := g.settings.TextScale * float64(u)
-	drawText(screen, "Returned cargo", float64(r.x), float64(r.y), 1.35*s, p.text)
+	drawText(screen, "Cargo manifest", float64(r.x), float64(r.y), 1.2*s, p.text)
 	drawText(screen, "Values are server-authored. Selling converts the complete manifest immediately.", float64(r.x), float64(r.y+34*u), .95*s, p.muted)
 	total := uint64(0)
 	items := []*spaceminerpb.CargoItem(nil)
@@ -301,7 +302,7 @@ func (g *game) drawHangar(screen *ebiten.Image, r rectangle, p uiPalette) {
 		g.stationShipIndex = 0
 	}
 	selected := ships[g.stationShipIndex]
-	drawText(screen, "Hangar", float64(r.x), float64(r.y), 1.35*s, p.text)
+	drawText(screen, "Hangar", float64(r.x), float64(r.y), 1.2*s, p.text)
 	listWidth := 280 * u
 	for i, ship := range ships {
 		owned := g.ownedShip(ship.ID)
@@ -323,7 +324,7 @@ func (g *game) drawHangar(screen *ebiten.Image, r rectangle, p uiPalette) {
 	drawText(screen, selected.Name, float64(x), float64(r.y), 1.35*s, p.text)
 	drawText(screen, elide(selected.Role+" · "+selected.Description, 62), float64(x), float64(r.y+36*u), .95*s, p.muted)
 	g.drawShipPresentationIcon(screen, presentation.Point{X: r.x + r.width - 82*u, Y: r.y + 104*u}, 112*u, selected, p.cyan, p)
-	stats := []string{fmt.Sprintf("Speed %.0f", selected.Speed), fmt.Sprintf("Cargo %d CU", selected.CargoCapacity), fmt.Sprintf("Hull %.0f", selected.MaxHull), fmt.Sprintf("Battery %.0f  ·  regen %.1f/s", selected.BatteryCapacity, selected.EnergyRegeneration), fmt.Sprintf("Mining %.1f  ·  range %.0f  ·  drill %.1f", selected.MiningSpeed, selected.MiningRange, selected.DrillStrength), fmt.Sprintf("Radiation resistance %.1f", selected.RadiationResistance)}
+	stats := []string{fmt.Sprintf("Speed %.0f GU/s", selected.Speed), fmt.Sprintf("Cargo %d CU", selected.CargoCapacity), fmt.Sprintf("Hull %.0f", selected.MaxHull), fmt.Sprintf("Battery %.0f  ·  regen %.1f/s", selected.BatteryCapacity, selected.EnergyRegeneration), fmt.Sprintf("Mining %.1f/s  ·  range %.0f GU  ·  drill %.1f", selected.MiningSpeed, selected.MiningRange, selected.DrillStrength), fmt.Sprintf("Radiation resistance %.1f", selected.RadiationResistance)}
 	for i, line := range stats {
 		drawText(screen, line, float64(x), float64(r.y+(130+float32(i)*30)*u), s, p.text)
 	}
@@ -370,7 +371,7 @@ func (g *game) drawHangar(screen *ebiten.Image, r rectangle, p uiPalette) {
 func (g *game) drawJournal(screen *ebiten.Image, r rectangle, p uiPalette) {
 	u := min(r.width/1052, r.height/590)
 	s := g.settings.TextScale * float64(u)
-	drawText(screen, "Journey", float64(r.x), float64(r.y), 1.35*s, p.text)
+	drawText(screen, "Journey", float64(r.x), float64(r.y), 1.2*s, p.text)
 	drawText(screen, fmt.Sprintf("Lifetime score %d  ·  Credits %d  ·  Furthest %.0f gu", g.station.LifetimeScore, g.station.Credits, g.station.Statistics.FurthestPoint), float64(r.x), float64(r.y+44*u), 1.05*s, p.text)
 	drawText(screen, "COLLECTION", float64(r.x), float64(r.y+100*u), .95*s, p.cyan)
 	unknown := max(0, len(g.content.resources)-len(g.station.DiscoveryIds))
@@ -649,19 +650,34 @@ func (g *game) stationScrollAt(r rectangle, x, y float32) *scrollState {
 	}
 }
 
+func (g *game) drawStationLog(screen *ebiten.Image, r rectangle, p uiPalette) {
+	u := min(r.width/1052, r.height/590)
+	ranksH := min(118*u, r.height*.34)
+	journalH := r.height - ranksH - 8*u
+	g.drawJournal(screen, rectangle{x: r.x, y: r.y, width: r.width, height: journalH}, p)
+	g.drawLeaderboard(screen, rectangle{x: r.x, y: r.y + journalH + 8*u, width: r.width, height: ranksH}, p)
+}
+
+func stationLogRanksRect(body rectangle) rectangle {
+	u := min(body.width/1052, body.height/590)
+	ranksH := min(118*u, body.height*.34)
+	return rectangle{x: body.x, y: body.y + body.height - ranksH, width: body.width, height: ranksH}
+}
+
 func (g *game) drawLeaderboard(screen *ebiten.Image, r rectangle, p uiPalette) {
 	u := min(r.width/1052, r.height/590)
 	s := g.settings.TextScale * float64(u)
-	drawText(screen, "Nearby ranks", float64(r.x), float64(r.y), 1.35*s, p.text)
+	drawText(screen, "Nearby ranks", float64(r.x), float64(r.y), 1.0*s, p.text)
 	categoryWidth := r.width / float32(len(leaderboardCategories))
+	categoryY := r.y + min(36*u, r.height*.28)
 	for i, category := range leaderboardCategories {
 		clr := p.muted
 		if category == g.leaderboardCategory {
 			clr = p.text
 		}
-		drawText(screen, strings.ReplaceAll(category, "_", " "), float64(r.x+float32(i)*categoryWidth), float64(r.y+50*u), .82*s, clr)
+		drawText(screen, strings.ReplaceAll(category, "_", " "), float64(r.x+float32(i)*categoryWidth), float64(categoryY), .74*s, clr)
 	}
-	y := r.y + 112*u
+	y := categoryY + 28*u
 	if g.leaderboard == nil {
 		drawText(screen, "Choose a category to load stable nearby ranks.", float64(r.x), float64(y), s, p.muted)
 		return
@@ -682,7 +698,7 @@ func (g *game) drawLeaderboard(screen *ebiten.Image, r rectangle, p uiPalette) {
 func (g *game) drawProfile(screen *ebiten.Image, r rectangle, p uiPalette) {
 	u := min(r.width/1052, r.height/590)
 	s := g.settings.TextScale * float64(u)
-	drawText(screen, "Player profile", float64(r.x), float64(r.y), 1.35*s, p.text)
+	drawText(screen, "Player profile", float64(r.x), float64(r.y), 1.2*s, p.text)
 	if g.profile == nil {
 		drawText(screen, "Select a player ship or chat identity to view their public profile.", float64(r.x), float64(r.y+52*u), s, p.muted)
 		return
@@ -764,19 +780,19 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 	}
 	u := min(r.width/1120, r.height/780)
 	tabs := uiTabs{
-		Bounds: rectangle{x: r.x + 28*u, y: r.y + 90*u, width: r.width - 56*u, height: 36 * u},
+		Bounds: rectangle{x: r.x + 28*u, y: r.y + 74*u, width: r.width - 56*u, height: 34 * u},
 		Labels: stationTabs,
 	}
 	for index, tab := range tabs.Rects() {
 		if tab.contains(x, y) {
 			g.stationTab = index
-			if index == 3 && g.session != nil {
+			if index == 2 && g.session != nil {
 				return g.session.GetLeaderboard(context.Background(), g.leaderboardCategory, "", 2)
 			}
 			return nil
 		}
 	}
-	body := rectangle{x: r.x + 34*u, y: r.y + 160*u, width: r.width - 68*u, height: r.height - 190*u}
+	body := stationBodyRect(r)
 	if g.stationTab == 0 && stationCargoSellRect(body).contains(x, y) && g.station.Docked && g.cargo != nil && len(g.cargo.Items) > 0 {
 		g.saleResult = nil
 		return g.session.SellCargo(context.Background())
@@ -826,20 +842,21 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 	}
 	bodyScale := min(body.width/1052, body.height/590)
 	if g.stationTab == 2 {
+		ranks := stationLogRanksRect(body)
+		if y >= ranks.y+20*bodyScale && y <= ranks.y+64*bodyScale {
+			categoryWidth := ranks.width / float32(len(leaderboardCategories))
+			index := int((x - ranks.x) / categoryWidth)
+			if index >= 0 && index < len(leaderboardCategories) {
+				g.leaderboardCategory = leaderboardCategories[index]
+				g.leaderboard = nil
+				return g.session.GetLeaderboard(context.Background(), g.leaderboardCategory, "", 2)
+			}
+		}
 		if title, ok := g.journalTitleAt(body, bodyScale, x, y); ok && title != g.station.SelectedTitle && g.station.Docked && g.session != nil {
 			g.titleSelectionResult = nil
 			return g.session.EquipTitle(context.Background(), title)
 		}
 		return nil
-	}
-	if g.stationTab == 3 && y >= body.y+28*bodyScale && y <= body.y+84*bodyScale {
-		categoryWidth := body.width / float32(len(leaderboardCategories))
-		index := int((x - body.x) / categoryWidth)
-		if index >= 0 && index < len(leaderboardCategories) {
-			g.leaderboardCategory = leaderboardCategories[index]
-			g.leaderboard = nil
-			return g.session.GetLeaderboard(context.Background(), g.leaderboardCategory, "", 2)
-		}
 	}
 	return nil
 }

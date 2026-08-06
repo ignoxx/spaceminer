@@ -47,21 +47,30 @@ type fontRuntime struct {
 	fallbackSource *text.GoTextFaceSource
 	faces          map[fontFaceKey]text.Face
 	report         func(string, error)
+	id             uint64
+	generation     uint64
 }
+
+var nextFontRuntimeID uint64
 
 func newFontRuntime(root string) *fontRuntime {
 	fallback, err := text.NewGoTextFaceSource(bytes.NewReader(goregular.TTF))
 	if err != nil {
 		panic(fmt.Sprintf("parse built-in UI font fallback: %v", err))
 	}
+	nextFontRuntimeID++
 	return &fontRuntime{
 		cache:          assets.NewCachedFile[*text.GoTextFaceSource](root, UIFontAssetPath),
 		fallbackSource: fallback,
 		faces:          make(map[fontFaceKey]text.Face),
+		id:             nextFontRuntimeID,
 	}
 }
 
-func (r *fontRuntime) face(scale float64) text.Face {
+// loadSource resolves the loose UI font asset (or the built-in fallback) and
+// bumps the generation whenever the asset file changes so cached high-res text
+// sprites can be invalidated on hot reload.
+func (r *fontRuntime) loadSource() (source *text.GoTextFaceSource, fallback bool) {
 	source, changed, err := r.cache.Load(func(data []byte) (*text.GoTextFaceSource, error) {
 		return text.NewGoTextFaceSource(bytes.NewReader(data))
 	})
@@ -70,12 +79,27 @@ func (r *fontRuntime) face(scale float64) text.Face {
 	}
 	if changed {
 		clear(r.faces)
+		r.generation++
 	}
-	fallback := source == nil
-	if fallback {
-		source = r.fallbackSource
+	if source == nil {
+		return r.fallbackSource, true
 	}
-	size := max(10, int(math.Round(baseUIFontSize*scale)))
+	return source, false
+}
+
+func (r *fontRuntime) face(scale float64) text.Face {
+	return r.faceAt(r.faceSize(scale))
+}
+
+// faceSize returns the on-screen font size (in pixels) that a given scale
+// renders at, preserving the readability floor used across the UI.
+func (r *fontRuntime) faceSize(scale float64) int {
+	return max(10, int(math.Round(baseUIFontSize*scale)))
+}
+
+// faceAt returns a face at an explicit size in pixels.
+func (r *fontRuntime) faceAt(size int) text.Face {
+	source, fallback := r.loadSource()
 	key := fontFaceKey{size: size, fallback: fallback}
 	if face := r.faces[key]; face != nil {
 		return face
