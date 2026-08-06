@@ -995,23 +995,14 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 		if g.chatAdministrator {
 			muteRows = min(2, len(g.activeMutes))
 		}
-		muteHeight := muteRows * 22
+		muteHeight := muteRows * 18
 		if muteRows > 0 {
-			muteHeight += 22
+			muteHeight += 18
 		}
-		muteStart := layout.Chat.y + layout.Chat.height - 52 - float32(muteRows*22)
-		if muteRows > 0 && float32(y) >= muteStart+16 {
-			index := int((float32(y) - (muteStart + 16)) / 22)
-			if index >= 0 && index < muteRows {
-				start, _, _, _ := mutePageWindow(len(g.activeMutes), g.mutePage, 2)
-				g.moderationAccountID = g.activeMutes[start+index].AccountId
-				return nil
-			}
-		}
-		count := int((layout.Chat.height - 70 - float32(muteHeight)) / 24)
+		count := int((layout.Chat.height - 52 - float32(muteHeight)) / 18)
 		start, end, clamped := chatWindow(len(g.chat), count, g.chatScroll)
 		g.chatScroll = clamped
-		index := start + int((float32(y)-(layout.Chat.y+48))/24)
+		index := start + int((float32(y)-(layout.Chat.y+26))/18)
 		if index >= start && index < end {
 			accountID := g.chat[index].AccountId
 			g.selectChatIdentity(accountID)
@@ -2160,7 +2151,7 @@ func (g *game) worldMapDestinationAt(x, y float32, layout interfaceLayout) (stri
 	if !rows.contains(x, y) {
 		return "", false
 	}
-	index := int((y - rows.y) / 34)
+	index := int((y - rows.y) / 30)
 	values := sortedCoordinates(g.personalMap.SavedCoordinates())
 	if index < 0 || index >= len(values) {
 		return "", false

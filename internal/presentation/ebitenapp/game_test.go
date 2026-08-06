@@ -1326,6 +1326,80 @@ func TestStationClickTargetsAtMultipleScales(t *testing.T) {
 	}
 }
 
+func TestJournalTitleHitTestMatchesDrawnRowsAfterScroll(t *testing.T) {
+	// The LOG tab draws the journal inside a rect that excludes the bottom
+	// leaderboard band (stationLogJournalRect). The hit-test must use that same
+	// rect and scale, otherwise a click on a scrolled title row maps to a
+	// different row. This guards the scroll-offset/scale mismatch that used to
+	// make the equip button unreachable after scrolling.
+	g := &game{
+		settings:  DefaultSettings(),
+		station:   &spaceminerpb.StationState{Docked: true},
+		stationTab: 2,
+	}
+	for i := 0; i < 12; i++ {
+		g.station.AchievementProgress = append(g.station.AchievementProgress, &spaceminerpb.AchievementProgress{AchievementId: fmt.Sprintf("achievement-%d", i), Current: uint64(i), Threshold: 20})
+		g.station.Titles = append(g.station.Titles, fmt.Sprintf("title-%d", i))
+	}
+	layout := layoutFor(1280, 720, 1)
+	body := stationBodyRect(layout.Station)
+	journal := stationLogJournalRect(body)
+	u := min(journal.width/1052, journal.height/590)
+	viewport := journalViewport(journal, u)
+
+	// Scroll far enough that title rows shift and the first rows leave the
+	// viewport; without matching geometry the row under the cursor drifts.
+	g.journalScroll.Set(g.journalContentHeight(u), viewport.height)
+	g.journalScroll.Scroll(-40 * u)
+
+	// Recompute the drawn Y of title rows exactly like drawJournal does.
+	contentY := viewport.y - g.journalScroll.Offset()
+	contentY += float32(len(g.station.AchievementProgress)) * 46 * u
+	contentY += 10*u + 30*u
+	for i, title := range g.station.Titles {
+		row := rectangle{x: viewport.x, y: contentY, width: viewport.width - 12, height: 39 * u}
+		contentY += 44 * u
+		if !journalRowVisible(row, viewport) {
+			continue
+		}
+		// Click at the visual centre of the title row's equip button area.
+		x := row.x + row.width - 52*u
+		y := row.y + row.height/2
+		got, ok := g.journalTitleAt(journal, x, y)
+		if !ok || got != title {
+			t.Fatalf("row %d title hit = %q, ok=%v, want %q (journal=%+v u=%.3f offset=%.1f)", i, got, ok, title, journal, u, g.journalScroll.Offset())
+		}
+	}
+}
+
+func TestLeaderboardCategoryHitTestUsesRanksRectScale(t *testing.T) {
+	// drawLeaderboard scales the category row from the ranks rect; the click
+	// handler must use the same rect and scale or the category is unreachable.
+	g := &game{
+		settings:   DefaultSettings(),
+		station:    &spaceminerpb.StationState{Docked: true},
+		stationTab: 2,
+		stationOpen: true,
+	}
+	for _, size := range [][2]int{{1280, 720}, {2560, 1440}} {
+		layout := layoutFor(size[0], size[1], 1)
+		body := stationBodyRect(layout.Station)
+		ranks := stationLogRanksRect(body)
+		ru := min(ranks.width/1052, ranks.height/590)
+		categoryY := leaderboardCategoryY(ranks, ru)
+		for i, category := range leaderboardCategories {
+			categoryWidth := ranks.width / float32(len(leaderboardCategories))
+			x := ranks.x + float32(i)*categoryWidth + categoryWidth/2
+			if err := g.handleStationClick(x, categoryY+12*ru, layout); err != nil {
+				t.Fatalf("%dx%d category %q click error: %v", size[0], size[1], category, err)
+			}
+			if g.leaderboardCategory != category {
+				t.Fatalf("%dx%d category click set %q, want %q", size[0], size[1], g.leaderboardCategory, category)
+			}
+		}
+	}
+}
+
 func TestShipFacesAsteroidWhileActivelyMining(t *testing.T) {
 	now := time.Unix(1000, 0)
 	makeAsteroid := func(x, y int32) asteroidView {

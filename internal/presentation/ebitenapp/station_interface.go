@@ -585,8 +585,10 @@ func (g *game) refreshStationScrollState(r rectangle) {
 		collectionHeight += 28 * u
 	}
 	g.collectionScroll.Set(max(36*u, collectionHeight+12*u), collection.height)
-	journal := journalViewport(body, u)
-	g.journalScroll.Set(g.journalContentHeight(u), journal.height)
+	journal := stationLogJournalRect(body)
+	ju := min(journal.width/1052, journal.height/590)
+	journalView := journalViewport(journal, ju)
+	g.journalScroll.Set(g.journalContentHeight(ju), journalView.height)
 }
 
 func (g *game) refreshSummaryScrollState(r rectangle) {
@@ -641,21 +643,30 @@ func (g *game) stationScrollAt(r rectangle, x, y float32) *scrollState {
 	case 0:
 		return point(stationCargoViewport(body, u), &g.cargoScroll)
 	case 2:
-		if state := point(collectionViewport(body, u), &g.collectionScroll); state != nil {
+		journal := stationLogJournalRect(body)
+		ju := min(journal.width/1052, journal.height/590)
+		if state := point(collectionViewport(journal, ju), &g.collectionScroll); state != nil {
 			return state
 		}
-		return point(journalViewport(body, u), &g.journalScroll)
+		return point(journalViewport(journal, ju), &g.journalScroll)
 	default:
 		return nil
 	}
 }
 
 func (g *game) drawStationLog(screen *ebiten.Image, r rectangle, p uiPalette) {
-	u := min(r.width/1052, r.height/590)
-	ranksH := min(118*u, r.height*.34)
-	journalH := r.height - ranksH - 8*u
-	g.drawJournal(screen, rectangle{x: r.x, y: r.y, width: r.width, height: journalH}, p)
-	g.drawLeaderboard(screen, rectangle{x: r.x, y: r.y + journalH + 8*u, width: r.width, height: ranksH}, p)
+	journal := stationLogJournalRect(r)
+	g.drawJournal(screen, journal, p)
+	g.drawLeaderboard(screen, stationLogRanksRect(r), p)
+}
+
+// stationLogJournalRect is the journal area inside the LOG tab body: the body
+// minus the bottom leaderboard ranks band. drawJournal recomputes its scale
+// from this rect, so every scroll hit-test must use the same rect and scale.
+func stationLogJournalRect(body rectangle) rectangle {
+	u := min(body.width/1052, body.height/590)
+	ranksH := min(118*u, body.height*.34)
+	return rectangle{x: body.x, y: body.y, width: body.width, height: body.height - ranksH - 8*u}
 }
 
 func stationLogRanksRect(body rectangle) rectangle {
@@ -664,12 +675,19 @@ func stationLogRanksRect(body rectangle) rectangle {
 	return rectangle{x: body.x, y: body.y + body.height - ranksH, width: body.width, height: ranksH}
 }
 
+// leaderboardCategoryY is the shared baseline for the category selector row.
+// drawLeaderboard draws it and handleStationClick hit-tests it, so both must
+// derive it from the same rect and scale or clicks miss the category labels.
+func leaderboardCategoryY(r rectangle, u float32) float32 {
+	return r.y + min(36*u, r.height*.28)
+}
+
 func (g *game) drawLeaderboard(screen *ebiten.Image, r rectangle, p uiPalette) {
 	u := min(r.width/1052, r.height/590)
 	s := g.settings.TextScale * float64(u)
 	drawText(screen, "Nearby ranks", float64(r.x), float64(r.y), 1.0*s, p.text)
 	categoryWidth := r.width / float32(len(leaderboardCategories))
-	categoryY := r.y + min(36*u, r.height*.28)
+	categoryY := leaderboardCategoryY(r, u)
 	for i, category := range leaderboardCategories {
 		clr := p.muted
 		if category == g.leaderboardCategory {
@@ -840,19 +858,23 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 			return g.session.PurchaseShip(context.Background(), ship.ID)
 		}
 	}
-	bodyScale := min(body.width/1052, body.height/590)
 	if g.stationTab == 2 {
 		ranks := stationLogRanksRect(body)
-		if y >= ranks.y+20*bodyScale && y <= ranks.y+64*bodyScale {
+		ru := min(ranks.width/1052, ranks.height/590)
+		categoryY := leaderboardCategoryY(ranks, ru)
+		if y >= categoryY && y <= categoryY+28*ru {
 			categoryWidth := ranks.width / float32(len(leaderboardCategories))
 			index := int((x - ranks.x) / categoryWidth)
 			if index >= 0 && index < len(leaderboardCategories) {
 				g.leaderboardCategory = leaderboardCategories[index]
 				g.leaderboard = nil
+				if g.session == nil {
+					return nil
+				}
 				return g.session.GetLeaderboard(context.Background(), g.leaderboardCategory, "", 2)
 			}
 		}
-		if title, ok := g.journalTitleAt(body, bodyScale, x, y); ok && title != g.station.SelectedTitle && g.station.Docked && g.session != nil {
+		if title, ok := g.journalTitleAt(stationLogJournalRect(body), x, y); ok && title != g.station.SelectedTitle && g.station.Docked && g.session != nil {
 			g.titleSelectionResult = nil
 			return g.session.EquipTitle(context.Background(), title)
 		}
@@ -861,10 +883,11 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 	return nil
 }
 
-func (g *game) journalTitleAt(r rectangle, u, x, y float32) (string, bool) {
+func (g *game) journalTitleAt(r rectangle, x, y float32) (string, bool) {
 	if g.station == nil {
 		return "", false
 	}
+	u := min(r.width/1052, r.height/590)
 	viewport := journalViewport(r, u)
 	g.journalScroll.Set(g.journalContentHeight(u), viewport.height)
 	contentY := viewport.y - g.journalScroll.Offset()
