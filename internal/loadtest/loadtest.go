@@ -185,6 +185,16 @@ type asteroidTarget struct {
 	position movement.Point
 }
 
+type colocatedPhase uint8
+
+const (
+	colocatedNeedTarget colocatedPhase = iota
+	colocatedTravelingToAsteroid
+	colocatedMining
+	colocatedReturning
+	colocatedSelling
+)
+
 type behaviorCounters struct {
 	movement, target, mining, miningActive, lootCargo, chat, chatObserved                atomic.Uint64
 	reconnectAttempts, reconnectSuccess, recovery                                        atomic.Uint64
@@ -196,6 +206,13 @@ type botClient struct {
 	identity                                   string
 	index                                      int
 	conn                                       *websocket.Conn
+	shipID                                     string
+	position, currentDestination, station      movement.Point
+	speed                                      float64
+	positionKnown                              bool
+	colocatedTarget                            asteroidTarget
+	colocatedPhase                             colocatedPhase
+	colocatedMiningTicks                       int
 	stateMu                                    sync.Mutex
 	entities                                   map[string]struct{}
 	asteroids                                  map[string]asteroidTarget
@@ -323,6 +340,16 @@ func (c *botClient) connect(ctx context.Context, address string) error {
 			c.close()
 			return err
 		}
+		if world := envelope.GetWorld(); world != nil {
+			c.stateMu.Lock()
+			c.shipID = world.PlayerShipId
+			c.position = movement.Dequantize(int32(world.X), int32(world.Y))
+			if world.World != nil && world.World.Station != nil {
+				c.station = movement.Dequantize(world.World.Station.X, world.World.Station.Y)
+			}
+			c.positionKnown = true
+			c.stateMu.Unlock()
+		}
 		c.observe(envelope)
 		if rejection := envelope.GetHandshakeRejected(); rejection != nil {
 			c.close()
@@ -447,6 +474,17 @@ func (c *botClient) act(ctx context.Context, config Config, step int) error {
 		c.behaviors.safeCommands.Add(1)
 		return c.write(ctx, payload)
 	}
+	if c.index == 0 {
+		if step%10 == 3 {
+			payload, err := protocol.MarshalPublishChat(fmt.Sprintf("load %03d step %d", c.index, step))
+			if err != nil {
+				return err
+			}
+			c.behaviors.chat.Add(1)
+			return c.write(ctx, payload)
+		}
+		return c.actColocated(ctx)
+	}
 	var payload []byte
 	var err error
 	switch step % 10 {
@@ -502,6 +540,129 @@ func (c *botClient) act(ctx context.Context, config Config, step int) error {
 		return fmt.Errorf("write action: %w", err)
 	}
 	return nil
+}
+
+func (c *botClient) actColocated(ctx context.Context) error {
+	c.stateMu.Lock()
+	if !c.positionKnown {
+		c.stateMu.Unlock()
+		return nil
+	}
+	phase := c.colocatedPhase
+	position, station, speed := c.position, c.station, c.speed
+	target := c.colocatedTarget
+	if phase == colocatedNeedTarget {
+		target = c.nearestTargetLocked(station)
+		if target.id == "" {
+			c.stateMu.Unlock()
+			return nil
+		}
+		c.colocatedTarget = target
+		c.colocatedPhase = colocatedTravelingToAsteroid
+		phase = colocatedTravelingToAsteroid
+	}
+	c.stateMu.Unlock()
+
+	switch phase {
+	case colocatedTravelingToAsteroid:
+		if speed != 0 || math.Hypot(position.X-target.position.X, position.Y-target.position.Y) > 180 {
+			if speed != 0 {
+				return nil
+			}
+			payload, err := protocol.MarshalMoveTo(target.position)
+			if err != nil {
+				return err
+			}
+			c.behaviors.movement.Add(1)
+			return c.write(ctx, payload)
+		}
+		selectPayload, err := protocol.MarshalSelectTarget(target.id)
+		if err != nil {
+			return err
+		}
+		startPayload, err := protocol.MarshalStartMining()
+		if err != nil {
+			return err
+		}
+		if err := c.write(ctx, selectPayload); err != nil {
+			return fmt.Errorf("select mining target: %w", err)
+		}
+		c.behaviors.target.Add(1)
+		if err := c.write(ctx, startPayload); err != nil {
+			return fmt.Errorf("start mining: %w", err)
+		}
+		c.behaviors.mining.Add(1)
+		c.stateMu.Lock()
+		c.colocatedPhase = colocatedMining
+		c.colocatedMiningTicks = 0
+		c.stateMu.Unlock()
+		return nil
+	case colocatedMining:
+		c.stateMu.Lock()
+		c.colocatedMiningTicks++
+		shouldReturn := c.colocatedMiningTicks >= 3
+		if shouldReturn {
+			c.colocatedPhase = colocatedReturning
+		}
+		c.stateMu.Unlock()
+		if !shouldReturn {
+			return nil
+		}
+		stopPayload, err := protocol.MarshalStopMining()
+		if err != nil {
+			return err
+		}
+		returnPayload, err := protocol.MarshalMoveTo(station)
+		if err != nil {
+			return err
+		}
+		if err := c.write(ctx, stopPayload); err != nil {
+			return fmt.Errorf("stop mining: %w", err)
+		}
+		c.behaviors.mining.Add(1)
+		c.behaviors.movement.Add(1)
+		return c.write(ctx, returnPayload)
+	case colocatedReturning:
+		if speed != 0 || math.Hypot(position.X-station.X, position.Y-station.Y) > 1 {
+			if speed != 0 {
+				return nil
+			}
+			payload, err := protocol.MarshalMoveTo(station)
+			if err != nil {
+				return err
+			}
+			c.behaviors.movement.Add(1)
+			return c.write(ctx, payload)
+		}
+		payload, err := protocol.MarshalSellCargo()
+		if err != nil {
+			return err
+		}
+		c.behaviors.sell.Add(1)
+		c.stateMu.Lock()
+		c.colocatedPhase = colocatedSelling
+		c.stateMu.Unlock()
+		return c.write(ctx, payload)
+	case colocatedSelling:
+		c.stateMu.Lock()
+		c.colocatedTarget = asteroidTarget{}
+		c.colocatedPhase = colocatedNeedTarget
+		c.colocatedMiningTicks = 0
+		c.stateMu.Unlock()
+	}
+	return nil
+}
+
+func (c *botClient) nearestTargetLocked(reference movement.Point) asteroidTarget {
+	closestDistance := math.Inf(1)
+	var closest asteroidTarget
+	for _, target := range c.asteroids {
+		distance := math.Hypot(reference.X-target.position.X, reference.Y-target.position.Y)
+		if distance < closestDistance {
+			closest, closestDistance = target, distance
+		}
+	}
+	return closest
 }
 
 func (c *botClient) destination(config Config, step int) movement.Point {
@@ -589,6 +750,12 @@ func (c *botClient) observe(envelope *spaceminerpb.ServerEnvelope) {
 	}
 	if update := envelope.GetMovement(); update != nil {
 		add(update.ShipId)
+		if update.ShipId == c.shipID && update.Start != nil && update.Destination != nil {
+			c.position = movement.Dequantize(update.Start.X, update.Start.Y)
+			c.currentDestination = movement.Dequantize(update.Destination.X, update.Destination.Y)
+			c.speed = float64(update.Speed) / movement.UnitsPerWireUnit
+			c.positionKnown = true
+		}
 	}
 	if snapshot := envelope.GetInterestSnapshot(); snapshot != nil {
 		if c.reconnecting.CompareAndSwap(true, false) {

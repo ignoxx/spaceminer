@@ -1,0 +1,11 @@
+id = "helior"
+asteroid_family_id = "helior"
+[[entry]]
+resource_id = "heliorite"
+weight = 8
+[[entry]]
+resource_id = "cindergrain"
+weight = 3
+[[entry]]
+resource_id = "auric_salt"
+weight = 2

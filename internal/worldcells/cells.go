@@ -87,6 +87,19 @@ type Manager struct {
 	overrides map[string]Override
 }
 
+// Snapshot captures materialized cells and mutable depletion overrides so a
+// restarted world actor can restore the exact asteroid set before demand
+// reconciliation creates any new cells.
+type Snapshot struct {
+	Active    map[Coordinate]CellSnapshot
+	Overrides map[string]Override
+}
+
+type CellSnapshot struct {
+	UnneededAt time.Time
+	Asteroids  map[string]mining.Asteroid
+}
+
 func New(config Config, templates []Template) *Manager {
 	return &Manager{
 		config: config, templates: append([]Template(nil), templates...),
@@ -148,6 +161,66 @@ func (m *Manager) Reconcile(players []movement.Point, now time.Time) Change {
 }
 
 func (m *Manager) Asteroids() map[string]*mining.Asteroid { return m.asteroids }
+
+func (m *Manager) Snapshot() Snapshot {
+	snapshot := Snapshot{Active: make(map[Coordinate]CellSnapshot, len(m.active)), Overrides: make(map[string]Override, len(m.overrides))}
+	for coordinate, state := range m.active {
+		cell := CellSnapshot{UnneededAt: state.unneededAt, Asteroids: make(map[string]mining.Asteroid, len(state.asteroids))}
+		for id, asteroid := range state.asteroids {
+			cell.Asteroids[id] = cloneAsteroid(*asteroid)
+		}
+		snapshot.Active[coordinate] = cell
+	}
+	for id, override := range m.overrides {
+		snapshot.Overrides[id] = override
+	}
+	return snapshot
+}
+
+func (s Snapshot) Clone() Snapshot {
+	clone := Snapshot{Active: make(map[Coordinate]CellSnapshot, len(s.Active)), Overrides: make(map[string]Override, len(s.Overrides))}
+	for coordinate, cell := range s.Active {
+		copyCell := CellSnapshot{UnneededAt: cell.UnneededAt, Asteroids: make(map[string]mining.Asteroid, len(cell.Asteroids))}
+		for id, asteroid := range cell.Asteroids {
+			copyCell.Asteroids[id] = cloneAsteroid(asteroid)
+		}
+		clone.Active[coordinate] = copyCell
+	}
+	for id, override := range s.Overrides {
+		clone.Overrides[id] = override
+	}
+	return clone
+}
+
+func cloneAsteroid(asteroid mining.Asteroid) mining.Asteroid {
+	if asteroid.Orbit != nil {
+		orbit := *asteroid.Orbit
+		asteroid.Orbit = &orbit
+	}
+	return asteroid
+}
+
+func (m *Manager) Restore(snapshot Snapshot) {
+	m.active = make(map[Coordinate]*cellState, len(snapshot.Active))
+	m.asteroids = make(map[string]*mining.Asteroid)
+	m.overrides = make(map[string]Override, len(snapshot.Overrides))
+	for id, override := range snapshot.Overrides {
+		m.overrides[id] = override
+	}
+	for coordinate, cell := range snapshot.Active {
+		state := &cellState{asteroids: make(map[string]*mining.Asteroid, len(cell.Asteroids)), unneededAt: cell.UnneededAt}
+		for id, asteroid := range cell.Asteroids {
+			value := asteroid
+			if asteroid.Orbit != nil {
+				orbit := *asteroid.Orbit
+				value.Orbit = &orbit
+			}
+			state.asteroids[id] = &value
+			m.asteroids[id] = &value
+		}
+		m.active[coordinate] = state
+	}
+}
 
 func (m *Manager) SetTemplates(templates []Template) {
 	m.templates = append([]Template(nil), templates...)

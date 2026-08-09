@@ -1,0 +1,7 @@
+id = "heavy_haul"
+name = "Heavy Haul"
+description = "Bring a hundred cargo units home in one expedition."
+icon = "images/achievements/heavy_haul.png"
+condition = "largest_cargo_haul"
+threshold = 100
+title = "Cargo Master"

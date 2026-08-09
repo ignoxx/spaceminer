@@ -1,0 +1,11 @@
+id = "gravitic"
+asteroid_family_id = "gravitic"
+[[entry]]
+resource_id = "gravite"
+weight = 8
+[[entry]]
+resource_id = "densite"
+weight = 4
+[[entry]]
+resource_id = "void_pearl"
+weight = 1

@@ -31,16 +31,16 @@ func TestPersistenceRetryDoesNotBlockLaterSales(t *testing.T) {
 	}
 }
 
-func TestPersistencePendingQueueIsBounded(t *testing.T) {
+func TestPersistencePendingSalesAreNeverShed(t *testing.T) {
 	actor := persistenceActor{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	for i := 0; i <= persistencePendingLimit; i++ {
 		actor.enqueuePending(persistence.Sale{OperationID: fmt.Sprintf("operation-%d", i)})
 	}
-	if len(actor.pending) != persistencePendingLimit {
-		t.Fatalf("pending sales = %d, want %d", len(actor.pending), persistencePendingLimit)
+	if len(actor.pending) != persistencePendingLimit+1 {
+		t.Fatalf("pending sales = %d, want %d", len(actor.pending), persistencePendingLimit+1)
 	}
-	if actor.pending[0].OperationID != "operation-1" {
-		t.Fatalf("oldest retained operation = %q, want operation-1", actor.pending[0].OperationID)
+	if actor.pending[0].OperationID != "operation-0" {
+		t.Fatalf("oldest retained operation = %q, want operation-0", actor.pending[0].OperationID)
 	}
 }
 
@@ -287,6 +287,9 @@ func (r *selectiveFailureRepository) ApplyPurchase(context.Context, persistence.
 		return persistence.PurchaseResult{}, fmt.Errorf("purchase outage")
 	}
 	return persistence.PurchaseResult{}, nil
+}
+func (r *selectiveFailureRepository) ApplyInsurance(context.Context, persistence.InsurancePurchase) (persistence.InsurancePurchaseResult, error) {
+	return persistence.InsurancePurchaseResult{}, nil
 }
 
 func (r *selectiveFailureRepository) SaveExploration(context.Context, persistence.ExplorationUpdate) error {

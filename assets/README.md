@@ -13,9 +13,9 @@ go run ./cmd/showcase -assets ./assets
 
 The laboratory is deterministic, never connects to a server, and labels every
 fixture value as showcase-only. Its on-screen controls select ships, static or
-orbital asteroids, mining, crowds, UI feedback states, bloom, and the six MVP
-audio cues. Image and Kage files are checked while drawing and reload after a
-valid edit. An invalid or incomplete edit is reported while the previous valid
+orbital asteroids, mining, crowds, UI feedback states, bloom, and the MVP audio
+cues. Image and Kage files are checked while drawing and reload after a valid
+edit. An invalid or incomplete edit is reported while the previous valid
 resource remains active. Missing images use a conspicuous crossed-box fallback.
 
 UI text loads `fonts/Go-Regular.ttf` from this same loose bundle and creates
@@ -23,11 +23,12 @@ faces at their rendered pixel sizes. If the font is missing or invalid, the
 client reports it and uses its explicit built-in Go Regular recovery face.
 The bundled font license is retained in `fonts/LICENSE`.
 
-Audio uses the same loose logical paths under `audio/`. Cue files are Ogg
-Vorbis at any source sample rate; playback is resampled to 48 kHz. Audio is
-decoded when the cue is triggered. Replace a file, then trigger that cue again
-or restart the showcase. Playback already in progress is never mutated, which
-keeps rapid edits from destabilizing the audio device.
+Audio uses the same loose logical paths under `audio/`. Cue and ambient files
+are Ogg Vorbis at any source sample rate; playback is resampled to 48 kHz.
+Audio is decoded on first use. Cues have independent players and never stop
+the ambient bed; station, safe-space, and deep-space beds loop and switch only
+when the authoritative environment changes. Replace a file, then trigger the
+cue again or restart the showcase.
 
 Expected cue paths are:
 
@@ -38,9 +39,19 @@ Expected cue paths are:
 - `audio/selling.ogg`
 - `audio/ship_selection.ogg`
 
-Missing or invalid cue files are logged and do not crash the laboratory. No
-procedural substitute is played, so artists cannot mistake fallback audio for
-an authored asset.
+Expected ambient paths are:
+
+- `audio/ambient_station.ogg`
+- `audio/ambient_safe.ogg`
+- `audio/ambient_deep.ogg`
+
+The checked-in `scripts/generate-audio.sh` creates the current original
+oscillator/noise synthesis with the local FFmpeg Vorbis encoder. It documents
+the provenance of the provisional MVP sounds and can be rerun to replace the
+bundle deterministically.
+
+Missing or invalid audio files are logged and do not crash the laboratory; the
+last valid decoded resource remains active during hot reload.
 
 The world pass and immutable generated star layer are cached by dimensions.
 Decoded images and compiled shaders are replaced only when the source file

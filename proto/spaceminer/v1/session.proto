@@ -28,6 +28,8 @@ message ClientEnvelope {
     SafeLogout safe_logout = 20;
     GetStationState get_station_state = 21;
     DeleteCoordinate delete_coordinate = 22;
+    BuyInsurance buy_insurance = 23;
+    EquipTitle equip_title = 24;
   }
 }
 
@@ -59,6 +61,8 @@ message SafeLogout {}
 message GetStationState {}
 message PurchaseShip { string ship_id = 1; }
 message SelectShip { string ship_id = 1; }
+message BuyInsurance { string ship_id = 1; }
+message EquipTitle { string title = 1; }
 message GetProfile { string account_id = 1; uint64 request_id = 2; }
 message GetLeaderboard { string category = 1; string nearby_account_id = 2; uint32 radius = 3; }
 
@@ -96,6 +100,9 @@ message ServerEnvelope {
     ExpeditionSummary expedition_summary = 30;
     ChatPermissions chat_permissions = 31;
     MiningCommandRejected mining_command_rejected = 32;
+    DeathNotice death_notice = 33;
+    InsuranceResult insurance_result = 34;
+    TitleSelectionResult title_selection_result = 35;
   }
 }
 
@@ -255,6 +262,7 @@ message MovementUpdate {
   TravelMode travel_mode = 7;
   string saved_destination_id = 8;
   string ship_definition_id = 9;
+  string title = 10;
 }
 
 enum TravelMode {
@@ -410,6 +418,33 @@ message PersonalMap {
   repeated SavedCoordinate markers = 5;
 }
 message MiningCommandRejected { string reason = 1; }
+message DeathNotice {
+  string ship_id = 1;
+  bool recovered = 2;
+  bool cargo_lost = 3;
+  string replacement_ship_id = 4;
+  double recovery_hull = 5;
+  double recovery_energy = 6;
+  string reason = 7;
+  uint64 ship_expeditions = 8;
+  double ship_distance = 9;
+  uint64 ship_cargo_units = 10;
+  uint64 ship_largest_cargo_haul = 11;
+}
+message InsuranceResult {
+  bool accepted = 1;
+  string reason = 2;
+  string operation_id = 3;
+  string ship_id = 4;
+  uint64 cost = 5;
+  uint64 credits = 6;
+  bool insured = 7;
+}
+message TitleSelectionResult {
+  bool accepted = 1;
+  string reason = 2;
+  string title = 3;
+}
 
 message AsteroidFieldGeneration {
   uint32 min_asteroids = 1;

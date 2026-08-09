@@ -39,6 +39,57 @@ func TestHullWarningStagesEscalateAtAuthoredFractions(t *testing.T) {
 	}
 }
 
+func TestHullCrisisCopyExplainsRadiationActionWithoutAFullScreenAlarm(t *testing.T) {
+	headline, detail := hullCrisisCopy(3, true)
+	if headline != "RADIATION CRITICAL" || detail != "Hull draining · turn toward SAFE BELT" {
+		t.Fatalf("radiation critical copy = %q / %q", headline, detail)
+	}
+	headline, detail = hullCrisisCopy(2, false)
+	if headline != "HULL WARNING" || detail != "Integrity falling · return to station" {
+		t.Fatalf("generic hull warning copy = %q / %q", headline, detail)
+	}
+}
+
+func TestRadiationVignetteOnlyActivatesWhenExposureExceedsResistance(t *testing.T) {
+	if damage, severity := radiationVignetteState(2, 2, 90, 90); damage != 0 || severity != 0 {
+		t.Fatalf("shielded vignette = %.2f / %.2f, want inactive", damage, severity)
+	}
+	damage, warningSeverity := radiationVignetteState(2.5, 2, 90, 90)
+	if damage != 1 || warningSeverity <= 0 {
+		t.Fatalf("radiation warning vignette = %.2f / %.2f, want active", damage, warningSeverity)
+	}
+	_, criticalSeverity := radiationVignetteState(2.5, 2, 5, 90)
+	if criticalSeverity <= warningSeverity {
+		t.Fatalf("low-hull radiation did not intensify vignette: warning=%.2f critical=%.2f", warningSeverity, criticalSeverity)
+	}
+}
+
+func TestBackgroundContinuityHidesUnexpectedBiomeGrammarChanges(t *testing.T) {
+	from := backgroundTransition{
+		palette:          backgroundPalette{mode: 0, seed: .11},
+		environmentAlpha: 1,
+		travelDirection:  [2]float32{1, 0},
+	}
+	to := backgroundTransition{
+		palette:          backgroundPalette{mode: 1, seed: .37},
+		environmentAlpha: 1,
+	}
+	if !backgroundTransitionIdentityChanged(from, to) {
+		t.Fatal("different biome grammars were not detected")
+	}
+	middle := blendBackgroundContinuity(from, to, .5)
+	if middle.environmentAlpha != 0 {
+		t.Fatalf("mid-transition environment alpha = %.3f, want hidden", middle.environmentAlpha)
+	}
+	if middle.palette.mode != from.palette.mode {
+		t.Fatalf("mid-transition switched biome grammar while hidden: %.1f", middle.palette.mode)
+	}
+	end := blendBackgroundContinuity(from, to, .9)
+	if end.environmentAlpha <= 0 || end.palette.mode != to.palette.mode {
+		t.Fatalf("fade-in did not reveal the target grammar: %+v", end)
+	}
+}
+
 func TestBiomeIntroductionReplacesAndRateLimitsInsteadOfStacking(t *testing.T) {
 	now := time.Unix(100, 0)
 	g := &game{}

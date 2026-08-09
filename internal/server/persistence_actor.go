@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -34,6 +35,18 @@ type persistSale struct {
 	account persistence.Account
 }
 type persistPurchase struct{ purchase persistence.Purchase }
+type applyInsurance struct {
+	purchase     persistence.InsurancePurchase
+	request      buyInsurance
+	replyTo      *actor.PID
+	worldMetrics *serverMetrics
+}
+type insuranceApplied struct {
+	purchase persistence.InsurancePurchase
+	request  buyInsurance
+	result   persistence.InsurancePurchaseResult
+	err      error
+}
 type reservePurchase struct {
 	purchase     persistence.Purchase
 	replyTo      *actor.PID
@@ -108,6 +121,7 @@ type persistenceActor struct {
 	pending             []persistence.Sale
 	pendingSaleAccounts map[string]persistence.Account
 	pendingPurchases    map[string]persistence.Purchase
+	pendingInsurances   map[string]applyInsurance
 	reservedPurchases   int
 	pendingMaps         map[string]*pendingMapPersistence
 	pendingFacts        map[string]persistence.Account
@@ -122,7 +136,7 @@ func newPersistenceActor(repository persistence.Repository, logger *slog.Logger,
 		recoveryActor = recovery[0]
 	}
 	return func() actor.Receiver {
-		return &persistenceActor{repository: repository, logger: logger, recovery: recoveryActor, pendingMaps: make(map[string]*pendingMapPersistence), pendingFacts: make(map[string]persistence.Account), pendingPurchases: make(map[string]persistence.Purchase), pendingSaleAccounts: make(map[string]persistence.Account)}
+		return &persistenceActor{repository: repository, logger: logger, recovery: recoveryActor, pendingMaps: make(map[string]*pendingMapPersistence), pendingFacts: make(map[string]persistence.Account), pendingPurchases: make(map[string]persistence.Purchase), pendingInsurances: make(map[string]applyInsurance), pendingSaleAccounts: make(map[string]persistence.Account)}
 	}
 }
 
@@ -166,6 +180,25 @@ func (a *persistenceActor) Receive(ctx *actor.Context) {
 			a.logger.Error("persist purchase failed; retrying asynchronously", "operation_id", message.purchase.OperationID, "account_id", message.purchase.AccountID, "err", err)
 			a.enqueuePurchase(message.purchase)
 		}
+	case applyInsurance:
+		result, err := a.repository.ApplyInsurance(context.Background(), message.purchase)
+		if err != nil && message.purchase.WorldApplied {
+			if a.pendingInsurances == nil {
+				a.pendingInsurances = make(map[string]applyInsurance)
+			}
+			a.pendingInsurances[message.purchase.OperationID] = message
+			a.logger.Error("record world-applied insurance failed; retrying asynchronously", "operation_id", message.purchase.OperationID, "account_id", message.purchase.AccountID, "err", err)
+			break
+		}
+		if err != nil && !errors.Is(err, persistence.ErrInsufficientCredits) && !errors.Is(err, persistence.ErrOperationConflict) {
+			if a.pendingInsurances == nil {
+				a.pendingInsurances = make(map[string]applyInsurance)
+			}
+			a.pendingInsurances[message.purchase.OperationID] = message
+			a.logger.Error("persist insurance failed; retrying asynchronously", "operation_id", message.purchase.OperationID, "account_id", message.purchase.AccountID, "err", err)
+			break
+		}
+		sendWorld(ctx, message.replyTo, message.worldMetrics, insuranceApplied{purchase: message.purchase, request: message.request, result: result, err: err})
 	case reservePurchase:
 		accepted := a.reservePurchaseSlot()
 		sendWorld(ctx, message.replyTo, message.worldMetrics, purchaseReserved{purchase: message.purchase, request: message.request, accepted: accepted})
@@ -217,7 +250,7 @@ func (a *persistenceActor) publishDurabilityPatch(ctx *actor.Context, account pe
 }
 
 func (a *persistenceActor) hasPending() bool {
-	return len(a.pending) > 0 || len(a.pendingPurchases) > 0 || len(a.pendingMaps) > 0 || len(a.pendingFacts) > 0
+	return len(a.pending) > 0 || len(a.pendingPurchases) > 0 || len(a.pendingInsurances) > 0 || len(a.pendingMaps) > 0 || len(a.pendingFacts) > 0
 }
 
 func (a *persistenceActor) reservePurchaseSlot() bool {
@@ -303,13 +336,11 @@ func (a *persistenceActor) flushMapContext(ctx context.Context, accountID string
 }
 
 func (a *persistenceActor) enqueuePending(sale persistence.Sale) {
-	if len(a.pending) == persistencePendingLimit {
-		dropped := a.pending[0]
-		copy(a.pending, a.pending[1:])
-		a.pending = a.pending[:len(a.pending)-1]
-		delete(a.pendingSaleAccounts, dropped.OperationID)
-		a.logger.Error("persistence retry queue full; shedding oldest sale", "operation_id", dropped.OperationID, "account_id", dropped.AccountID, "pending_limit", persistencePendingLimit)
-	}
+	// A sale has already been acknowledged to the player before this retry
+	// path runs. It is therefore never safe to shed an accepted operation. The
+	// purchase path has admission control because it reserves capacity before
+	// acknowledgement; legacy sales retain every immutable operation until the
+	// repository accepts it.
 	a.pending = append(a.pending, sale)
 }
 
@@ -352,6 +383,30 @@ func (a *persistenceActor) retryPending(args ...any) {
 			continue
 		}
 		delete(a.pendingPurchases, id)
+	}
+	insuranceAttempts := 0
+	for id, message := range a.pendingInsurances {
+		if insuranceAttempts == persistenceRetryBatch {
+			break
+		}
+		insuranceAttempts++
+		result, err := a.repository.ApplyInsurance(opCtx, message.purchase)
+		if err != nil {
+			if message.purchase.WorldApplied {
+				continue
+			}
+			if errors.Is(err, persistence.ErrInsufficientCredits) || errors.Is(err, persistence.ErrOperationConflict) {
+				if ctx != nil {
+					sendWorld(ctx, message.replyTo, message.worldMetrics, insuranceApplied{purchase: message.purchase, request: message.request, result: result, err: err})
+				}
+				delete(a.pendingInsurances, id)
+			}
+			continue
+		}
+		delete(a.pendingInsurances, id)
+		if ctx != nil {
+			sendWorld(ctx, message.replyTo, message.worldMetrics, insuranceApplied{purchase: message.purchase, request: message.request, result: result})
+		}
 	}
 	mapAttempts := persistenceRetryBatch
 	for accountID := range a.pendingMaps {

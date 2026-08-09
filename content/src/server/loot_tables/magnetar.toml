@@ -1,0 +1,11 @@
+id = "magnetar"
+asteroid_family_id = "magnetar"
+[[entry]]
+resource_id = "magnetite"
+weight = 9
+[[entry]]
+resource_id = "cobaltine"
+weight = 4
+[[entry]]
+resource_id = "gravite"
+weight = 2

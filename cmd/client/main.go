@@ -88,8 +88,19 @@ func writeDevelopmentPIDFile(path string) (func(), error) {
 }
 
 func reportMissingAssets(root string, content session.PublicContent) {
-	references := append(presentation.ContentAssetReferences(content), ebitenapp.UIFontAssetPath, ebitenapp.SpaceBackgroundShaderPath, ebitenapp.WorldVignetteShaderPath)
+	references := append(presentation.ContentAssetReferences(content), ebitenapp.UIFontAssetPath, ebitenapp.SpaceBackgroundShaderPath, ebitenapp.SpaceForegroundShaderPath, ebitenapp.WorldVignetteShaderPath)
 	references = append(references, ebitenapp.AsteroidAssetReferences()...)
+	references = append(references, ebitenapp.ShipAssetReferences(content.Ships)...)
+	for _, cue := range assets.Cues() {
+		if path, ok := assets.CuePath(cue); ok {
+			references = append(references, path)
+		}
+	}
+	for _, ambient := range assets.Ambients() {
+		if path, ok := assets.AmbientPath(ambient); ok {
+			references = append(references, path)
+		}
+	}
 	for _, path := range assets.Validate(root, references).Missing {
 		slog.Warn(ebitenapp.MissingAssetMessage(path))
 	}

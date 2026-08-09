@@ -1,0 +1,11 @@
+id = "cobalt"
+asteroid_family_id = "cobalt"
+[[entry]]
+resource_id = "ferrite"
+weight = 3
+[[entry]]
+resource_id = "cobaltine"
+weight = 8
+[[entry]]
+resource_id = "magnetite"
+weight = 2

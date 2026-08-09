@@ -1,0 +1,33 @@
+id = "ion_runner"
+name = "Ion Runner"
+description = "A fragile courier tuned for fast crossings: exceptional speed and battery, with a narrow hold and little hull margin."
+role = "deep-space courier"
+visual = "images/ships/ship_023.png"
+default_visual_variation_id = "ion_runner"
+speed = 230
+cargo_capacity = 32
+battery_capacity = 145
+max_hull = 62
+hull_repair_seconds = 4
+energy_regeneration = 13
+mining_speed = 2.8
+mining_energy_per_second = 3
+mining_range = 210
+drill_strength = 7
+radiation_resistance = 3
+insurance_mode = "one_time_included"
+insurance_price_percent = 0.25
+recovery_hull_percent = 0.10
+recovery_energy_percent = 0.20
+credit_cost = 1400
+required_achievement_id = "long_haul"
+
+[[visual_variation]]
+id = "ion_runner"
+name = "Ion Runner"
+shader_uniforms = { MainHueNew = 0.66, MainBrightNew = 0.24, MainValNew = 0.48, SecondHueNew = 0.54, SecondBrightNew = 0.38, SecondValNew = 0.44, LightHueNew = 0.60, RimStrength = 0.44, RimColorR = 0.34, RimColorG = 0.92, RimColorB = 1.0, GlowStrength = 0.62 }
+
+[[visual_variation]]
+id = "ion_sunset"
+name = "Ion Sunset"
+shader_uniforms = { MainHueNew = 0.02, MainBrightNew = 0.30, MainValNew = 0.46, SecondHueNew = 0.94, SecondBrightNew = 0.34, SecondValNew = 0.42, LightHueNew = 0.06, RimStrength = 0.40, RimColorR = 1.0, RimColorG = 0.38, RimColorB = 0.18 }

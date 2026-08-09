@@ -132,6 +132,22 @@ func TestEmptyBatteryLocksMiningUntilQuarterCharge(t *testing.T) {
 	}
 }
 
+func TestPassiveRechargeUnlocksAnEmptyBattery(t *testing.T) {
+	p := Player{Energy: 0, BatteryCapacity: 100, EnergyRegeneration: 10}
+	if !Recharge(&p, 2*time.Second) {
+		t.Fatal("recharge did not report a state change")
+	}
+	if p.Energy != 20 || !p.EnergyLocked {
+		t.Fatalf("partial recharge = energy %v locked %v", p.Energy, p.EnergyLocked)
+	}
+	if !Recharge(&p, 500*time.Millisecond) {
+		t.Fatal("threshold recharge did not report a state change")
+	}
+	if p.Energy != 25 || p.EnergyLocked {
+		t.Fatalf("threshold recharge = energy %v locked %v", p.Energy, p.EnergyLocked)
+	}
+}
+
 func TestDepletedAsteroidRejectsMiningThenRespawns(t *testing.T) {
 	p, asteroid := fixture()
 	asteroid.HP = 1

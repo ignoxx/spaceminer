@@ -1,0 +1,7 @@
+id = "deep_collector"
+name = "Deep Collector"
+description = "Discover twelve resources across the outer biomes."
+icon = "images/achievements/deep_collector.png"
+condition = "discoveries"
+threshold = 12
+title = "Deep Collector"

@@ -2,6 +2,12 @@
 set -eu
 
 unit=release/server/spaceminer.service
+content_version=$(sed -n 's/^compatibility_version = \([0-9][0-9]*\)$/\1/p' content/src/public/content.toml)
+service_version=$(sed -n 's/.*-compatibility-version \([0-9][0-9]*\).*/\1/p' "$unit")
+test -n "$content_version" && test "$content_version" = "$service_version" || {
+  echo "release compatibility mismatch: content=$content_version service=$service_version" >&2
+  exit 1
+}
 grep -qx 'StateDirectory=spaceminer' "$unit"
 grep -qx 'StateDirectoryMode=0700' "$unit"
 grep -qx 'UMask=0077' "$unit"

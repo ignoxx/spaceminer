@@ -36,6 +36,11 @@ func (g *game) updateDebugUI() (debugui.InputCapturingState, error) {
 			ctx.Checkbox(&g.settings.ReducedEffects, "Reduced effects")
 			ctx.Checkbox(&g.settings.SpaceBackground, "Space background")
 			ctx.Checkbox(&g.settings.ColorblindIndicators, "Shape indicators")
+			ctx.Text("TEXT SHARPNESS  (flight console supersample)")
+			ctx.SliderF(&g.consoleSupersample, 1, 4, 1, 0)
+			ctx.Text("CAMERA FEEL  (lookahead toward flight)")
+			ctx.SliderF(&g.cameraLookahead, 0, .8, .05, 2)
+			ctx.Checkbox(&g.miningFeedback, "World mining feedback (range chevrons, lock HP, loot popups)")
 		})
 		return nil
 	})
@@ -118,6 +123,21 @@ func (g *game) updateShowcaseDebugUI() (debugui.InputCapturingState, error) {
 				ctx.Button("TRIGGER DEPLETION").On(func() {
 					fixture.Asteroids[fixture.SelectedAsteroid].HP = .01
 				})
+			})
+
+			familyIDs := showcaseFamilyIDs(g.content)
+			familyNames := make([]string, len(familyIDs))
+			for i, id := range familyIDs {
+				familyNames[i] = g.content.asteroidFamilies[id]
+				if familyNames[i] == "" {
+					familyNames[i] = id
+				}
+			}
+			ctx.Header("AUTHORED ASTEROID FAMILY", true, func() {
+				g.showcaseFamilyIndex = min(max(0, g.showcaseFamilyIndex), len(familyNames)-1)
+				ctx.Dropdown(&g.showcaseFamilyIndex, familyNames)
+				familyID := familyIDs[g.showcaseFamilyIndex]
+				ctx.Text(fmt.Sprintf("%s  ·  %s", familyID, g.content.asteroidVisuals[familyID]))
 			})
 
 			biomes := showcaseBackgroundBiomes()

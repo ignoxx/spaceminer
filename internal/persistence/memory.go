@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 )
@@ -13,11 +14,12 @@ type MemoryRepository struct {
 	accounts   map[string]Account
 	operations map[string]SaleResult
 	purchases  map[string]PurchaseResult
+	insurance  map[string]InsurancePurchaseResult
 	mutes      map[string]Mute
 }
 
 func NewMemoryRepository() *MemoryRepository {
-	return &MemoryRepository{accounts: make(map[string]Account), operations: make(map[string]SaleResult), purchases: make(map[string]PurchaseResult), mutes: make(map[string]Mute)}
+	return &MemoryRepository{accounts: make(map[string]Account), operations: make(map[string]SaleResult), purchases: make(map[string]PurchaseResult), insurance: make(map[string]InsurancePurchaseResult), mutes: make(map[string]Mute)}
 }
 
 func (r *MemoryRepository) ListActiveMutes(_ context.Context, now time.Time) ([]Mute, error) {
@@ -77,6 +79,9 @@ func (r *MemoryRepository) ApplyPurchase(_ context.Context, p Purchase) (Purchas
 	a.Credits -= p.Cost
 	s := a.Ships[p.ShipID]
 	s.Usable = true
+	if p.InsuranceIncluded {
+		s.Insured = true
+	}
 	if s.Discoveries == nil {
 		s.Discoveries = map[string]struct{}{}
 	}
@@ -84,6 +89,51 @@ func (r *MemoryRepository) ApplyPurchase(_ context.Context, p Purchase) (Purchas
 	r.accounts[p.AccountID] = a
 	result := PurchaseResult{OperationID: p.OperationID, AccountID: p.AccountID, ShipID: p.ShipID, Cost: p.Cost, Credits: a.Credits}
 	r.purchases[p.OperationID] = result
+	return result, nil
+}
+
+func (r *MemoryRepository) ApplyInsurance(_ context.Context, p InsurancePurchase) (InsurancePurchaseResult, error) {
+	if old, ok := r.insurance[p.OperationID]; ok {
+		if old.AccountID != p.AccountID || old.ShipID != p.ShipID || old.Cost != p.Cost {
+			return InsurancePurchaseResult{}, ErrOperationConflict
+		}
+		return old, nil
+	}
+	a, _ := r.LoadAccount(context.Background(), p.AccountID)
+	if p.WorldApplied {
+		ship, ok := a.Ships[p.ShipID]
+		if !ok || !ship.Usable {
+			return InsurancePurchaseResult{}, errors.New("world-applied insurance is not reflected in account")
+		}
+		if a.Credits != p.CreditsAfter {
+			if a.Credits < p.Cost {
+				return InsurancePurchaseResult{}, ErrInsufficientCredits
+			}
+			a.Credits -= p.Cost
+		}
+		ship.Insured = true
+		a.Ships[p.ShipID] = ship
+		r.accounts[p.AccountID] = a
+		result := InsurancePurchaseResult{OperationID: p.OperationID, AccountID: p.AccountID, ShipID: p.ShipID, Cost: p.Cost, Credits: a.Credits}
+		r.insurance[p.OperationID] = result
+		return result, nil
+	}
+	if a.Credits < p.Cost {
+		return InsurancePurchaseResult{}, ErrInsufficientCredits
+	}
+	ship, ok := a.Ships[p.ShipID]
+	if !ok || !ship.Usable {
+		return InsurancePurchaseResult{}, errors.New("ship is not usable")
+	}
+	if ship.Insured {
+		return InsurancePurchaseResult{}, errors.New("ship is already insured")
+	}
+	a.Credits -= p.Cost
+	ship.Insured = true
+	a.Ships[p.ShipID] = ship
+	r.accounts[p.AccountID] = a
+	result := InsurancePurchaseResult{OperationID: p.OperationID, AccountID: p.AccountID, ShipID: p.ShipID, Cost: p.Cost, Credits: a.Credits}
+	r.insurance[p.OperationID] = result
 	return result, nil
 }
 

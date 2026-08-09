@@ -282,8 +282,14 @@ func (w *worldActor) stepMining(ctx *actor.Context, now time.Time) {
 	depletedAsteroids := make(map[string]struct{})
 	for _, connected := range w.sessions {
 		player := w.miners[connected.shipID]
+		if player == nil {
+			continue
+		}
 		asteroid := w.asteroids[player.TargetID]
 		if asteroid == nil {
+			if mining.Recharge(player, worldTickInterval) {
+				ctx.Send(connected.actor, playerMiningUpdate(player))
+			}
 			continue
 		}
 		targeted[asteroid.ID] = true

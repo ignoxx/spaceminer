@@ -28,6 +28,7 @@ type GameSession struct {
 }
 
 type EntityEvent struct {
+	RecoveryStarted       *spaceminerpb.RecoveryStarted
 	Movement              *spaceminerpb.MovementUpdate
 	LeftEntityID          string
 	PublicContent         *session.PublicContent
@@ -53,6 +54,9 @@ type EntityEvent struct {
 	StationState          *spaceminerpb.StationState
 	ExpeditionSummary     *spaceminerpb.ExpeditionSummary
 	ChatPermissions       *spaceminerpb.ChatPermissions
+	DeathNotice           *spaceminerpb.DeathNotice
+	InsuranceResult       *spaceminerpb.InsuranceResult
+	TitleSelectionResult  *spaceminerpb.TitleSelectionResult
 }
 
 // Authenticator supplies the provider-specific handshake message. A production
@@ -280,10 +284,26 @@ func (s *GameSession) PurchaseShip(ctx context.Context, id string) error {
 	}
 	return s.connection.Write(ctx, websocket.MessageBinary, p)
 }
+
+func (s *GameSession) BuyInsurance(ctx context.Context, id string) error {
+	payload, err := protocol.MarshalBuyInsurance(id)
+	if err != nil {
+		return err
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, payload)
+}
 func (s *GameSession) SelectShip(ctx context.Context, id string) error {
 	p, e := protocol.MarshalSelectShip(id)
 	if e != nil {
 		return e
+	}
+	return s.connection.Write(ctx, websocket.MessageBinary, p)
+}
+
+func (s *GameSession) EquipTitle(ctx context.Context, title string) error {
+	p, err := protocol.MarshalEquipTitle(title)
+	if err != nil {
+		return err
 	}
 	return s.connection.Write(ctx, websocket.MessageBinary, p)
 }
@@ -413,6 +433,7 @@ func (s *GameSession) readEvents() {
 		}
 		if envelope.GetRecoveryStarted() != nil {
 			s.inputEnabled.Store(false)
+			s.Events <- EntityEvent{RecoveryStarted: envelope.GetRecoveryStarted()}
 			continue
 		}
 		if recovery := envelope.GetRecoverySnapshot(); recovery != nil {
@@ -496,6 +517,15 @@ func (s *GameSession) readEvents() {
 		}
 		if v := envelope.GetChatPermissions(); v != nil {
 			s.Events <- EntityEvent{ChatPermissions: v}
+		}
+		if v := envelope.GetDeathNotice(); v != nil {
+			s.Events <- EntityEvent{DeathNotice: v}
+		}
+		if v := envelope.GetInsuranceResult(); v != nil {
+			s.Events <- EntityEvent{InsuranceResult: v}
+		}
+		if v := envelope.GetTitleSelectionResult(); v != nil {
+			s.Events <- EntityEvent{TitleSelectionResult: v}
 		}
 	}
 }

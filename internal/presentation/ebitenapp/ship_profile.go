@@ -13,6 +13,18 @@ func shipWorldSize(shipID string) float32 {
 		return 192
 	case "prototype_deep_miner":
 		return 196
+	case "horizon_survey":
+		return 174
+	case "ion_runner":
+		return 164
+	case "freight_mule":
+		return 210
+	case "citadel_barge":
+		return 228
+	case "ember_cutter":
+		return 202
+	case "void_lance":
+		return 216
 	default:
 		return 188
 	}

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-pattern='TestDevAuthEntersUniverseFromCompleteInitialState|TestIncompatibleHandshakeIsRejectedBeforeWorldEntry|TestCompatibleConnectedAndNewClientsReceiveActivatedPublicRevision|TestExpeditionLifecycleRecoveryStatisticsAndRepeat|TestStaticAsteroidMiningCommandsRangeAndPrivacy|TestDockedSaleClearsCargoAndImmediatelyGrantsProgression|TestSQLiteProgressionSurvivesProcessRestart|TestChatOrdersGloballyAndJoinGetsOnlyLastHundredBeforeLive|TestReconnectTransfersAuthorityAndSendsCurrentState|TestApplicationLifecycle'
+pattern='TestDevAuthEntersUniverseFromCompleteInitialState|TestIncompatibleHandshakeIsRejectedBeforeWorldEntry|TestCompatibleConnectedAndNewClientsReceiveActivatedPublicRevision|TestExpeditionLifecycleRecoveryStatisticsAndRepeat|TestAsteroidMiningCommandsRangeAndPrivacy|TestDockedSaleClearsCargoAndImmediatelyGrantsProgression|TestSQLiteProgressionSurvivesProcessRestart|TestChatOrdersGloballyAndJoinGetsOnlyLastHundredBeforeLive|TestReconnectTransfersAuthorityAndSendsCurrentState|TestApplicationLifecycle'
 GOCACHE=${GOCACHE:-/tmp/spaceminer-go-cache} go test -count=1 -run "$pattern" ./internal/server ./internal/persistence
 
 tmp=$(mktemp -d)
@@ -22,5 +22,5 @@ STEAM_WEB_API_PUBLISHER_KEY=preflight-not-a-real-key "$tmp/native-release/spacem
 scripts/backup-release-data.sh "$tmp/source.db" "$tmp/backup.tar.gz"
 scripts/verify-restore.sh "$tmp/backup.tar.gz" "$tmp/native-release"
 GOCACHE=${GOCACHE:-/tmp/spaceminer-go-cache} GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -o "$tmp/spaceminer.exe" ./cmd/client
+  go build -trimpath -tags production -o "$tmp/spaceminer.exe" ./cmd/client
 echo 'release smoke passed (Steam partner login remains a manual sign-off gate)'

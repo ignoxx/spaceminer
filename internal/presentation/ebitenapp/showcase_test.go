@@ -4,6 +4,7 @@ import (
 	"math"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -40,6 +41,20 @@ func TestShowcaseBiomeRingsGrowProgressivelyOutward(t *testing.T) {
 	}
 	if biomes[len(biomes)-1].MinDistance != biomes[len(biomes)-2].MaxDistance {
 		t.Fatalf("outer ring leaves a radial gap: %+v", biomes[len(biomes)-1])
+	}
+}
+
+func TestShowcaseFamilySelectorCoversEveryAuthoredFamily(t *testing.T) {
+	content := sessionContent{asteroidVisuals: map[string]string{
+		"umbra": "images/asteroids/asteroid_050.png", "cobalt": "images/asteroids/asteroid_021.png", "crystal": "images/asteroids/asteroid_2.png",
+	}}
+	got := showcaseFamilyIDs(content)
+	want := []string{"cobalt", "crystal", "umbra"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("showcase family IDs = %v, want %v", got, want)
+	}
+	if sorted := append([]string(nil), got...); !sort.StringsAreSorted(sorted) {
+		t.Fatalf("showcase family IDs are not stable: %v", got)
 	}
 }
 
@@ -108,10 +123,10 @@ func TestSelectableShowcaseUIStatesHaveDistinctTruthfulRendererInput(t *testing.
 func TestProductionFactsTriggerEveryRepresentativeCueOnce(t *testing.T) {
 	var triggered []assets.Cue
 	g := &game{settings: DefaultSettings(), cueSink: func(cue assets.Cue) { triggered = append(triggered, cue) }}
-	g.applyMiningState(&spaceminerpb.PlayerMiningState{MiningActive: true})
-	g.applyMiningState(&spaceminerpb.PlayerMiningState{MiningActive: true})
-	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 24, Capacity: 24})
-	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 24, Capacity: 24})
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{MiningActive: true}, testTime)
+	g.applyMiningState(&spaceminerpb.PlayerMiningState{MiningActive: true}, testTime)
+	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 24, Capacity: 24}, testTime)
+	g.applyCargoUpdate(&spaceminerpb.CargoUpdate{Used: 24, Capacity: 24}, testTime)
 	g.applyProgressNotification(&spaceminerpb.ProgressNotification{Id: "discovery", Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_DISCOVERY, Label: "Ferrite"}, testTime)
 	g.applyProgressNotification(&spaceminerpb.ProgressNotification{Id: "achievement", Kind: spaceminerpb.ProgressNotificationKind_PROGRESS_NOTIFICATION_ACHIEVEMENT, Label: "First Haul"}, testTime)
 	g.applySaleResult(&spaceminerpb.SaleResult{Accepted: true})

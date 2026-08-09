@@ -1,0 +1,7 @@
+id = "scarred"
+name = "Scarred but Flying"
+description = "Survive the lessons of a first ship loss."
+icon = "images/achievements/scarred.png"
+condition = "deaths"
+threshold = 1
+title = "Scarred Pilot"

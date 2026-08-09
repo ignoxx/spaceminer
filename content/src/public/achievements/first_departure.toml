@@ -1,0 +1,7 @@
+id = "first_departure"
+name = "First Departure"
+description = "Leave the station on your first expedition."
+icon = "images/achievements/first_departure.png"
+condition = "expeditions"
+threshold = 1
+title = "Pathfinder"

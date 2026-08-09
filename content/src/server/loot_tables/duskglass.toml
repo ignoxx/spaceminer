@@ -1,0 +1,11 @@
+id = "duskglass"
+asteroid_family_id = "duskglass"
+[[entry]]
+resource_id = "duskglass"
+weight = 8
+[[entry]]
+resource_id = "lumen_shard"
+weight = 4
+[[entry]]
+resource_id = "void_pearl"
+weight = 1

@@ -20,3 +20,23 @@ weight = 3
 [[asteroid_family]]
 family_id = "ember"
 weight = 2
+
+[[asteroid_family]]
+family_id = "umbra"
+weight = 4
+
+[[asteroid_family]]
+family_id = "starseed"
+weight = 3
+
+[[asteroid_family]]
+family_id = "duskglass"
+weight = 2
+
+[[asteroid_family]]
+family_id = "gravitic"
+weight = 2
+
+[[asteroid_family]]
+family_id = "frost"
+weight = 2

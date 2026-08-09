@@ -16,3 +16,7 @@ weight = 2
 [[asteroid_family]]
 family_id = "crystal"
 weight = 8
+
+[[asteroid_family]]
+family_id = "lumen"
+weight = 3

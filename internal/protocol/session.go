@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 15
+const CurrentCompatibilityVersion uint64 = 17
 
 type TravelMode uint8
 
@@ -41,6 +41,8 @@ type ClientMessage struct {
 	SaveCoordinate                             *SaveCoordinate
 	DeleteCoordinate                           *DeleteCoordinate
 	PurchaseShip, SelectShip, ProfileAccountID *string
+	BuyInsurance                               *string
+	EquipTitle                                 *string
 	ProfileRequestID                           uint64
 	Leaderboard                                *LeaderboardQuery
 	PublishChat                                *string
@@ -146,8 +148,17 @@ func MarshalSellCargo() ([]byte, error) {
 func MarshalPurchaseShip(id string) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_PurchaseShip{PurchaseShip: &spaceminerpb.PurchaseShip{ShipId: id}}})
 }
+func MarshalBuyInsurance(id string) ([]byte, error) {
+	if id == "" {
+		return nil, fmt.Errorf("ship ID is required")
+	}
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_BuyInsurance{BuyInsurance: &spaceminerpb.BuyInsurance{ShipId: id}}})
+}
 func MarshalSelectShip(id string) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_SelectShip{SelectShip: &spaceminerpb.SelectShip{ShipId: id}}})
+}
+func MarshalEquipTitle(title string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_EquipTitle{EquipTitle: &spaceminerpb.EquipTitle{Title: title}}})
 }
 func MarshalGetProfile(id string, requestID uint64) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ClientEnvelope{Payload: &spaceminerpb.ClientEnvelope_GetProfile{GetProfile: &spaceminerpb.GetProfile{AccountId: id, RequestId: requestID}}})
@@ -244,6 +255,12 @@ func UnmarshalClient(data []byte) (ClientMessage, error) {
 	case *spaceminerpb.ClientEnvelope_SelectShip:
 		v := payload.SelectShip.ShipId
 		return ClientMessage{SelectShip: &v}, nil
+	case *spaceminerpb.ClientEnvelope_BuyInsurance:
+		v := payload.BuyInsurance.ShipId
+		return ClientMessage{BuyInsurance: &v}, nil
+	case *spaceminerpb.ClientEnvelope_EquipTitle:
+		v := payload.EquipTitle.Title
+		return ClientMessage{EquipTitle: &v}, nil
 	case *spaceminerpb.ClientEnvelope_GetProfile:
 		v := payload.GetProfile.AccountId
 		return ClientMessage{ProfileAccountID: &v, ProfileRequestID: payload.GetProfile.RequestId}, nil
@@ -325,19 +342,7 @@ func MarshalStationState(docked bool, account persistence.Account, definitions [
 	sort.Strings(value.AchievementIds)
 	sort.Strings(value.Titles)
 	for _, definition := range definitions {
-		var current uint64
-		switch definition.Condition {
-		case "discoveries":
-			current = uint64(len(account.Discoveries))
-		case "expeditions":
-			current = account.Statistics.Expeditions
-		case "credits_earned":
-			current = account.Statistics.CreditsEarned
-		case "ships_collected":
-			current = uint64(len(account.Ships))
-		case "deaths":
-			current = account.Statistics.Deaths
-		}
+		current := progression.AchievementValue(account, definition.Condition)
 		_, earned := account.Achievements[definition.ID]
 		value.AchievementProgress = append(value.AchievementProgress, &spaceminerpb.AchievementProgress{AchievementId: definition.ID, Current: current, Threshold: definition.Threshold, Earned: earned})
 	}
@@ -400,7 +405,7 @@ func MarshalRecoveryStarted() ([]byte, error) {
 func MarshalRecoverySnapshot(entities []EntityMovement, asteroids []mining.Asteroid, miningUpdates []MiningUpdate, player PlayerMiningState, cargoUsed, cargoCapacity uint32, cargo map[string]uint32, credits, lifetime uint64, personalMap exploration.Map, tileSize float64) ([]byte, error) {
 	interest := &spaceminerpb.InterestSnapshot{}
 	for _, entity := range entities {
-		interest.Entities = append(interest.Entities, movementMessage(entity.EntityID, entity.ShipDefinitionID, entity.State, entity.State.Speed > 0, entity.Mode, entity.SavedDestinationID))
+		interest.Entities = append(interest.Entities, movementMessageWithTitle(entity.EntityID, entity.ShipDefinitionID, entity.State, entity.State.Speed > 0, entity.Mode, entity.SavedDestinationID, entity.Title))
 	}
 	for i := range asteroids {
 		interest.Asteroids = append(interest.Asteroids, asteroidMessage(&asteroids[i]))
@@ -421,22 +426,31 @@ type PlayerMiningState struct {
 }
 
 func MarshalMovement(shipID, shipDefinitionID string, state movement.State, moving bool, mode TravelMode, savedDestinationID string) ([]byte, error) {
-	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Movement{Movement: movementMessage(shipID, shipDefinitionID, state, moving, mode, savedDestinationID)}})
+	return MarshalMovementWithTitle(shipID, shipDefinitionID, state, moving, mode, savedDestinationID, "")
 }
 
 func movementMessage(shipID, shipDefinitionID string, state movement.State, moving bool, mode TravelMode, savedDestinationID string) *spaceminerpb.MovementUpdate {
+	return movementMessageWithTitle(shipID, shipDefinitionID, state, moving, mode, savedDestinationID, "")
+}
+
+func MarshalMovementWithTitle(shipID, shipDefinitionID string, state movement.State, moving bool, mode TravelMode, savedDestinationID, title string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_Movement{Movement: movementMessageWithTitle(shipID, shipDefinitionID, state, moving, mode, savedDestinationID, title)}})
+}
+
+func movementMessageWithTitle(shipID, shipDefinitionID string, state movement.State, moving bool, mode TravelMode, savedDestinationID, title string) *spaceminerpb.MovementUpdate {
 	sx, sy := movement.Quantize(state.Position)
 	dx, dy := movement.Quantize(state.Destination)
 	return &spaceminerpb.MovementUpdate{
 		ShipId: shipID, Start: &spaceminerpb.QuantizedPoint{X: sx, Y: sy}, Destination: &spaceminerpb.QuantizedPoint{X: dx, Y: dy},
 		Speed: uint32(movement.UnitsPerWireUnit * state.Speed), ServerTimeMillis: state.UpdatedAt.UnixMilli(), Moving: moving,
-		TravelMode: spaceminerpb.TravelMode(mode), SavedDestinationId: savedDestinationID, ShipDefinitionId: shipDefinitionID,
+		TravelMode: spaceminerpb.TravelMode(mode), SavedDestinationId: savedDestinationID, ShipDefinitionId: shipDefinitionID, Title: title,
 	}
 }
 
 type EntityMovement struct {
 	EntityID           string
 	ShipDefinitionID   string
+	Title              string
 	State              movement.State
 	Mode               TravelMode
 	SavedDestinationID string
@@ -454,7 +468,7 @@ func MarshalInterestSnapshot(entities []EntityMovement) ([]byte, error) {
 func MarshalWorldInterestSnapshot(entities []EntityMovement, asteroids []mining.Asteroid, miningUpdates []MiningUpdate) ([]byte, error) {
 	messages := make([]*spaceminerpb.MovementUpdate, len(entities))
 	for i, entity := range entities {
-		messages[i] = movementMessage(entity.EntityID, entity.ShipDefinitionID, entity.State, entity.State.Speed > 0, entity.Mode, entity.SavedDestinationID)
+		messages[i] = movementMessageWithTitle(entity.EntityID, entity.ShipDefinitionID, entity.State, entity.State.Speed > 0, entity.Mode, entity.SavedDestinationID, entity.Title)
 	}
 	asteroidMessages := make([]*spaceminerpb.AsteroidState, len(asteroids))
 	for i := range asteroids {
@@ -528,6 +542,22 @@ func MarshalPurchaseResult(accepted bool, reason, operationID, shipID string, co
 }
 func MarshalShipSelectionResult(accepted bool, reason, shipID string) ([]byte, error) {
 	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_ShipSelectionResult{ShipSelectionResult: &spaceminerpb.ShipSelectionResult{Accepted: accepted, Reason: reason, ShipId: shipID}}})
+}
+
+func MarshalDeathNotice(shipID string, recovered, cargoLost bool, replacementShipID string, recoveryHull, recoveryEnergy float64, reason string) ([]byte, error) {
+	return MarshalDeathNoticeWithStatistics(shipID, recovered, cargoLost, replacementShipID, recoveryHull, recoveryEnergy, reason, persistence.Statistics{})
+}
+
+func MarshalDeathNoticeWithStatistics(shipID string, recovered, cargoLost bool, replacementShipID string, recoveryHull, recoveryEnergy float64, reason string, stats persistence.Statistics) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_DeathNotice{DeathNotice: &spaceminerpb.DeathNotice{ShipId: shipID, Recovered: recovered, CargoLost: cargoLost, ReplacementShipId: replacementShipID, RecoveryHull: recoveryHull, RecoveryEnergy: recoveryEnergy, Reason: reason, ShipExpeditions: stats.Expeditions, ShipDistance: stats.Distance, ShipCargoUnits: stats.CargoUnits, ShipLargestCargoHaul: stats.LargestCargoHaul}}})
+}
+
+func MarshalInsuranceResult(accepted bool, reason, operationID, shipID string, cost, credits uint64, insured bool) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_InsuranceResult{InsuranceResult: &spaceminerpb.InsuranceResult{Accepted: accepted, Reason: reason, OperationId: operationID, ShipId: shipID, Cost: cost, Credits: credits, Insured: insured}}})
+}
+
+func MarshalTitleSelectionResult(accepted bool, reason, title string) ([]byte, error) {
+	return proto.Marshal(&spaceminerpb.ServerEnvelope{Payload: &spaceminerpb.ServerEnvelope_TitleSelectionResult{TitleSelectionResult: &spaceminerpb.TitleSelectionResult{Accepted: accepted, Reason: reason, Title: title}}})
 }
 
 func MarshalSafeLogoutResult(accepted bool, reason string) ([]byte, error) {

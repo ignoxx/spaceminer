@@ -13,7 +13,7 @@ hull_repair_seconds = 5
 energy_regeneration = 8
 mining_speed = 3.5
 mining_energy_per_second = 5
-mining_range = 180
+mining_range = 350
 drill_strength = 8
 # Provisional: the starter is safe in the safe belt but takes damage in every
 # outward biome, making the accepted risk-and-return loop visible immediately.

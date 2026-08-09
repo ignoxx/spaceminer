@@ -21,11 +21,23 @@ func TestDiscoveriesAchievementsTitlesAndSelection(t *testing.T) {
 	if a.SelectedTitle != "Prospector" {
 		t.Fatalf("title=%q", a.SelectedTitle)
 	}
+	if a.LatestAchievementID != "pilot" {
+		t.Fatalf("latest achievement=%q", a.LatestAchievementID)
+	}
 	if err := SelectShip(&a, "missing"); !errorsIs(err, ErrNotOwned) {
 		t.Fatalf("selection error=%v", err)
 	}
 	if err := SelectShip(&a, "starter"); err != nil {
 		t.Fatal(err)
+	}
+	if err := SelectTitle(&a, "Unknown"); !errorsIs(err, ErrTitleNotOwned) {
+		t.Fatalf("unknown title error=%v", err)
+	}
+	if err := SelectTitle(&a, "Prospector"); err != nil || a.SelectedTitle != "Prospector" {
+		t.Fatalf("title selection error=%v selected=%q", err, a.SelectedTitle)
+	}
+	if err := SelectTitle(&a, ""); err != nil || a.SelectedTitle != "" {
+		t.Fatalf("title clearing error=%v selected=%q", err, a.SelectedTitle)
 	}
 }
 func TestUnlockProfilesAndDeterministicNearbyLeaderboard(t *testing.T) {

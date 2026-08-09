@@ -1,7 +1,15 @@
 # Spaceminer
 
-Spaceminer is currently a bootable game foundation. It provides four entry
-points while gameplay systems and authored art are still under construction.
+Spaceminer is an implementation-complete non-Steam MVP of a persistent online
+space-mining world. It provides server, connected client, offline showcase,
+simulation, bot, and connected-render benchmark entry points. Steam partner
+configuration and live Steam playtesting remain release-owner work outside
+this MVP tranche.
+
+The authored MVP includes 10 ships reusing four presentation designs, 15
+asteroid families, 20 resources, 20 achievements, insurance and recovery, and
+contextual station/safe/deep ambient audio. See [docs/mvp-status.md](docs/mvp-status.md)
+for the scope-to-evidence checklist.
 
 ## Requirements
 
@@ -12,7 +20,7 @@ points while gameplay systems and authored art are still under construction.
 
 ## Build
 
-From a clean checkout, download dependencies and build all four entry points:
+From a clean checkout, download dependencies and build the entry points:
 
 ```sh
 make download
@@ -56,7 +64,7 @@ make run-client CLIENT_ARGS="-identity another-player -window-width 640 -window-
 make run-showcase SHOWCASE_ARGS="-assets assets"
 make run-showcase SHOWCASE_ARGS="-assets assets -content content/src"
 make run-bot BOT_ARGS="-server ws://127.0.0.1:8080 -metrics http://127.0.0.1:8081/debug/load-metrics -clients 100 -duration 15s"
-make run-server SERVER_ARGS="-listen 127.0.0.1:8080 -metrics-listen 127.0.0.1:8081 -compatibility-version 1 -shutdown-timeout 5s"
+make run-server SERVER_ARGS="-listen 127.0.0.1:8080 -metrics-listen 127.0.0.1:8081 -compatibility-version 17 -shutdown-timeout 5s"
 ```
 
 The ordinary development client targets load `./assets` automatically. Use

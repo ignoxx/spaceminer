@@ -17,6 +17,28 @@ func TestMiningStageForBoundaries(t *testing.T) {
 	}
 }
 
+func TestInterceptAimMeetsMovingShip(t *testing.T) {
+	// Stationary ship: the aim collapses to the ship's position.
+	if x, y := interceptAim(0, 0, 100, 0, 0, 0, 50); x != 100 || y != 0 {
+		t.Fatalf("stationary aim = (%v, %v), want (100, 0)", x, y)
+	}
+	// Ship at (100,0) moving +x at 10, rock at (0,0) capped at 50. They meet
+	// at x=125 at t=2.5, so the aim must lead the ship by 25 units.
+	x, y := interceptAim(0, 0, 100, 0, 10, 0, 50)
+	if d := math.Abs(float64(x - 125)); d > 0.01 {
+		t.Fatalf("moving aim = (%v, %v), want x≈125", x, y)
+	}
+	if math.Abs(float64(y)) > 0.01 {
+		t.Fatalf("moving aim y = %v, want 0", y)
+	}
+	// A perpendicular crossing: ship at (0,0) moving +x at 10, rock below at
+	// (0,-100), c=50. It must aim ahead of the ship, not straight up at it.
+	x, y = interceptAim(0, -100, 0, 0, 10, 0, 50)
+	if x <= 0 {
+		t.Fatalf("perpendicular aim x = %v, want > 0 (lead ahead of ship)", x)
+	}
+}
+
 func TestMiningFXImpactStaysOnRock(t *testing.T) {
 	fx := newMiningFX("ship→rock")
 	radius := float32(69)

@@ -7,6 +7,7 @@ import (
 	"github.com/ignoxx/spaceminer/internal/mining"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/persistence"
+	"github.com/ignoxx/spaceminer/internal/worldcells"
 )
 
 // worldRecoverySnapshot is immutable after it crosses the actor boundary.
@@ -30,7 +31,7 @@ type worldRecoverySnapshot struct {
 	Expeditions        map[string]*expedition
 	CargoOrigins       map[string]map[string]map[string]uint32
 	Autopilot          map[string]string
-	Asteroids          map[string]*mining.Asteroid
+	Cells              worldcells.Snapshot
 }
 
 type storeWorldRecoverySnapshot struct {
@@ -106,15 +107,6 @@ func cloneRecoverySnapshot(s worldRecoverySnapshot) worldRecoverySnapshot {
 	r.Disconnected = cloneMap(s.Disconnected)
 	r.Versions = cloneMap(s.Versions)
 	r.Autopilot = cloneMap(s.Autopilot)
-	r.Asteroids = make(map[string]*mining.Asteroid, len(s.Asteroids))
-	for id, asteroid := range s.Asteroids {
-		value := *asteroid
-		if asteroid.Orbit != nil {
-			orbit := *asteroid.Orbit
-			value.Orbit = &orbit
-		}
-		r.Asteroids[id] = &value
-	}
 	r.Sessions = make(map[string]worldSession, len(s.Sessions))
 	for id, session := range s.Sessions {
 		session.interest, session.lastPublished, session.asteroids = cloneMap(session.interest), cloneMap(session.lastPublished), cloneMap(session.asteroids)
@@ -143,6 +135,7 @@ func cloneRecoverySnapshot(s worldRecoverySnapshot) worldRecoverySnapshot {
 			r.CargoOrigins[ship][resource] = cloneMap(origins)
 		}
 	}
+	r.Cells = s.Cells.Clone()
 	return r
 }
 

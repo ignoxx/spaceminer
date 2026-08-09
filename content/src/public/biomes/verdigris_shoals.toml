@@ -20,3 +20,15 @@ weight = 3
 [[asteroid_family]]
 family_id = "foundation"
 weight = 1
+
+[[asteroid_family]]
+family_id = "tide"
+weight = 3
+
+[[asteroid_family]]
+family_id = "cobalt"
+weight = 2
+
+[[asteroid_family]]
+family_id = "frost"
+weight = 2

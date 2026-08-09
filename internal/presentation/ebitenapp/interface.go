@@ -11,12 +11,17 @@ import (
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
+type flightConsoleLayout struct {
+	Bounds, Minimap rectangle
+}
+
 type interfaceLayout struct {
-	Scale                                                              float32
-	Console, Status, Chat, Minimap, Map, Diagnostics, Station, Profile rectangle
-	Controls, Notifications                                            rectangle
-	ChatToggle, MapButton, SettingsButton                              rectangle
-	DiagnosticsButton                                                  rectangle
+	Scale                                    float32
+	FlightConsole                            flightConsoleLayout
+	Chat, Map, Diagnostics, Station, Profile rectangle
+	Controls, Notifications                  rectangle
+	ChatToggle, MapButton, SettingsButton    rectangle
+	DiagnosticsButton                        rectangle
 }
 
 type worldMapLayout struct {
@@ -44,12 +49,22 @@ func settingsPanelLayout(panel rectangle) settingsLayout {
 	}
 	rows := map[string]rectangle{}
 	addRows := func(column rectangle, names []string) {
+		rowBounds := uiRowStack{
+			Bounds:      rectangle{x: column.x + 12, y: column.y, width: column.width - 24, height: column.height},
+			Count:       len(names),
+			TopInset:    48,
+			BottomInset: 6,
+			Gap:         12,
+			MaxHeight:   36,
+		}.Rects()
 		for i, name := range names {
-			rows[name] = rectangle{x: column.x + 12, y: column.y + 48 + float32(i)*48, width: column.width - 24, height: 36}
+			if i < len(rowBounds) {
+				rows[name] = rowBounds[i]
+			}
 		}
 	}
 	addRows(columns[0], []string{"vsync", "volume", "background", "quality", "reduced"})
-	addRows(columns[1], []string{"ui_scale", "text_scale", "indicators", "chat"})
+	addRows(columns[1], []string{"ui_scale", "text_scale", "indicators", "own_label", "chat"})
 	addRows(columns[2], []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"})
 	return settingsLayout{
 		Panel: r, Close: rectangle{x: r.x + r.width - 126, y: r.y + 24, width: 94, height: 34},
@@ -105,9 +120,19 @@ const (
 	hudControlGap  = float32(8)
 )
 
-// panelExpanded is the single presentation-state vocabulary used by both the
-// settings screen and the compact flight-HUD controls. Missing values use the
-// default so older settings files acquire new panel choices safely.
+// hudControlRects places the persistent HUD actions on the right edge,
+// vertically centered so they stay reachable at every viewport height.
+func hudControlRects(width, height int, margin float32) (chat, worldMap, settings, diagnostics rectangle) {
+	size := hudControlSize
+	x := float32(width) - margin - size
+	totalHeight := 4*size + 3*hudControlGap
+	y := max(margin, (float32(height)-totalHeight)/2)
+	at := func(index int) rectangle {
+		return rectangle{x: x, y: y + float32(index)*(size+hudControlGap), width: size, height: size}
+	}
+	return at(0), at(1), at(2), at(3)
+}
+
 func panelExpanded(settings Settings, panel string) bool {
 	expanded, ok := settings.Panels[panel]
 	if ok {
@@ -127,17 +152,6 @@ func togglePanelExpanded(settings *Settings, panel string) bool {
 	next := !panelExpanded(*settings, panel)
 	setPanelExpanded(settings, panel, next)
 	return next
-}
-
-func hudControlRects(width, height int, margin float32) (chat, worldMap, settings, diagnostics rectangle) {
-	size := hudControlSize
-	x := float32(width) - margin - size
-	totalHeight := 4*size + 3*hudControlGap
-	y := max(margin, (float32(height)-totalHeight)/2)
-	at := func(index int) rectangle {
-		return rectangle{x: x, y: y + float32(index)*(size+hudControlGap), width: size, height: size}
-	}
-	return at(0), at(1), at(2), at(3)
 }
 
 func controlsCloseRect(controls rectangle) rectangle {
@@ -160,52 +174,56 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	s := float32(math.Max(.75, math.Min(1.5, userScale)))
 	w, h := float32(width), float32(height)
 	margin := min(float32(48), max(float32(20), min(w, h)*.04))
-	leftLimit := w * .35
-	rightLimit := w * .30
-	chatWidth := min(480*s, leftLimit)
-	chatHeight := min(236*s, h*.31)
-	consoleScale := min(s, (w-2*margin)/900, (h*.5-margin-2)/330)
+	consoleScale := min(s, (w-2*margin)/760, (h*.45-margin)/300)
 	if w <= 1280 {
 		consoleScale = min(consoleScale, 1)
 	}
-	consoleWidth := 900 * consoleScale
-	consoleHeight := 330 * consoleScale
-	minimapSize := min(300*consoleScale, consoleHeight-24, consoleWidth*.36)
-	diagnosticsWidth := min(430*s, rightLimit)
-	diagnosticsHeight := min(250*s, h*.32)
-	mapWidth := min(1440*s, float32(width)-2*margin)
-	mapHeight := min(1000*s, float32(height)-2*margin)
+	consoleWidth := 700 * consoleScale
+	minimapSize := min(268*consoleScale, consoleWidth*.44)
+	consoleHeight := max(250*consoleScale, minimapSize+16*consoleScale)
+	consoleX := w/2 - consoleWidth/2
+	consoleY := h - margin - consoleHeight
+	consoleBounds := rectangle{x: consoleX, y: consoleY, width: consoleWidth, height: consoleHeight}
+	minimap := rectangle{x: w/2 - minimapSize/2, y: consoleY + 8*consoleScale, width: minimapSize, height: minimapSize}
+
+	chatToggle, mapButton, settingsButton, diagnosticsButton := hudControlRects(width, height, margin)
+
+	chatWidth := min(340*s, w*.3)
+	chatHeight := min(110*s, max(72, consoleY-margin-12))
+	chatY := consoleY - chatHeight - 10
+
+	diagnosticsWidth := min(380*s, w*.28)
+	diagnosticsHeight := min(200*s, h*.26)
+	mapWidth := min(1320*s, w-2*margin)
+	mapHeight := min(920*s, h-2*margin)
 	stationScale := min(s, (w-2*margin)/1120, (h-2*margin)/780)
 	stationWidth := 1120 * stationScale
 	stationHeight := 780 * stationScale
+	if stationHeight > h-2*margin {
+		stationHeight = h - 2*margin
+		stationWidth = stationHeight * 1120 / 780
+	}
+	stationX := w/2 - stationWidth/2
+	stationY := h - margin - stationHeight
 	profileScale := min(s, (w-2*margin)/profileReferenceWidth, (h-2*margin)/profileReferenceHeight)
 	profileWidth := profileReferenceWidth * profileScale
 	profileHeight := profileReferenceHeight * profileScale
-	controlsWidth := min(1000*s, float32(width)-2*margin)
-	controlsHeight := min(760*s, float32(height)-2*margin)
-	consoleX := w/2 - consoleWidth/2
-	consoleY := h - margin - consoleHeight
-	console := rectangle{x: consoleX, y: consoleY, width: consoleWidth, height: consoleHeight}
-	minimap := rectangle{x: w/2 - minimapSize/2, y: consoleY + 8, width: minimapSize, height: minimapSize}
-	diagnostics := rectangle{x: w - margin - diagnosticsWidth, y: margin, width: diagnosticsWidth, height: diagnosticsHeight}
-	chatToggle, mapButton, settingsButton, diagnosticsButton := hudControlRects(width, height, margin)
-	notificationWidth := min(470, w*.37)
-	notificationTop := diagnostics.y + diagnostics.height + 12
-	notificationBottom := consoleY - 12
+	controlsWidth := min(880*s, w-2*margin)
+	controlsHeight := min(640*s, h-2*margin)
+
+	notificationWidth := min(340, w*.34)
 	return interfaceLayout{
-		Scale:       s,
-		Console:     console,
-		Status:      console,
-		Chat:        rectangle{x: margin, y: margin, width: chatWidth, height: chatHeight},
-		Minimap:     minimap,
-		Map:         rectangle{x: float32(width)/2 - mapWidth/2, y: float32(height)/2 - mapHeight/2, width: mapWidth, height: mapHeight},
-		Diagnostics: diagnostics,
-		Station:     rectangle{x: w/2 - stationWidth/2, y: h/2 - stationHeight/2, width: stationWidth, height: stationHeight},
-		Profile:     rectangle{x: w - margin - profileWidth, y: h/2 - profileHeight/2, width: profileWidth, height: profileHeight},
-		Controls:    rectangle{x: float32(width)/2 - controlsWidth/2, y: float32(height)/2 - controlsHeight/2, width: controlsWidth, height: controlsHeight},
+		Scale:   s,
+		FlightConsole: flightConsoleLayout{Bounds: consoleBounds, Minimap: minimap},
+		Chat:    rectangle{x: margin, y: chatY, width: chatWidth, height: chatHeight},
+		Map:     rectangle{x: w/2 - mapWidth/2, y: h/2 - mapHeight/2, width: mapWidth, height: mapHeight},
+		Diagnostics: rectangle{x: w - margin - diagnosticsWidth, y: margin, width: diagnosticsWidth, height: diagnosticsHeight},
+		Station: rectangle{x: stationX, y: stationY, width: stationWidth, height: stationHeight},
+		Profile: rectangle{x: w - margin - profileWidth, y: h/2 - profileHeight/2, width: profileWidth, height: profileHeight},
+		Controls: rectangle{x: w/2 - controlsWidth/2, y: h/2 - controlsHeight/2, width: controlsWidth, height: controlsHeight},
 		Notifications: rectangle{
-			x: w - margin - hudControlSize - hudControlGap - notificationWidth, y: notificationTop,
-			width: notificationWidth, height: max(0, notificationBottom-notificationTop),
+			x: w/2 - notificationWidth/2, y: margin,
+			width: notificationWidth, height: min(150, consoleY-margin-8),
 		},
 		ChatToggle:        chatToggle,
 		MapButton:         mapButton,
@@ -216,13 +234,14 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 
 func notificationRects(area rectangle, count int) []rectangle {
 	const (
-		cardHeight = float32(58)
-		gap        = float32(12)
+		cardHeight = float32(40)
+		gap        = float32(6)
+		maxVisible = 3
 	)
 	capacity := max(0, int((area.height+gap)/(cardHeight+gap)))
-	count = min(count, capacity)
+	count = min(count, min(capacity, maxVisible))
 	result := make([]rectangle, count)
-	y := area.y + area.height - float32(count)*cardHeight - float32(max(0, count-1))*gap
+	y := area.y
 	for i := range result {
 		result[i] = rectangle{x: area.x, y: y + float32(i)*(cardHeight+gap), width: area.width, height: cardHeight}
 	}
@@ -265,6 +284,7 @@ const (
 )
 
 type notification struct {
+	ID      string
 	Kind    notificationKind
 	Message string
 	At      time.Time
@@ -279,7 +299,7 @@ func notificationFromWire(value *spaceminerpb.ProgressNotification, at time.Time
 	if !ok {
 		return notification{}, false
 	}
-	return notification{Kind: kind, Message: value.Label, At: at}, true
+	return notification{ID: value.Id, Kind: kind, Message: value.Label, At: at}, true
 }
 
 func notificationLifetime(reduced bool) time.Duration {

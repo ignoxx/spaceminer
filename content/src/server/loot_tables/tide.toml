@@ -1,0 +1,11 @@
+id = "tide"
+asteroid_family_id = "tide"
+[[entry]]
+resource_id = "tidequartz"
+weight = 8
+[[entry]]
+resource_id = "silicate"
+weight = 5
+[[entry]]
+resource_id = "nightbloom"
+weight = 1

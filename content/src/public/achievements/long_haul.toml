@@ -1,0 +1,7 @@
+id = "long_haul"
+name = "Long Haul"
+description = "Reach 6,000 gu from the station and return with the route mapped."
+icon = "images/achievements/long_haul.png"
+condition = "furthest_expedition"
+threshold = 6000
+title = "Long Hauler"

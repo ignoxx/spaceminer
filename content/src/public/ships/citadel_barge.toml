@@ -1,0 +1,33 @@
+id = "citadel_barge"
+name = "Citadel Barge"
+description = "A slow, reinforced platform for outer-ring extraction; its hull and shield margin keep a crew alive when a haul runs long."
+role = "outer-ring lifter"
+visual = "images/ships/ship_021.png"
+default_visual_variation_id = "citadel"
+speed = 52
+cargo_capacity = 185
+battery_capacity = 155
+max_hull = 290
+hull_repair_seconds = 10
+energy_regeneration = 4
+mining_speed = 3.6
+mining_energy_per_second = 6
+mining_range = 190
+drill_strength = 16
+radiation_resistance = 3
+insurance_mode = "one_time_included"
+insurance_price_percent = 0.25
+recovery_hull_percent = 0.25
+recovery_energy_percent = 0.12
+credit_cost = 4500
+required_achievement_id = "outer_ring"
+
+[[visual_variation]]
+id = "citadel"
+name = "Citadel Iron"
+shader_uniforms = { MainHueNew = 0.58, MainBrightNew = 0.16, MainValNew = 0.34, SecondHueNew = 0.64, SecondBrightNew = 0.22, SecondValNew = 0.28, ThirdHueNew = 0.06, ThirdBrightNew = 0.20, ThirdValNew = 0.62, LightHueNew = 0.58, RimStrength = 0.24, ShadowDarkness = 0.78 }
+
+[[visual_variation]]
+id = "citadel_ember"
+name = "Citadel Ember"
+shader_uniforms = { MainHueNew = 0.03, MainBrightNew = 0.24, MainValNew = 0.40, SecondHueNew = 0.08, SecondBrightNew = 0.36, SecondValNew = 0.44, LightHueNew = 0.05, RimStrength = 0.30, RimColorR = 1.0, RimColorG = 0.42, RimColorB = 0.16 }

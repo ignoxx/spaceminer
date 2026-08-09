@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"sort"
+	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -17,6 +19,28 @@ import (
 )
 
 var showcaseUIStates = []string{"EXPEDITION HUD", "CARGO FULL", "DISCOVERY", "ACHIEVEMENT"}
+
+var fallbackShowcaseFamilyIDs = []string{"foundation", "crystal", "ember", "iron"}
+
+func showcaseFamilyIDs(content sessionContent) []string {
+	ids := make([]string, 0, len(content.asteroidVisuals))
+	for id := range content.asteroidVisuals {
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return append([]string(nil), fallbackShowcaseFamilyIDs...)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func (g *game) showcaseFamilyID() string {
+	ids := showcaseFamilyIDs(g.content)
+	g.showcaseFamilyIndex = min(max(0, g.showcaseFamilyIndex), len(ids)-1)
+	return ids[g.showcaseFamilyIndex]
+}
 
 func selectedShowcaseShip(fixture *presentation.ShowcaseFixture) presentation.FixtureObject {
 	ship := fixture.Ships[fixture.SelectedShip]
@@ -101,6 +125,9 @@ func (g *game) updateShowcase() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyN) {
 		g.showcaseBiomeIndex = (g.showcaseBiomeIndex + 1) % len(showcaseBackgroundBiomes())
 	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyF) {
+		g.showcaseFamilyIndex = (g.showcaseFamilyIndex + 1) % len(showcaseFamilyIDs(g.content))
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyT) {
 		g.showcaseTransition = !g.showcaseTransition
 	}
@@ -181,7 +208,19 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 	pose := asteroidPose(asteroid.At, floatX, floatY, shakeX, shakeY)
 	asteroidAt, studAnchor := pose.Core, pose.Cluster
 	if visibleInViewport(asteroidAt, asteroid.Size, foundation.ReferenceWidth, foundation.ReferenceHeight) {
-		familyID := showcaseAsteroidFamily(biome.ID)
+		familyID := g.showcaseFamilyID()
+		familyVisual := g.content.asteroidVisuals[familyID]
+		if familyVisual == "" {
+			familyVisual = asteroid.Asset
+		}
+		if !g.settings.ReducedEffects {
+			intensity := float32(.72)
+			if fixture.Mining {
+				intensity = 1.02
+			}
+			pulse := float32(.94 + .06*math.Sin(fxTime*.64+float64(stableVisualHash(asteroid.ID)%6283)/1000))
+			g.drawAsteroidGlowAsset(g.worldSurface, asteroidAt, asteroid.Size, familyVisual, familyID, biome.ID, stableVisualHash(asteroid.ID), intensity*pulse)
+		}
 		for i, offset := range []presentation.Point{
 			{X: -118, Y: -34}, {X: 94, Y: 48}, {X: -72, Y: 88}, {X: 142, Y: -82},
 		} {
@@ -192,7 +231,7 @@ func (g *game) drawShowcase(screen *ebiten.Image, p uiPalette) {
 			g.drawAsteroidStudSpriteHashed(g.worldSurface, stoneAt, stoneSize, familyID, biome.ID, visualHash, 1)
 		}
 		drawTargetIndicator(g.worldSurface, asteroidAt, asteroid.Size, fxTime, g.settings.ReducedEffects, p.cyan)
-		if !g.drawAsteroidAsset(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Asset, familyID, biome.ID, stableVisualHash(asteroid.ID), 0) {
+		if !g.drawAsteroidSprite(g.worldSurface, asteroidAt, asteroid.Size, familyVisual, familyID, biome.ID, asteroid.ID, 0) {
 			drawMissingEntity(g.worldSurface, asteroidAt, asteroid.Size, asteroid.Label, p.amber, p.panel, p.text)
 		}
 	}
@@ -266,19 +305,6 @@ func showcaseBackgroundBiomes() []session.BiomeDefinition {
 	}
 }
 
-func showcaseAsteroidFamily(biomeID string) string {
-	switch biomeID {
-	case "crystal_reach", "ion_bloom":
-		return "crystal"
-	case "ember_expanse", "ashfall_verge":
-		return "ember"
-	case "iron_frontier", "verdigris_shoals", "eventide_halo":
-		return "iron"
-	default:
-		return "foundation"
-	}
-}
-
 func (g *game) ensureShowcaseSurfaces() {
 	if g.worldSurface == nil || g.worldSurface.Bounds().Dx() != foundation.ReferenceWidth || g.worldSurface.Bounds().Dy() != foundation.ReferenceHeight {
 		g.worldSurface = ebiten.NewImage(foundation.ReferenceWidth, foundation.ReferenceHeight)
@@ -319,9 +345,14 @@ func (g *game) drawPresentationObject(screen *ebiten.Image, at presentation.Poin
 }
 
 func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, size float32, label, shipID, logicalAsset string, angle float64, accent color.RGBA, p uiPalette, throttle float32) {
+	g.drawRotatingObjectWithTitle(screen, at, size, label, "", shipID, logicalAsset, angle, accent, p, throttle)
+}
+
+func (g *game) drawRotatingObjectWithTitle(screen *ebiten.Image, at presentation.Point, size float32, label, title, shipID, logicalAsset string, angle float64, accent color.RGBA, p uiPalette, throttle float32) {
 	sprite := g.assets.rotatingSprite(logicalAsset)
 	if sprite == nil {
 		g.drawPresentationObject(screen, at, size, label, logicalAsset, accent, p)
+		g.drawShipTitle(screen, at, size, title, p)
 		return
 	}
 	frameIdx := angleToFrame(angle)
@@ -338,6 +369,7 @@ func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, s
 			op.GeoM.Translate(float64(at.X), float64(at.Y))
 			screen.DrawImage(processed, op)
 			drawTextCentered(screen, label, float64(at.X), float64(at.Y+size/2+20), 1.1, p.text)
+			g.drawShipTitle(screen, at, size, title, p)
 			return
 		}
 	}
@@ -348,6 +380,15 @@ func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, s
 	op.GeoM.Translate(float64(at.X), float64(at.Y))
 	screen.DrawImage(img, op)
 	drawTextCentered(screen, label, float64(at.X), float64(at.Y+size/2+20), 1.1, p.text)
+	g.drawShipTitle(screen, at, size, title, p)
+}
+
+func (g *game) drawShipTitle(screen *ebiten.Image, at presentation.Point, size float32, title string, p uiPalette) {
+	if strings.TrimSpace(title) == "" {
+		return
+	}
+	title = elide(strings.ToUpper(strings.TrimSpace(title)), 24)
+	drawTextCentered(screen, "· "+title+" ·", float64(at.X), float64(at.Y-size/2-14), .72, p.amber)
 }
 
 func (g *game) applyShipShader(shipID, logicalAsset string, frameIdx int, img *ebiten.Image, time float64, throttle float32) *ebiten.Image {
@@ -397,6 +438,10 @@ type shipSurfaceKey struct {
 // drawShipPresentationIcon uses the same shader and normal-map path as the
 // in-world ship. Station surfaces provide their own text and framing.
 func (g *game) drawShipPresentationIcon(screen *ebiten.Image, at presentation.Point, size float32, ship session.ShipDefinition, accent color.RGBA, p uiPalette) {
+	if g.assets == nil {
+		drawMissingEntity(screen, at, size, ship.Name, accent, p.panel, p.text)
+		return
+	}
 	sprite := g.assets.rotatingSprite(ship.Visual)
 	if sprite == nil || g.assets.shader(ShipShaderPath) == nil {
 		g.drawPresentationIcon(screen, at, size, ship.Visual, accent, p)

@@ -1,0 +1,33 @@
+id = "freight_mule"
+name = "Freight Mule"
+description = "An armored cargo mule built for repeated hazardous hauls, trading acceleration and drill output for a huge hold."
+role = "armored cargo hauling"
+visual = "images/ships/ship_021.png"
+default_visual_variation_id = "mule"
+speed = 68
+cargo_capacity = 150
+battery_capacity = 135
+max_hull = 215
+hull_repair_seconds = 8
+energy_regeneration = 5
+mining_speed = 4.2
+mining_energy_per_second = 5
+mining_range = 205
+drill_strength = 14
+radiation_resistance = 2
+insurance_mode = "one_time_included"
+insurance_price_percent = 0.20
+recovery_hull_percent = 0.20
+recovery_energy_percent = 0.10
+credit_cost = 2800
+required_achievement_id = "heavy_haul"
+
+[[visual_variation]]
+id = "mule"
+name = "Cargo Mule"
+shader_uniforms = { MainHueNew = 0.10, MainBrightNew = 0.30, MainValNew = 0.46, SecondHueNew = 0.48, SecondBrightNew = 0.22, SecondValNew = 0.28, ThirdHueNew = 0.08, ThirdBrightNew = 0.18, ThirdValNew = 0.78, LightHueNew = 0.44, RimStrength = 0.28, ShadowDarkness = 0.72 }
+
+[[visual_variation]]
+id = "mule_verdigris"
+name = "Verdigris Freight"
+shader_uniforms = { MainHueNew = 0.43, MainBrightNew = 0.24, MainValNew = 0.40, SecondHueNew = 0.52, SecondBrightNew = 0.30, SecondValNew = 0.34, LightHueNew = 0.47, RimStrength = 0.34, RimColorR = 0.22, RimColorG = 0.85, RimColorB = 0.62 }

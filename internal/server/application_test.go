@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -168,6 +169,89 @@ func TestInsuranceModesRecoverAndConsumeExactly(t *testing.T) {
 	}
 }
 
+func TestInsuranceSettlementUsesCurrentWorldCredits(t *testing.T) {
+	account := persistence.Account{Credits: 145, Ships: map[string]persistence.Ship{"scout": {Usable: true}}}
+	if err := applyInsuranceToAccount(&account, "scout", 40); err != nil {
+		t.Fatal(err)
+	}
+	if account.Credits != 105 || !account.Ships["scout"].Insured {
+		t.Fatalf("settled account = %+v", account)
+	}
+}
+
+func TestInsuranceAppliesAuthoritativelyBeforePersistenceConfirms(t *testing.T) {
+	snapshot, err := gamecontent.Load(resolveDevelopmentPath("content/src"), resolveDevelopmentPath("content/assets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := persistence.NewMemoryRepository()
+	ctx := context.Background()
+	accountID := "dev:insurance-race"
+	if _, err := base.ApplySale(ctx, persistence.Sale{OperationID: "insurance-race-fund", AccountID: accountID, CreditsEarned: 10000}); err != nil {
+		t.Fatal(err)
+	}
+	account, err := base.LoadAccount(ctx, accountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account.SelectedShipID = "horizon_survey"
+	account.Ships[account.SelectedShipID] = persistence.Ship{Usable: true, Discoveries: map[string]struct{}{}}
+	if err := base.SaveAccountFacts(ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	repository := &blockingInsuranceRepository{Repository: base, started: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(func() { repository.releaseOnce.Do(func() { close(repository.release) }) })
+	app, err := NewWithRepository(DefaultConfig(), snapshot, repository, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	probe := connectWorldProbe(t, app, "insurance-race", "insurance-race")
+	app.engine.Send(app.world, buyInsurance{sessionID: probe.entered.state.Identity.SessionID, shipID: account.SelectedShipID})
+	select {
+	case <-repository.started:
+	case <-time.After(time.Second):
+		t.Fatal("insurance persistence did not begin")
+	}
+	app.engine.Send(app.world, moveTo{sessionID: probe.entered.state.Identity.SessionID, destination: movement.Point{X: 7000}, at: time.Now()})
+	state := inspectExpeditionState(t, app, accountID, true)
+	if state.Account.Credits >= account.Credits || !state.Account.Ships[account.SelectedShipID].Insured {
+		t.Fatalf("authoritative insurance was not applied before persistence confirmation: %+v", state.Account)
+	}
+	repository.releaseOnce.Do(func() { close(repository.release) })
+	select {
+	case result := <-probe.insurance:
+		if !result.Accepted || result.ShipID != account.SelectedShipID {
+			t.Fatalf("insurance result = %+v", result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("insurance confirmation did not arrive")
+	}
+	state = inspectExpeditionState(t, app, accountID, true)
+	cost, ok := snapshot.Ship(account.SelectedShipID)
+	if !ok {
+		t.Fatal("authored insured ship disappeared")
+	}
+	wantCredits := account.Credits - gamecontent.InsuranceCost(cost)
+	if state.Account.Credits != wantCredits || !state.Account.Ships[account.SelectedShipID].Insured {
+		t.Fatalf("confirmed insurance state = %+v, want credits %d and insured ship", state.Account, wantCredits)
+	}
+}
+
+type blockingInsuranceRepository struct {
+	persistence.Repository
+	started     chan struct{}
+	release     chan struct{}
+	once        sync.Once
+	releaseOnce sync.Once
+}
+
+func (r *blockingInsuranceRepository) ApplyInsurance(ctx context.Context, purchase persistence.InsurancePurchase) (persistence.InsurancePurchaseResult, error) {
+	r.once.Do(func() { close(r.started) })
+	<-r.release
+	return r.Repository.ApplyInsurance(ctx, purchase)
+}
+
 func TestAutomaticDeathMarkerUsesStableOrdinalAndPreTeleportPosition(t *testing.T) {
 	position := movement.Point{X: -123.4, Y: 987.6}
 	got := automaticDeathMarker(7, position)
@@ -208,7 +292,7 @@ func TestRadiationDestructionRecoversUnlimitedShipOnceAndLosesCargo(t *testing.T
 	if !starter.Usable || !starter.Insured || destroyed.ShipID != "starter" {
 		t.Fatalf("unlimited starter recovery = ship %+v selected %q", starter, destroyed.ShipID)
 	}
-	if destroyed.Energy != destroyed.MaxEnergy*.1 {
+	if destroyed.Energy < destroyed.MaxEnergy*.1 || destroyed.Energy >= destroyed.MaxEnergy {
 		t.Fatalf("recovery energy = %v/%v", destroyed.Energy, destroyed.MaxEnergy*.1)
 	}
 	deathMap := waitForPersonalMap(t, probe.personalMaps, func(value exploration.Map) bool {
@@ -948,6 +1032,60 @@ func TestAuthoredNonOriginStationOwnsSpawnAndDocking(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("sale at authored station was not answered")
+	}
+}
+
+func TestEquippedTitleTravelsWithInterestSnapshots(t *testing.T) {
+	snapshot, err := gamecontent.Load(resolveDevelopmentPath("content/src"), resolveDevelopmentPath("content/assets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := persistence.NewMemoryRepository()
+	account, err := repository.LoadAccount(context.Background(), "dev:title-pilot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	account.DisplayName = "Title Pilot"
+	account.Titles = map[string]struct{}{"PATHFINDER": {}, "PROSPECTOR": {}}
+	account.SelectedTitle = "PROSPECTOR"
+	if err := repository.SaveAccountFacts(context.Background(), account); err != nil {
+		t.Fatal(err)
+	}
+	app, err := NewWithRepository(DefaultConfig(), snapshot, repository, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestApplication(t, app)
+	pilot := connectWorldProbe(t, app, "title-pilot", "title-pilot")
+	var initial MovementUpdate
+	for _, update := range pilot.entered.movement {
+		if update.ShipID == pilot.entered.state.World.PlayerShipID {
+			initial = update
+			break
+		}
+	}
+	if initial.Title != "PROSPECTOR" {
+		t.Fatalf("initial title = %q, want PROSPECTOR", initial.Title)
+	}
+	observer := connectWorldProbe(t, app, "title-observer", "title-observer")
+	var observerInitial MovementUpdate
+	for _, update := range observer.entered.movement {
+		if update.ShipID == pilot.entered.state.World.PlayerShipID {
+			observerInitial = update
+			break
+		}
+	}
+	if observerInitial.Title != "PROSPECTOR" {
+		t.Fatalf("observer title = %q, want PROSPECTOR", observerInitial.Title)
+	}
+	app.engine.Send(app.world, selectTitle{sessionID: pilot.entered.state.Identity.SessionID, title: "PATHFINDER"})
+	select {
+	case update := <-observer.updates:
+		if update.Title != "PATHFINDER" {
+			t.Fatalf("updated observer title = %q, want PATHFINDER", update.Title)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("observer did not receive equipped-title update")
 	}
 }
 
@@ -1744,6 +1882,8 @@ type probeConnection struct {
 	safeLogouts     <-chan SafeLogoutResult
 	stationStates   <-chan StationStateUpdate
 	summaries       <-chan ExpeditionSummaryUpdate
+	insurance       <-chan InsuranceResult
+	deaths          <-chan DeathNotice
 }
 
 type worldProbe struct {
@@ -1766,6 +1906,8 @@ type worldProbe struct {
 	safeLogouts     chan<- SafeLogoutResult
 	stationStates   chan<- StationStateUpdate
 	summaries       chan<- ExpeditionSummaryUpdate
+	insurance       chan<- InsuranceResult
+	deaths          chan<- DeathNotice
 }
 
 func (p *worldProbe) Receive(ctx *actor.Context) {
@@ -1808,6 +1950,10 @@ func (p *worldProbe) Receive(ctx *actor.Context) {
 		p.stationStates <- message
 	case ExpeditionSummaryUpdate:
 		p.summaries <- message
+	case InsuranceResult:
+		p.insurance <- message
+	case DeathNotice:
+		p.deaths <- message
 	}
 }
 
@@ -1832,15 +1978,17 @@ func connectWorldProbe(t *testing.T, app *Application, id, identity string) prob
 	safeLogouts := make(chan SafeLogoutResult, 2)
 	stationStates := make(chan StationStateUpdate, 16)
 	summaries := make(chan ExpeditionSummaryUpdate, 8)
+	insurance := make(chan InsuranceResult, 8)
+	deaths := make(chan DeathNotice, 8)
 	pid := app.engine.Spawn(func() actor.Receiver {
-		return &worldProbe{entered: entered, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards, safeLogouts: safeLogouts, stationStates: stationStates, summaries: summaries}
+		return &worldProbe{entered: entered, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards, safeLogouts: safeLogouts, stationStates: stationStates, summaries: summaries, insurance: insurance, deaths: deaths}
 	}, "probe", actor.WithID(id))
 	engine := app.engine
 	t.Cleanup(func() { engine.Stop(pid) })
 	app.engine.Send(app.world, enterUniverse{localIdentity: identity, session: pid})
 	select {
 	case state := <-entered:
-		return probeConnection{entered: state, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards, safeLogouts: safeLogouts, stationStates: stationStates, summaries: summaries}
+		return probeConnection{entered: state, personalMaps: personalMaps, updates: updates, leaves: leaves, replaced: replaced, mining: mining, sharedMining: sharedMining, cargo: cargo, loot: loot, asteroidUpdates: asteroidUpdates, progression: progression, sales: sales, purchases: purchases, selections: selections, profiles: profiles, leaderboards: leaderboards, safeLogouts: safeLogouts, stationStates: stationStates, summaries: summaries, insurance: insurance, deaths: deaths}
 	case <-time.After(time.Second):
 		t.Fatal("probe did not enter universe")
 		return probeConnection{}

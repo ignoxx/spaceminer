@@ -1,0 +1,11 @@
+id = "flux"
+asteroid_family_id = "flux"
+[[entry]]
+resource_id = "fluxstone"
+weight = 8
+[[entry]]
+resource_id = "silicate"
+weight = 4
+[[entry]]
+resource_id = "redshift_ore"
+weight = 2

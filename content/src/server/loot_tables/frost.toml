@@ -1,0 +1,11 @@
+id = "frost"
+asteroid_family_id = "frost"
+[[entry]]
+resource_id = "frostiron"
+weight = 8
+[[entry]]
+resource_id = "duskglass"
+weight = 3
+[[entry]]
+resource_id = "lumen_shard"
+weight = 2

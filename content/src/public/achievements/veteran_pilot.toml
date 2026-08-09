@@ -1,0 +1,7 @@
+id = "veteran_pilot"
+name = "Veteran Pilot"
+description = "Complete fifty expeditions."
+icon = "images/achievements/veteran_pilot.png"
+condition = "expeditions"
+threshold = 50
+title = "Veteran Pilot"
