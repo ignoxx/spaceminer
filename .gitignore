@@ -2,3 +2,7 @@ spaceminer.db
 spaceminer.db-shm
 spaceminer.db-wal
 performance-results/
+/uiprototype
+/artifacts/ui-prototype/
+/cmd/uiprototypehub/
+/scripts/run-uiprototype-hub.sh

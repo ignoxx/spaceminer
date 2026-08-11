@@ -50,6 +50,22 @@ clear placeholder and be reported by validation.
 
 ## Agent skills
 
+### UI prototype visual review
+
+For every visual change under `cmd/uiprototype` or `internal/uiprototype`, use
+the project-local `spaceminer-ui-review` skill at
+`.agents/skills/spaceminer-ui-review/SKILL.md`. A visual change is incomplete
+until the agent has captured and inspected the actual prototype at 1920×1080,
+fixed all presentation failures it found, and provided the accepted screenshot
+to the user through the Tailscale-only screenshot server. When the user points
+out a possible visual defect and it is not intentional, fix and verify it in
+the same turn without waiting for a follow-up implementation request.
+All reusable controls must have one shared drawing primitive. Alignment defects
+must be corrected in that primitive rather than patched at individual specimen
+call sites. Every visual review must explicitly inspect optical vertical
+centering for text, placeholders, icons, and indicators across all visible
+instances and supported text scales.
+
 ### Issue tracker
 
 Issues live in GitHub Issues for `ignoxx/spaceminer`. See
