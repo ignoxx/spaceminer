@@ -6,6 +6,12 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/ignoxx/spaceminer/internal/mining"
+	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/server"
+	"github.com/ignoxx/spaceminer/internal/worldcells"
 )
 
 func testEngine(t *testing.T) *Engine {
@@ -69,5 +75,68 @@ func TestGreedyCareerTakesProfitableStarterRunsBeforeRadiationRisks(t *testing.T
 	}
 	if career.Lifetime == 0 || career.Deaths == 10 {
 		t.Fatalf("greedy starter career was an unplayable guaranteed-death loop: %+v", career)
+	}
+}
+
+func TestExpeditionReportsAuthoritativeMiningEvidence(t *testing.T) {
+	engine := testEngine(t)
+	outcome, err := engine.RunExpedition(Scenario{ShipID: "starter", BiomeID: "safe_belt", Policy: Cautious, Seed: 42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.ExtractionAttempts == 0 || outcome.ExtractionHits != outcome.ExtractionAttempts || outcome.ExtractionMisses != 0 {
+		t.Fatalf("current guaranteed extraction cadence was not reported: %+v", outcome)
+	}
+	if outcome.AsteroidHPRemoved != outcome.ExtractionHits || outcome.TimeToFirstResource <= 0 || len(outcome.Asteroids) == 0 {
+		t.Fatalf("missing mining evidence: %+v", outcome)
+	}
+	var asteroidCredits uint64
+	for _, asteroid := range outcome.Asteroids {
+		if asteroid.EffectiveMiningSpeed <= 0 || asteroid.Resistance <= 0 {
+			t.Fatalf("missing resistance evidence: %+v", asteroid)
+		}
+		asteroidCredits += asteroid.Credits
+	}
+	if asteroidCredits != outcome.CreditsReturned {
+		t.Fatalf("per-asteroid value does not reconcile with returned value: asteroids=%d outcome=%d", asteroidCredits, outcome.CreditsReturned)
+	}
+	if outcome.ReturnReason != "cargo_target" || outcome.ReturnQuality != "safe" || outcome.CreditsPerRealMinute <= 0 {
+		t.Fatalf("missing expedition return evidence: %+v", outcome)
+	}
+}
+
+func TestCareerReportsUnlockAffordabilityAndExpeditionRhythm(t *testing.T) {
+	engine := testEngine(t)
+	career, err := engine.RunCareer(Progression, 77, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if career.StationTripsPerHour <= 0 || career.AverageExpeditionMinutes <= 0 {
+		t.Fatalf("missing career rhythm: %+v", career)
+	}
+	if len(career.UnlockedAt) == 0 || len(career.AffordableAt) == 0 || len(career.PurchasedAt) == 0 {
+		t.Fatalf("missing progression milestones: %+v", career)
+	}
+}
+
+func TestTravelUsesAuthoritativePassiveEnergyRecovery(t *testing.T) {
+	engine := testEngine(t)
+	ship := engine.ships["starter"]
+	world, biomes := server.SimulationWorldRules(engine.public)
+	serverConfig := server.DefaultConfig()
+	start := time.Unix(1_700_000_000, 0)
+	state := &runState{
+		now: start, started: start, ship: ship, world: world, biomes: biomes,
+		cells:    worldcells.New(worldcells.Config{Seed: 1, CellSize: serverConfig.World.CellSize, InterestRadius: serverConfig.Interest.FarRadius, PrefetchMargin: serverConfig.World.PrefetchMargin, UnloadCooldown: serverConfig.World.UnloadCooldown}, server.SimulationWorldTemplates(engine.public)),
+		movement: movement.State{Position: world.Station, Destination: world.Station, UpdatedAt: start},
+		miner:    &mining.Player{Energy: 0, BatteryCapacity: ship.BatteryCapacity, EnergyRegeneration: ship.EnergyRegeneration, Hull: ship.MaxHull, MaxHull: ship.MaxHull},
+		outcome:  Outcome{MinimumHull: ship.MaxHull},
+	}
+	state.cells.SetWorldRules(world, biomes)
+	if !engine.travel(state, movement.Point{X: ship.Speed}) {
+		t.Fatal("travel failed")
+	}
+	if state.miner.Energy <= 0 {
+		t.Fatalf("travel did not recharge energy: %v", state.miner.Energy)
 	}
 }

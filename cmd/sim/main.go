@@ -83,7 +83,7 @@ func runMatrix(engine *simulation.Engine, config simulation.Config, shipFilter, 
 			Seed: config.Seed, StepMilliseconds: config.Step.Milliseconds(),
 			RadiationDamageScale: config.RadiationDamageScale, MiningSpeedScale: config.MiningSpeedScale,
 		},
-		Summaries: simulation.Summarize(outcomes),
+		Summaries: simulation.Summarize(outcomes), Asteroids: simulation.SummarizeAsteroids(outcomes),
 	}
 	if format == "json" {
 		report.Outcomes = outcomes
@@ -94,11 +94,21 @@ func runMatrix(engine *simulation.Engine, config simulation.Config, shipFilter, 
 		fatalf("unsupported format %q", format)
 	}
 	fmt.Printf("seed=%d step=%s radiation-scale=%g mining-speed-scale=%g\n", config.Seed, config.Step, config.RadiationDamageScale, config.MiningSpeedScale)
-	fmt.Printf("%-23s %-16s %-13s %5s %7s %7s %7s %8s %8s %8s %8s %8s  %s\n", "SHIP", "BIOME", "POLICY", "RUNS", "DEATH", "DONE", "PRODUCT", "TOTAL", "TRAVEL", "MINING", "HULL", "CREDITS", "RADIATION")
+	fmt.Printf("%-23s %-16s %-13s %5s %7s %7s %7s %8s %8s %8s %7s %7s %7s %8s %7s %12s  %s\n", "SHIP", "BIOME", "POLICY", "RUNS", "DEATH", "DONE", "PRODUCT", "TOTAL", "TRAVEL", "MINING", "FILL", "STALL", "FIRST", "CREDITS", "CPM", "RETURN S/N/E", "RADIATION")
 	for _, value := range report.Summaries {
-		fmt.Printf("%-23s %-16s %-13s %5d %6.1f%% %6.1f%% %6.1f%% %7.1fs %7.1fs %7.1fs %8.1f %8.1f  %s\n",
+		fmt.Printf("%-23s %-16s %-13s %5d %6.1f%% %6.1f%% %6.1f%% %7.1fs %7.1fs %7.1fs %6.1f%% %7.1f %6.1fs %8.1f %7.1f %3.0f/%3.0f/%3.0f%%  %s\n",
 			value.ShipID, value.BiomeID, value.Policy, value.Runs, value.DeathRate*100, value.CompletionRate*100, value.ProductiveReturnRate*100,
-			value.MedianGameSeconds, value.MedianTravelSeconds, value.MedianMiningSeconds, value.MedianHullLost, value.MedianCredits, value.RadiationAssessment)
+			value.MedianGameSeconds, value.MedianTravelSeconds, value.MedianMiningSeconds, value.MedianCargoFillPercent, value.MedianEnergyStalls,
+			value.MedianTimeToFirstResource, value.MedianCredits, value.MedianCreditsPerRealMin,
+			value.SafeReturnRate*100, value.NarrowReturnRate*100, value.EarlyReturnRate*100, value.RadiationAssessment)
+	}
+	fmt.Println("\nResistance and size evidence (all selected biomes/policies):")
+	fmt.Printf("%-23s %-27s %4s %6s %7s %8s %8s %8s %8s %7s %7s %7s %7s %8s\n", "SHIP", "TEMPLATE", "HP", "RESIST", "RATE", "DEPL", "ABANDON", "MINE", "DEPLETE", "WAIT", "STALL", "MINED", "CARGO", "VALUE")
+	for _, value := range report.Asteroids {
+		fmt.Printf("%-23s %-27s %4d %6.1f %7.2f %7.1f%% %7.1f%% %7.1fs %7.1fs %7.1fs %7.1f %7.1f %7.1f %8.1f\n",
+			value.ShipID, value.TemplateID, value.MaxHP, value.Resistance, value.MedianEffectiveSpeed,
+			value.DepletionRate*100, value.AbandonmentRate*100, value.MedianMiningSeconds, value.MedianDepletionTime,
+			value.MedianEnergyWait, value.MedianEnergyStalls, value.MedianHPRemoved, value.MedianCargoUnits, value.MedianCredits)
 	}
 }
 

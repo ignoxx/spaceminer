@@ -832,7 +832,7 @@ func TestCompatibleConnectedAndNewClientsReceiveActivatedPublicRevision(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	edited := strings.Replace(string(data), "name = \"Prototype Starter\"", "name = \"Prototype Starter Revised\"", 1)
+	edited := strings.Replace(string(data), "name = \"Prospector\"", "name = \"Prospector Revised\"", 1)
 	edited = strings.Replace(edited, "\nspeed = 105\n", "\nspeed = 60\n", 1)
 	if err := os.WriteFile(shipPath, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
@@ -851,7 +851,7 @@ func TestCompatibleConnectedAndNewClientsReceiveActivatedPublicRevision(t *testi
 			if event.PublicContent != nil && event.PublicContent.Version == candidate.PublicVersion() {
 				var revised bool
 				for _, ship := range event.PublicContent.Ships {
-					if ship.ID == "starter" && ship.Name == "Prototype Starter Revised" {
+					if ship.ID == "starter" && ship.Name == "Prospector Revised" {
 						revised = true
 						break
 					}

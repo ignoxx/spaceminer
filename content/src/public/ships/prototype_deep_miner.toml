@@ -1,6 +1,6 @@
 id = "prototype_deep_miner"
-name = "Prototype Deep Miner"
-description = "Provisional deep-space specialist with a strong drill and full radiation protection, offset by less cargo than the hauler."
+name = "Ember Bore"
+description = "A deep-space specialist with a powerful drill and hardened radiation shielding, offset by a compact hold."
 role = "deep-space mining"
 visual = "images/ships/ship_025.png"
 default_visual_variation_id = "prototype_deep_miner"
@@ -24,7 +24,7 @@ required_achievement_id = "prototype_collector"
 
 [[visual_variation]]
 id = "prototype_standard"
-name = "Prototype Standard"
+name = "Prospector White"
 
 [[visual_variation]]
 id = "prototype_scout"

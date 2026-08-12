@@ -6,11 +6,12 @@ content review process without changing the accepted gameplay model.
 
 The roster exercises the accepted MVP loop without adding gameplay rules:
 
-- `starter` is the balanced fallback and is vulnerable outside the safe belt.
-- `prototype_scout` prioritizes travel speed.
-- `prototype_hauler` prioritizes cargo and hull.
-- `prototype_deep_miner` prioritizes drill strength, mining speed, and radiation
-  resistance.
+- Prospector (`starter`) is the balanced fallback and is vulnerable outside
+  the safe belt.
+- Kestrel Scout (`prototype_scout`) prioritizes travel speed.
+- Foundry Hauler (`prototype_hauler`) prioritizes cargo and hull.
+- Ember Bore (`prototype_deep_miner`) prioritizes drill strength, mining speed,
+  and radiation resistance. The legacy IDs remain stable for persistence.
 - Ship unlocks use existing achievement conditions and still require credits.
 - Twenty resources provide common income, biome identity, discoveries, and
   progressively rarer deep-space results.
@@ -56,7 +57,7 @@ Human playtest corrections (2026-07-22):
   the station.
 - Deposits remain depleted for 20–45 minutes and fields contain fewer deposits,
   making local depletion a reason to explore instead of a short reset timer.
-- Ship holds and prices now create explicit tiers: the scout buys reach, the
-  hauler owns capacity, and the deep miner combines endgame extraction with
-  hazard protection. Unlock thresholds and prices target a multi-session MVP
-  progression pass rather than a sub-ten-minute unlock sprint.
+- Ship holds and prices create distinct routes: the scout buys reach, haulers
+  reduce station interruption, and deep miners convert resistant outer-ring
+  deposits quickly. The first specialist is targeted for expedition three;
+  later unlocks and purchases remain multi-session goals.

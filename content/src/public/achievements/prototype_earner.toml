@@ -1,7 +1,7 @@
 id = "prototype_earner"
-name = "Prototype Earner"
-description = "Provisional milestone for earning 2,000 lifetime credits."
+name = "Established Miner"
+description = "Earn 2,000 lifetime credits from returned cargo."
 icon = "images/achievements/prototype_earner.png"
 condition = "credits_earned"
 threshold = 2000
-title = "Prototype Earner"
+title = "Established Miner"

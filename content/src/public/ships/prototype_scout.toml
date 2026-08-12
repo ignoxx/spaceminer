@@ -1,6 +1,6 @@
 id = "prototype_scout"
-name = "Prototype Scout"
-description = "Provisional fast explorer that trades cargo, hull, and mining output for travel speed."
+name = "Kestrel Scout"
+description = "A swift explorer that trades hold space, hull, and extraction output for fast crossings and early returns."
 role = "fast exploration"
 visual = "images/ships/ship_023.png"
 default_visual_variation_id = "prototype_scout"
@@ -19,12 +19,12 @@ insurance_mode = "one_time_included"
 insurance_price_percent = 0.20
 recovery_hull_percent = 0.1
 recovery_energy_percent = 0.1
-credit_cost = 250
+credit_cost = 100
 required_achievement_id = "first_haul"
 
 [[visual_variation]]
 id = "prototype_standard"
-name = "Prototype Standard"
+name = "Prospector White"
 
 [[visual_variation]]
 id = "prototype_scout"

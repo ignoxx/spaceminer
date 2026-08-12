@@ -1,7 +1,7 @@
 id = "first_haul"
-name = "Prototype First Haul"
-description = "Provisional milestone for earning 100 lifetime credits from returned hauls."
+name = "First Haul"
+description = "Earn 100 lifetime credits from returned cargo."
 icon = "images/achievements/first_haul.png"
 condition = "credits_earned"
 threshold = 100
-title = "Prototype Prospector"
+title = "Prospector"

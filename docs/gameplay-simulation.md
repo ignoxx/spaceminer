@@ -33,6 +33,23 @@ Use `-format json` for complete per-expedition evidence suitable for later
 comparison. Runs are deterministic for the same content, seed, virtual step,
 and flags.
 
+JSON outcomes include outbound and return travel separately; first-resource
+time; extraction attempts, hits, misses, and longest miss streak; HP removed;
+energy spent and stall counts; cargo fill; return reason; and per-asteroid HP,
+resistance, effective mining speed, mining/recovery time, cargo units, credit
+value, depletion, and abandonment. Reports include the modeled station-service
+time in total expedition duration and `credits_per_real_minute`, while retaining
+the raw spaceflight duration separately. Current production extraction
+guarantees one cargo unit per HP, so hit rate is 100% and miss fields remain
+zero until an explicit design decision changes that rule. Full holds do not
+waste cargo under that atomic rule: unmined HP remains on the asteroid.
+
+Return reasons distinguish a policy's cargo target, a genuinely full hold, and
+a radiation-margin turn. Return quality is a compact evidence label:
+`safe`, `narrow` (three seconds or less of simulated radiation margin),
+`too_early` (returned empty), `destroyed`, or `timed_out`. These labels describe
+the simulated outcome; they do not prescribe how a human pilot should play.
+
 Use `-radiation-scale` and `-mining-speed-scale` for explicit balance
 hypotheses without editing authored content. Both default to `1`, which always
 means the exact current game values; reports used as a baseline must retain
@@ -44,6 +61,10 @@ station service, and reports distinguish expedition time from total wall-clock
 time. This prevents repeated runs from receiving a freshly populated belt and
 makes nearby-resource exhaustion visible in progression results. Adjust the
 modeled sell/refit delay with `-station-service` (default `15s`).
+
+Career JSON also records the first expedition and wall-clock minute when each
+ship became unlocked, affordable, and purchased, plus cargo capacity/value,
+return reason, station trips per hour, and average expedition duration.
 
 ## Policies
 
@@ -79,6 +100,8 @@ play remains necessary for input feel, readability, tension, and satisfaction.
 ## Modeled limitations
 
 The simulator follows direct travel paths and policy-driven target selection.
+Policies re-evaluate radiation margin during travel and can abort an approach;
+they do not blindly cross a no-return boundary while chasing a target.
 Safe-belt policies begin with the same nearby-target choice available to a
 human player instead of taking an artificial opening detour. Outer-biome
 policies still model the travel required to reach those regions. It does not
