@@ -1,6 +1,7 @@
 package content
 
 import (
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -153,5 +154,25 @@ func TestAuthoredMVPBiomesAreContiguousRadialBands(t *testing.T) {
 		if biome.MaxDistance-biome.MinDistance <= 1500 {
 			t.Errorf("biome %q is too narrow for both 750 GU transition corridors", biome.ID)
 		}
+	}
+}
+
+func TestAuthoredMVPBiomesHaveDistinctPhysicalMiningDistributions(t *testing.T) {
+	snapshot := loadAuthoredContent(t)
+	biomes := snapshot.Public().Biomes
+	signatures := make(map[string]string, len(biomes))
+	for _, biome := range biomes {
+		if biome.MinAsteroids == 0 || biome.MaxAsteroids < biome.MinAsteroids || len(biome.TemplateWeights) < 2 {
+			t.Fatalf("biome %q lacks a complete physical field distribution: %+v", biome.ID, biome)
+		}
+		signature := fmt.Sprint(biome.MinAsteroids, ":", biome.MaxAsteroids, ":", biome.TemplateWeights)
+		if other := signatures[signature]; other != "" {
+			t.Errorf("biomes %q and %q have identical density/template distributions", other, biome.ID)
+		}
+		signatures[signature] = biome.ID
+	}
+	biomes[0].TemplateWeights[0].Weight = -1
+	if snapshot.Public().Biomes[0].TemplateWeights[0].Weight <= 0 {
+		t.Fatal("public accessor exposed mutable biome template weights")
 	}
 }

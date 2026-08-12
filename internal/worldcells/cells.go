@@ -38,12 +38,19 @@ type FamilyWeight struct {
 	Weight   float64
 }
 
+type TemplateWeight struct {
+	TemplateID string
+	Weight     float64
+}
+
 type Biome struct {
 	ID, Name, Background, ExplorationSignificance string
 	Radiation, RadiationDamagePerSecond           float64
 	MinDistance, MaxDistance                      float64
 	DirectionDegrees, ArcDegrees                  float64
+	MinAsteroids, MaxAsteroids                    uint32
 	FamilyWeights                                 []FamilyWeight
+	TemplateWeights                               []TemplateWeight
 }
 
 type World struct {
@@ -341,6 +348,10 @@ func (m *Manager) materializeLegacy(state *cellState, coordinate Coordinate, ori
 
 func (m *Manager) materializeGenerated(state *cellState, coordinate Coordinate, origin movement.Point, biome Biome, fieldID string, now time.Time) {
 	generation := m.world.Generation
+	if biome.MinAsteroids > 0 {
+		generation.MinAsteroids = biome.MinAsteroids
+		generation.MaxAsteroids = biome.MaxAsteroids
+	}
 	count := generation.MinAsteroids
 	if span := generation.MaxAsteroids - generation.MinAsteroids + 1; span > 1 {
 		count += uint32(hashValue(m.config.Seed, coordinate, "field:count") % uint64(span))
@@ -348,7 +359,7 @@ func (m *Manager) materializeGenerated(state *cellState, coordinate Coordinate, 
 	positions := generatedPositions(m.config, coordinate, int(count), generation)
 	for slot, relative := range positions {
 		slotID := fmt.Sprintf("slot-%06d", slot)
-		template := selectTemplate(m.config.Seed, coordinate, slotID, m.templates, generation)
+		template := selectTemplate(m.config.Seed, coordinate, slotID, m.templates, generation, biome.TemplateWeights)
 		if template == nil {
 			continue
 		}
@@ -381,7 +392,29 @@ func (m *Manager) materializeGenerated(state *cellState, coordinate Coordinate, 
 	}
 }
 
-func selectTemplate(seed uint64, coordinate Coordinate, salt string, templates []Template, generation Generation) *Template {
+func selectTemplate(seed uint64, coordinate Coordinate, salt string, templates []Template, generation Generation, overrides []TemplateWeight) *Template {
+	if len(overrides) > 0 {
+		var total float64
+		for _, override := range overrides {
+			total += override.Weight
+		}
+		if total <= 0 {
+			return nil
+		}
+		choice := unitHash(seed, coordinate, salt+":template") * total
+		for _, override := range overrides {
+			if choice < override.Weight {
+				for i := range templates {
+					if templates[i].ID == override.TemplateID {
+						return &templates[i]
+					}
+				}
+				return nil
+			}
+			choice -= override.Weight
+		}
+		return nil
+	}
 	motionChoice := unitHash(seed, coordinate, salt+":motion") * (generation.StaticWeight + generation.OrbitalWeight)
 	wantOrbital := motionChoice >= generation.StaticWeight
 	var total float64

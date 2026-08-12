@@ -45,22 +45,30 @@ type ShipVisualVariation struct {
 }
 
 type Biome struct {
-	ID                       string                 `toml:"id"`
-	Name                     string                 `toml:"name"`
-	Background               string                 `toml:"background"`
-	ExplorationSignificance  string                 `toml:"exploration_significance"`
-	Radiation                float64                `toml:"radiation"`
-	RadiationDamagePerSecond float64                `toml:"radiation_damage_per_second"`
-	MinDistance              float64                `toml:"min_distance"`
-	MaxDistance              float64                `toml:"max_distance"`
-	DirectionDegrees         float64                `toml:"direction_degrees"`
-	ArcDegrees               float64                `toml:"arc_degrees"`
-	FamilyWeights            []AsteroidFamilyWeight `toml:"asteroid_family"`
+	ID                       string                   `toml:"id"`
+	Name                     string                   `toml:"name"`
+	Background               string                   `toml:"background"`
+	ExplorationSignificance  string                   `toml:"exploration_significance"`
+	Radiation                float64                  `toml:"radiation"`
+	RadiationDamagePerSecond float64                  `toml:"radiation_damage_per_second"`
+	MinDistance              float64                  `toml:"min_distance"`
+	MaxDistance              float64                  `toml:"max_distance"`
+	DirectionDegrees         float64                  `toml:"direction_degrees"`
+	ArcDegrees               float64                  `toml:"arc_degrees"`
+	MinAsteroids             uint32                   `toml:"min_asteroids"`
+	MaxAsteroids             uint32                   `toml:"max_asteroids"`
+	FamilyWeights            []AsteroidFamilyWeight   `toml:"asteroid_family"`
+	TemplateWeights          []AsteroidTemplateWeight `toml:"asteroid_template"`
 }
 
 type AsteroidFamilyWeight struct {
 	FamilyID string  `toml:"family_id"`
 	Weight   float64 `toml:"weight"`
+}
+
+type AsteroidTemplateWeight struct {
+	TemplateID string  `toml:"template_id"`
+	Weight     float64 `toml:"weight"`
 }
 
 type World struct {
@@ -205,6 +213,7 @@ func clonePublic(value Public) Public {
 	value.Biomes = slices.Clone(value.Biomes)
 	for i := range value.Biomes {
 		value.Biomes[i].FamilyWeights = slices.Clone(value.Biomes[i].FamilyWeights)
+		value.Biomes[i].TemplateWeights = slices.Clone(value.Biomes[i].TemplateWeights)
 	}
 	value.AsteroidFamilies = slices.Clone(value.AsteroidFamilies)
 	value.Asteroids = slices.Clone(value.Asteroids)

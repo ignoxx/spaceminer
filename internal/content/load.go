@@ -340,6 +340,36 @@ func validate(public Public, lootTables map[string]LootTable) []string {
 			motionTemplates[motion]++
 		}
 	}
+	for _, biome := range public.Biomes {
+		if (biome.MinAsteroids == 0) != (biome.MaxAsteroids == 0) || (biome.MinAsteroids > 0 && biome.MaxAsteroids < biome.MinAsteroids) {
+			problems = append(problems, fmt.Sprintf("biome %q: min_asteroids and max_asteroids must both be omitted or define a positive ordered range", biome.ID))
+		}
+		if biome.MaxAsteroids > 0 {
+			usable := 1 - 2*generation.PlacementMarginRatio
+			axisCapacity := uint64(math.Floor(usable/generation.MinimumSeparationRatio)) + 1
+			requiredAxis := uint64(math.Ceil(math.Sqrt(float64(biome.MaxAsteroids))))
+			if axisCapacity < requiredAxis {
+				problems = append(problems, fmt.Sprintf("biome %q: max_asteroids cannot fit within the world placement constraints", biome.ID))
+			}
+			if generation.BeltAsteroidRatio > 0 {
+				beltCapacity := (uint64(math.Floor(generation.BeltLengthRatio/generation.MinimumSeparationRatio)) + 1) * (uint64(math.Floor(generation.BeltThicknessRatio/generation.MinimumSeparationRatio)) + 1)
+				requiredBelt := uint64(math.Ceil(float64(biome.MaxAsteroids) * generation.BeltAsteroidRatio))
+				if beltCapacity < requiredBelt {
+					problems = append(problems, fmt.Sprintf("biome %q: authored asteroid share cannot fit within the world belt constraints", biome.ID))
+				}
+			}
+		}
+		seenTemplates := make(map[string]struct{}, len(biome.TemplateWeights))
+		for index, weight := range biome.TemplateWeights {
+			if _, exists := asteroids[weight.TemplateID]; !exists || weight.Weight <= 0 || math.IsNaN(weight.Weight) || math.IsInf(weight.Weight, 0) {
+				problems = append(problems, fmt.Sprintf("biome %q asteroid_template %d: known template_id and finite positive weight are required", biome.ID, index))
+			}
+			if _, duplicate := seenTemplates[weight.TemplateID]; duplicate {
+				problems = append(problems, fmt.Sprintf("biome %q: duplicate asteroid_template %q", biome.ID, weight.TemplateID))
+			}
+			seenTemplates[weight.TemplateID] = struct{}{}
+		}
+	}
 	if generation.StaticWeight > 0 && motionTemplates["static"] == 0 {
 		problems = append(problems, "world asteroid_field_generation: positive static_weight requires a static asteroid template")
 	}

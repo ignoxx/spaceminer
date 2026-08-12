@@ -8,6 +8,30 @@ min_distance = 21000
 max_distance = 30000
 direction_degrees = 0
 arc_degrees = 360
+min_asteroids = 10
+max_asteroids = 14
+
+# Large static bodies favor haulers and strong drills without preventing a
+# smaller ship from taking a partial industrial haul.
+[[asteroid_template]]
+template_id = "prototype-fragile-static"
+weight = 10
+
+[[asteroid_template]]
+template_id = "foundation-static"
+weight = 15
+
+[[asteroid_template]]
+template_id = "foundation-orbital"
+weight = 5
+
+[[asteroid_template]]
+template_id = "prototype-wide-orbital"
+weight = 25
+
+[[asteroid_template]]
+template_id = "prototype-dense-static"
+weight = 45
 
 [[asteroid_family]]
 family_id = "foundation"

@@ -833,7 +833,7 @@ func TestCompatibleConnectedAndNewClientsReceiveActivatedPublicRevision(t *testi
 		t.Fatal(err)
 	}
 	edited := strings.Replace(string(data), "name = \"Prospector\"", "name = \"Prospector Revised\"", 1)
-	edited = strings.Replace(edited, "\nspeed = 105\n", "\nspeed = 60\n", 1)
+	edited = strings.Replace(edited, "\nspeed = 120\n", "\nspeed = 60\n", 1)
 	if err := os.WriteFile(shipPath, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1036,7 +1036,7 @@ func snapshotWithStarterSpeedAndStation(t *testing.T, speed int, stationX, stati
 	if err != nil {
 		t.Fatal(err)
 	}
-	ship = []byte(strings.Replace(string(ship), "\nspeed = 105\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
+	ship = []byte(strings.Replace(string(ship), "\nspeed = 120\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
 	if err := os.WriteFile(shipPath, ship, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1065,7 +1065,7 @@ func snapshotWithFastDepletion(t *testing.T, speed int, respawnSeconds float64) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = []byte(strings.Replace(string(data), "\nspeed = 105\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
+	data = []byte(strings.Replace(string(data), "\nspeed = 120\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
 	if err := os.WriteFile(shipPath, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1118,11 +1118,28 @@ func snapshotWithGeneratedFieldOptions(t *testing.T, speed int, staticOnly bool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = []byte(strings.Replace(string(data), "\nspeed = 105\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
+	data = []byte(strings.Replace(string(data), "\nspeed = 120\n", fmt.Sprintf("\nspeed = %d\n", speed), 1))
 	if err := os.WriteFile(shipPath, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if staticOnly {
+		biomeEntries, err := os.ReadDir(filepath.Join(source, "public/biomes"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range biomeEntries {
+			if entry.IsDir() || filepath.Ext(entry.Name()) != ".toml" {
+				continue
+			}
+			path := filepath.Join(source, "public/biomes", entry.Name())
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, removeAsteroidTemplateBlocks(data, ""), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		worldPath := filepath.Join(source, "public/world/universe.toml")
 		world, err := os.ReadFile(worldPath)
 		if err != nil {
@@ -1138,6 +1155,28 @@ func snapshotWithGeneratedFieldOptions(t *testing.T, speed int, staticOnly bool)
 		t.Fatal(err)
 	}
 	return snapshot
+}
+
+func removeAsteroidTemplateBlocks(data []byte, templateID string) []byte {
+	lines := strings.Split(string(data), "\n")
+	result := make([]string, 0, len(lines))
+	for index := 0; index < len(lines); {
+		if strings.TrimSpace(lines[index]) != "[[asteroid_template]]" {
+			result = append(result, lines[index])
+			index++
+			continue
+		}
+		end := index + 1
+		for end < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[end]), "[[") {
+			end++
+		}
+		block := strings.Join(lines[index:end], "\n")
+		if templateID != "" && !strings.Contains(block, `template_id = "`+templateID+`"`) {
+			result = append(result, lines[index:end]...)
+		}
+		index = end
+	}
+	return []byte(strings.Join(result, "\n"))
 }
 
 func testSessionHandler(app *Application) sessionHandler {

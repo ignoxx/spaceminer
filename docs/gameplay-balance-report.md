@@ -1,6 +1,10 @@
 # MVP gameplay balance report
 
-Status: tuning implementation and simulator evidence, 2026-08-12.
+Status: tuning implementation and simulator evidence, 2026-08-12. The final
+second-pass evidence is 16,800 expeditions (every ship, biome, and policy over
+30 deterministic seeds), 210 independent 40-expedition careers, and 1,000
+seeds for every isolated ship/asteroid, family/size value experiment, and
+production-generated biome field.
 
 This report separates measured production behavior, hypotheses, and unresolved
 design. Baseline raw results used the unmodified `main` content at commit
@@ -20,8 +24,10 @@ estimate rare-event tails; release candidates should still run at least 30.
   until energy regenerates to 25% of battery capacity. The owner has confirmed
   that this duty cycle is intended behavior.
 - Radiation is a threshold: a biome is harmless when its radiation is less
-  than or equal to ship resistance; otherwise it deals the biome's flat 2.5
-  hull per second. Excess radiation does not increase damage.
+  than or equal to ship resistance; otherwise it deals that biome's authored
+  damage per second. Excess radiation above the threshold does not further
+  multiply damage. The final content uses 2.0–3.25 hull/second through the
+  first seven rings; Eventide uses a route-compensated 1.5 at radiation 4.
 - Boosting and shields appear in the GDC but have no accepted production
   implementation. They are not included in this tuning pass. The former
   Citadel copy referring to a shield was inaccurate and has been corrected.
@@ -56,6 +62,41 @@ and R28. The legibility problem is real, but the underlying choice is not too
 small. Presentation should communicate effective rate/poor matchup rather than
 exposing hidden loot odds.
 
+## Isolated size, resistance, and hold evidence
+
+Full-depletion timing below uses the exact production mining step, including
+the confirmed zero-energy lock and 25% recovery threshold. “Dense hold” stops
+at the real cargo limit; it is the time a player actually commits before a
+return, not a fictional 180-CU hold.
+
+| Ship | 24 HP R5 | 40 HP R10 | 100 HP R16 | 180 HP R28 full | Dense hold time / wait | HP left |
+|---|---:|---:|---:|---:|---:|---:|
+| Prospector | 6.9s | 14.3s | 82.6s | 281.6s | 52.8s / 12.5s | 140 |
+| Kestrel Scout | 8.0s | 16.7s | 85.1s | 285.9s | 37.4s / 4.5s | 152 |
+| Foundry Hauler | 5.4s | 8.9s | 29.7s | 123.7s | 62.0s / 10.0s | 80 |
+| Horizon Surveyor | 6.4s | 10.6s | 48.2s | 171.8s | 26.6s / 0s | 144 |
+| Ion Runner | 8.6s | 20.5s | 90.3s | 305.4s | 45.8s / 0s | 148 |
+| Freight Mule | 5.8s | 9.6s | 27.3s | 113.0s | 91.9s / 20.3s | 30 |
+| Citadel Barge | 6.7s | 11.2s | 27.8s | 116.7s | 116.7s / 29.1s | 0 |
+| Ember Bore | 3.5s | 5.8s | 14.3s | 35.3s | 8.6s / 0s | 120 |
+| Ember Cutter | 2.9s | 4.8s | 11.8s | 34.1s | 5.7s / 0s | 132 |
+| Void Lance | 2.6s | 4.3s | 10.6s | 19.0s | 7.6s / 0s | 108 |
+
+Small deposits remain 2.6–8.6 seconds and therefore preserve rapid positive
+reinforcement. Medium deposits distinguish weak drills (48–90 seconds) from
+specialists (11–14 seconds). Large deposits either fill a specialist's compact
+hold quickly or create a 92–117 second hauler commitment. Citadel is the only
+ship that can deplete the 180 HP deposit in one hold; Freight leaves 30 HP.
+
+Size changes quantity, never rarity. A 24-HP Crystal-family deposit has 170
+expected credits with a 1,000-seed p10/median/p90 of 109/167/236; the same
+family at 180 HP has 1,274 expected and 1,110/1,262/1,428. Starseed at those
+sizes is 1,442 and 10,816 expected. Foundation is exactly one credit per HP.
+Large deposits are therefore worth committing to when the visible family and
+route justify it, while the actual contents remain hidden. Production still
+has no economic misses, so active-mining dry spells are only sub-unit timing,
+not failed loot rolls.
+
 ## Baseline findings
 
 Across 2,800 baseline expeditions, completion was 68.0% and death was 29.4%.
@@ -82,6 +123,41 @@ runs and therefore progress much less broadly. Reckless died on all 50
 expeditions and earned zero. This proves that policy matters, but the extreme
 policies are stress cases rather than expected-player forecasts.
 
+## Second-pass simulator fidelity
+
+The second pass found and corrected six balance-changing evidence errors:
+
+- Policies could select asteroids from prefetched cells outside the client's
+  authoritative 2,000 GU interest radius. Selection now uses only targets a
+  real client receives and records first-visible time separately.
+- No-target policies could remain stationary at a biome waypoint. They now
+  execute deterministic local search legs inside that biome, and search time,
+  distance, and legs are explicit.
+- Career progression did not record the server's cargo-unit and largest-haul
+  statistics. The 100/150 CU achievements and their ship unlocks now occur
+  under the same conditions as production.
+- Career mode bought every affordable ship in one station visit and reported
+  one seed per policy. It now makes at most one policy-valued purchase per
+  visit and reports 30-career unlock, affordability, purchase, usage, biome,
+  discovery, achievement, death, insurance, and loss distributions.
+- Pre-return movement was all labeled outbound travel. It is now partitioned
+  into station-to-first-extraction, post-mining reposition, and return travel;
+  search is an explicitly marked subset rather than extra elapsed time.
+- Requested destinations were reported as reached even when a cautious pilot
+  turned back in an earlier radiation band. Reports now distinguish attempt
+  from actual biome entry and record hull at biome arrival and station return.
+
+The isolated mining lab invokes `mining.Step` directly and gives every
+ship/template pairing both a full-depletion test hold and the real authored
+hold. Expedition observations no longer stand in for a clean depletion test.
+Designer-only family/size sampling uses hidden production loot tables, but
+policies and clients still cannot inspect them.
+
+The authoritative mining step now returns behavior-neutral measurements for
+active extraction time, energy consumed, energy-lock recovery, HP removed, and
+attempt outcomes. This avoids inferring fractional-tick results in the
+simulator when a deposit depletes, a hold fills, or the battery reaches zero.
+
 The original 24/40/70/120 HP templates made medium and large deposits resolve
 too quickly for strong drills. This pass retains 24 and 40 HP, increases the
 moving medium template to 100 HP, and the dense large template to 180 HP.
@@ -103,6 +179,27 @@ ships a distinct expedition rhythm.
 - Eventide Halo radiation: 3 to 4. This gives the Void Lance's resistance 4 a
   real purpose and turns Eventide into an adventurous, damaging destination
   for resistance-3 ships rather than another harmless outer ring.
+- All ship travel speeds increased by 9–19%, preserving role order: Prospector
+  105→120, Kestrel 190→210, Foundry 90→105, Horizon 155→175, Ion Runner
+  230→250, Freight 85→100, Citadel 80→95, Ember Bore 100→115, Ember Cutter
+  125→145, and Void Lance 92→110. A matched 5,600-expedition hypothesis cut
+  mean expedition time 414.7→366.9 seconds and raised real-time income
+  68.3→77.3 credits/minute without materially changing deaths (306→303).
+- Harmful-biome damage now distinguishes route risk instead of every unsafe
+  ring dealing the same 2.5 hull/second: Crystal 2.0, Ember 2.25, Iron 2.5,
+  Ion 2.75, Ashfall 3.0, Verdigris 3.25, and Eventide 1.5. Eventide remains
+  uniquely dangerous through its radiation-4 threshold. Its lower raw damage
+  is deliberate route compensation: resistance-3 ships receive a brief search
+  and escape window after the 63,000 GU crossing; reckless runs still lose the
+  ship in 90–100% of tested attempts.
+- Biomes now author independent field density and template weights through the
+  same data-driven content pipeline. This is a small extension of the GDC's
+  explicit “own asteroid distribution” rule: Safe favors quick static rocks;
+  Ember, Iron, and Ashfall favor resistant commitments; Ion favors orbital
+  rocks; Verdigris and Eventide mix both. Family selection remains independent
+  of template selection, so size still never indicates rarity. The public
+  snapshot carries these authored generation facts and compatibility advances
+  to version 18.
 
 These are authored-content changes, not new systems. They preserve the
 confirmed rule that regeneration pauses while mining and an empty battery must
@@ -174,8 +271,8 @@ travel and counting only actual energy locks, the corrected baseline among the
 - Citadel averages 42.18 seconds and stalls in 83.2% of mining runs; Freight
   averages 12.83 seconds / 54.3%; Foundry averages 7.02 seconds / 46.7%.
 
-The tuned matrix retains the duty cycle but concentrates it in long resistant
-commitments:
+The first tuned matrix retained the duty cycle but concentrated it in long
+resistant commitments:
 
 - 1.79 seconds mean wait; median zero; p90 3.3 seconds; maximum 29.4 seconds.
 - 10.6% of mining expeditions stall at least once.
@@ -189,20 +286,34 @@ and tune drain and expedition behavior. The current pass does that: travel and
 repositioning are recovery windows, while a pilot who insists on finishing a
 resistant large deposit can still trigger the 25% recovery cycle.
 
+The final 30-seed matrix separates stationary waiting from all time spent
+recovering while locked. Among 11,303 runs that mined, mean stationary wait is
+0.90 seconds, median and p90 are zero, 9.4% stall at least once, and mean total
+locked recovery is 1.40 seconds. Policies reposition on 47.7% of stalled runs
+when another visible deposit exists. Commitment policies remain put. The
+isolated dense-deposit lab shows the important tail obscured by that aggregate:
+the Prospector needs 281.6 seconds including 100.0 seconds waiting to deplete
+180 HP, while the Void Lance needs 19.0 seconds with no wait. With real holds,
+the Prospector fills 40 CU after 52.8 seconds and 12.5 seconds wait; the Lance
+fills 72 CU after 7.6 seconds with none. Energy is therefore a matchup and
+commitment decision without altering the confirmed regeneration rule.
+
 ## First-hour and expedition pacing
 
 The simulator is a perfect-input mechanical lower bound, so it cannot validate
 human orientation time. With that limitation:
 
-- Prospector cautious Safe Belt: 43.8-second median flight expedition, 8.4
-  seconds to first resource, 30 credits, plus 15 seconds station service.
-- Prospector progression Safe Belt: 41.6 seconds, 12.7 seconds to first
+- Prospector cautious Safe Belt: 29.1-second median flight expedition, 6.9
+  seconds to first resource, 30 credits, plus 15 seconds station service. It
+  now visits two deposits and depletes one on the median run instead of filling
+  opportunistically from one large body.
+- Prospector progression Safe Belt: 33.6 seconds, 6.6 seconds to first
   resource, 36 credits, and 90% hold fill.
-- Prospector cautious Crystal Reach: 138.4 seconds, 66.7 seconds to first
-  resource, 91 credits, and no deaths. The travel leg makes this a clearly
+- Prospector cautious Crystal Reach: 124.2 seconds, 59.2 seconds to first
+  resource, 179 credits, and no deaths. The travel leg makes this a clearly
   larger commitment, but it misses the 45-second first-reward target.
 - The first ship purchase now occurs on expedition 3 for the progression
-  policy (2.75 simulated wall-clock minutes). Human learning and interface
+  policy (2.71 simulated wall-clock minutes). Human learning and interface
   time will increase the clock, but the expedition-count target is met.
 
 The 4–7 minute first-complete-expedition hypothesis is not met mechanically;
@@ -211,53 +322,154 @@ make repeat station trips worse. Treat 4–7 minutes as a human onboarding
 playtest target, not a reason to add empty travel. The first dangerous-biome
 temptation and selling-page time remain presentation/manual-play questions.
 
+The simulator now exposes pilot timing instead of silently pretending a human
+makes instant decisions. With explicit new-player assumptions (5 seconds to
+depart, 2 seconds per target, 1.5 seconds to return), the Prospector's Safe Belt
+first reward is 13.3–16.0 seconds across policies and a complete flight is
+39–49 seconds. The learned profile spans 8.2–11.2 seconds to reward and 32–42
+seconds in flight. These are hypotheses, not observed UI timings. A real first expedition
+can still approach the 4–7 minute onboarding target through orientation and
+station interaction, but the spaceflight itself should not be padded.
+
 ## Comfortable and adventurous attempts
 
-The following uses the cautious policy and five deterministic seeds. Each ship
-attempts the first biome above its radiation rating; resistance-3 ships attempt
-the new radiation-4 Eventide Halo. Void Lance has no more dangerous authored
-biome, so its deepest comfortable route is shown.
+The following uses 30 deterministic seeds. Cautious pilots attempt the first
+biome above their rating; resistance-3 ships use opportunist play in Eventide
+because that is the intended short-window probe. Void Lance has no more
+dangerous authored biome, so its deepest comfortable route is shown.
 
-| Ship | Test route | Productive returns | Deaths | Mean haul | Mean hull lost | Reading |
+| Ship | Test route | Productive returns | Deaths | Median haul | Median hull lost | Reading |
 |---|---|---:|---:|---:|---:|---|
-| Prospector | Crystal Reach | 80% | 0% | 85 cr | 51 / 90 | Small haul is possible, but the starter must turn early |
-| Foundry Hauler | Ember Expanse | 100% | 0% | 603 cr | 46 / 170 | Hold and hull buy a useful underprepared haul |
-| Kestrel Scout | Iron Frontier | 100% | 0% | 145 cr | 21 / 65 | Speed enables a small escape haul |
-| Horizon Surveyor | Iron Frontier | 100% | 0% | 214 cr | 40 / 78 | Battery/range identity supports cautious scouting |
-| Freight Mule | Iron Frontier | 100% | 0% | 880 cr | 164 / 215 | Valuable but genuinely narrow due to slow return |
-| Ion Runner | Eventide Halo | 80% | 0% | 85 cr | 27 / 62 | Fastest deep temptation; narrow hold limits reward |
-| Ember Bore | Eventide Halo | 100% | 0% | 631 cr | 66 / 120 | Strong drill converts a short unsafe window well |
-| Ember Cutter | Eventide Halo | 100% | 0% | 482 cr | 55 / 105 | Fast extraction works, but uninsured loss remains the stake |
-| Citadel Barge | Eventide Halo | 100% | 0% | 1,979 cr | 195 / 290 | Huge, long, costly commitment; reckless policy dies 60% |
-| Void Lance | Eventide Halo (comfortable) | 100% | 0% | 607 cr | 0 / 135 | Resistance 4 creates the only harmless Eventide route |
+| Prospector | Crystal Reach | 100% | 0% | 179 cr | 48 / 90 | A small valuable haul is reliable, but hull loss forces the turn |
+| Foundry Hauler | Ember Expanse | 73% | 0% | 629 cr | 135 / 170 | Hold and hull buy value, but a poor field can force an empty retreat |
+| Kestrel Scout | Iron Frontier | 93% | 0% | 85 cr | 35 / 65 | Speed enables a small escape haul; dense rocks curb throughput |
+| Horizon Surveyor | Iron Frontier | 87% | 0% | 235 cr | 18 / 78 | Range and speed support cautious scouting |
+| Freight Mule | Iron Frontier | 100% | 0% | 1,218 cr | 133 / 215 | The armored hold turns danger into a valuable commitment |
+| Ion Runner | Eventide Halo | 60% | 0% | 18 cr | 53 / 62 | Fastest deep temptation; a narrow hold and narrow escape |
+| Ember Bore | Eventide Halo | 53% | 0% | 40 cr | 111 / 120 | Strong drilling helps only when the search finds a deposit quickly |
+| Ember Cutter | Eventide Halo | 70% | 0% | 335 cr | 96 / 105 | Fast extraction works, but uninsured loss remains the stake |
+| Citadel Barge | Eventide Halo | 77% | 0% | 3,196 cr | 281 / 290 | Huge valuable commitment with almost all hull consumed |
+| Void Lance | Eventide Halo (comfortable) | 80% | 0% | 1,997 cr | 0 / 135 | Resistance 4 creates the only harmless Eventide route |
 
 This is the intended soft-gradient result: the next band is inefficient and
 damaging rather than locked. It does not imply that every ship should reach
 Eventide; lower-resistance ships correctly exhaust their hull before crossing
 several unsafe bands.
 
+## Generated biome differentiation
+
+The prior generator used one global density and template distribution in every
+biome. A biome's family/value mix and radiation were real, but claims such as
+“dense industrial field” or “moving ion field” were not mechanically true.
+The new authored overrides were sampled through the production world generator
+across 1,000 deterministic seeds per biome:
+
+| Biome | Asteroids/cell | In client view | Orbital | Mean HP | Median HP | Mean resistance | Mean expected deposit value |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Safe Belt | 15.9 | 14.0 | 13% | 37 | 24 | 7.6 | 37 cr |
+| Crystal Reach | 14.0 | 12.2 | 40% | 56 | 40 | 10.6 | 475 cr |
+| Ember Expanse | 12.0 | 10.6 | 35% | 97 | 100 | 16.3 | 1,217 cr |
+| Iron Frontier | 12.0 | 10.5 | 29% | 117 | 100 | 19.2 | 1,231 cr |
+| Ion Bloom | 13.9 | 12.1 | 65% | 79 | 100 | 13.8 | 1,344 cr |
+| Ashfall Verge | 11.0 | 9.6 | 34% | 119 | 100 | 19.4 | 1,582 cr |
+| Verdigris Shoals | 11.9 | 10.5 | 51% | 75 | 40 | 13.4 | 913 cr |
+| Eventide Halo | 14.0 | 12.2 | 50% | 90 | 100 | 15.5 | 2,657 cr |
+
+The expected-value column is designer-only and combines generated family mix,
+template HP, and hidden loot expectations; policies and clients cannot inspect
+loot tables. The per-view counts show no ring becomes empty by construction.
+Mean nearest-neighbor spacing ranges from 370 GU in Safe Belt to 451 GU in
+Ashfall, creating a modest density difference without turning search into hard
+downtime. Safe Belt's 65% small-deposit share drives the median two-target,
+one-depletion opening expedition. Iron's 45% dense share and Ion's 65% orbital
+share now make their stated ship preferences mechanically true.
+
+In the matched 16,800-expedition before/after matrix, this differentiation did
+not create a broad economy or survival regression: mean duration changed
+366.40→365.98 seconds, real-time income 78.89→78.86 credits/minute, productive
+returns 11,149→11,133, and stress-matrix deaths 888→900. Its effect is local and
+intentional. Safe Belt mean deposits visited/depleted rose 2.08/0.93→2.54/1.56;
+Iron depletion fell 0.73→0.26 and Ember 0.87→0.44 because their larger deposits
+are now partial-haul commitments. Ashfall's mean search increased 11.3→18.6
+seconds, making its sparse-field promise measurable without producing a new
+death-rate increase.
+
 ## Biome promises and adventurous entry
 
 | Biome | Promise and mining character | Risk / comfortable ships | Return reason |
 |---|---|---|---|
-| Safe Belt | Immediate, dense common-income learning field | Harmless; every ship | Fast ferrite and social proximity |
-| Crystal Reach | First valuable collection ring; crystal-heavy | Starter is adventurous; shielded scouts comfortable | Early rare-resource variety |
-| Ember Expanse | Hot, drill-oriented deposits | Radiation-2 ships comfortable | Cindergrain, Heliorite, Fluxstone |
-| Iron Frontier | Dense industrial hauling | Radiation-3 ships; weaker drills inefficient | Densite, Cobaltine, Magnetite |
-| Ion Bloom | Mixed high-value families and moving targets | Fast radiation-3 ships | Duskglass, Gravite, Tidequartz |
-| Ashfall Verge | Slow outer commitment and resistant mining | Deep miners and barges | Heliorite/Flux/Magnetar mixture |
-| Verdigris Shoals | Broad collection expedition | Outer-ring haulers | Cobalt, frost, and tide crossover |
-| Eventide Halo | Longest, broadest rare-resource hunt | Radiation 4; Void Lance comfortable, resistance-3 ships adventurous | Umbra, Starseed, Duskglass, Gravite |
+| Safe Belt | Dense quick-rock learning field; mostly static and small | Harmless; every ship | Fast ferrite, repeated depletion beats, social proximity |
+| Crystal Reach | First valuable collection ring; 40% moving deposits | Starter is adventurous; shielded scouts comfortable | Early rare-resource variety and first motion pressure |
+| Ember Expanse | Hot drill commitment; 60% medium/dense deposits | Radiation-2 ships comfortable | Cindergrain, Heliorite, Fluxstone |
+| Iron Frontier | Dense industrial hauling; 45% large deposits | Radiation-3 haulers; weaker drills inefficient | Densite, Cobaltine, Magnetite |
+| Ion Bloom | High-value moving field; 65% orbital deposits | Fast/ranged radiation-3 ships | Duskglass, Gravite, Tidequartz |
+| Ashfall Verge | Sparsest, most resistant outer commitment | Deep miners and barges | Heliorite/Flux/Magnetar mixture |
+| Verdigris Shoals | Even static/orbital collection expedition | Outer-ring haulers and surveyors | Cobalt, frost, and tide crossover |
+| Eventide Halo | Longest mixed rare-resource hunt; 50% orbital | Radiation 4; Void Lance comfortable, resistance-3 ships adventurous | Umbra, Starseed, Duskglass, Gravite |
 
 The middle outer rings intentionally remain radiation 3 and are differentiated
 by travel commitment and family mix. Eventide's increase to 4 restores the
 distance/radiation gradient without a hard gate: radiation-3 ships can take a
 small or costly haul and escape, while Void Lance converts its otherwise idle
-resistance point into a comfortable route. No safe pockets or route
-compression were added in this pass.
+resistance point into a comfortable route. The 1.5 Eventide damage is a
+deliberate bend from a monotonically rising damage curve: the 63,000 GU route
+already supplies commitment, while the lower rate creates time to locate one
+deposit. No safe pockets or route compression were added.
+
+## Career progression and ship relevance
+
+Thirty 40-expedition careers per policy expose the difference between capacity
+progression and raw vertical power:
+
+- Progression buys Kestrel on expedition 3, Horizon on 7, Foundry on 13, Ion
+  Runner around 19–20, and Ember Bore around 31–32 in 80% of careers. Its median
+  is six collected ships, ten discoveries, 9,423 lifetime credits, 2.13-minute
+  flights, and 25.2 station trips/hour.
+- Cautious careers slow to 8.39-minute flights and 6.9 trips/hour as heavy ships
+  enter use. Citadel takes 22% of their trips, Ember Bore 21%, Foundry 16%, and
+  no one ship crosses one quarter. Median lifetime income is 27,647 credits and
+  median collection reaches seven ships.
+- Greedy and opportunist pilots now decline unlocked ships that do not improve
+  their strategy, save for Foundry (median expedition 30), then pursue Freight.
+  Previously they spent on unused scouts and remained permanently in the
+  starter. By expedition 40, opportunist careers reach nine median discoveries
+  and 13,202 lifetime credits.
+- Explorer splits flights among starter (26%), Kestrel (41%), and Ion Runner
+  (33%). Selective shifts among starter, Horizon, Foundry, Ember Bore, and
+  eventually Ember Cutter. These different purchase/use patterns are the
+  strongest evidence that the roster is horizontal rather than converging on
+  one universal ship.
+- Early-versus-late ten-expedition income shows strategy evolution rather than
+  universal stat inflation. Progression remains essentially flat at
+  100.9→101.0 credits/minute while buying breadth; cautious rises 65.4→92.9
+  (1.31×) while flights lengthen; selective rises 26.2→44.3 (1.74×). Explorer
+  and opportunist rise sharply from deliberately poor starter-era deep probes
+  to 51.1 and 184.8 credits/minute respectively. These are policy trajectories,
+  not promises that every player converges on the opportunist rate.
+- Reckless is an intentional failure probe: it loses every expedition but the
+  unlimited starter insurance always recovers the ship, proving the career
+  cannot softlock. It is not a target player forecast.
+
+No normal goal-directed policy died in this 8,400-expedition career set, so the
+one-time insurance economy still needs deliberate human risk playtesting. The
+matrix reports cargo/value lost on death, while ship audits expose insurance
+cost and recovery condition for every definition. Absence of normal-policy
+deaths is evidence that policy margins are conservative, not that insurance is
+irrelevant.
 
 ## Comparable-game principles
 
+- Far Mining keeps its core mining low-friction while flight/positioning remains
+  active, surfaces upgrades at a steady pace, and avoids long reward lulls.
+  Positive player reports repeatedly praise the movement, constant activity,
+  and meaningful upgrade cadence; negative reports call out late start/stop
+  interruption and limited evolution. Spaceminer should borrow the cadence and
+  ship-changing rhythm, not auto-targeting, unlimited cargo, drones, a vertical
+  tech tree, or removal of death. Those would erase its expedition decisions
+  and shared-world identity. This is an inference from the official feature
+  description and player reports, not a copy of its numbers.
+  [Far Mining store page](https://store.steampowered.com/app/4685070/Far_Mining/)
+  [Far Mining Steam reviews](https://steamcommunity.com/app/4685070/reviews/?browsefilter=toprated)
 - EVE's mining-barge rebalance explicitly moved away from one dominant
   high-yield/large-hold choice and differentiated yield, durability, range,
   speed, and hold capacity. That strongly supports Spaceminer's horizontal
@@ -285,20 +497,26 @@ compression were added in this pass.
 
 ## Remaining simulator limitations
 
-The simulator still models direct paths, perfect input, immediate decisions,
-and no social or presentation time. Its timing is a mechanical lower bound.
-The new raw evidence distinguishes outbound/return travel, per-asteroid
-resistance and effective rate, depletion time, cargo and credit yield, partial
-abandonment, energy stalls, cargo fill, first reward, station service,
-real-minute income, return reason/quality, and distribution tails. Career
-reports include unlock, affordability, and purchase milestones.
+The simulator still models direct paths and competent execution. Mechanical
+timing is a lower bound; learned/new decision profiles are declared assumptions,
+not player measurements. It now restricts decisions to actually visible
+asteroids and reports search, decision time, reward gaps, active-mining dry
+spells, stationary versus moving recovery, cargo loss, insurance outcomes, and
+30-seed tails. The lab isolates resistance, duty cycle, hold pressure, and
+family/size value over 1,000 deterministic seeds.
 
-Remaining gaps are human rather than formulaic: visibility and decision time,
-how quickly a new player identifies a useful asteroid, manual target selection,
-selling interaction time, and the emotional effect of hull/insurance risk.
-Five seeds are also too few for final tail confidence, especially once an
-economic miss rule is accepted. Career policy choice is deterministic and
-should not be read as a forecast of the player population.
+Remaining gaps are human: whether an asteroid is visually recognized after it
+is network-visible, target/input errors, selling interaction time, perceived
+speed and scale, multiplayer influence, and the emotional effect of hull and
+insurance risk. Career policies are goal-directed probes, not a forecast of the
+player population. The simulator also has no crowd depletion from other
+players; one career persists its own asteroid depletion, but concurrent miners
+will change search costs in the live shared world.
+
+Default career station service (15 seconds) exceeds every authored full-repair
+duration (maximum 10 seconds), so the published career set correctly starts
+each departure repaired. A shorter experimental station-service flag does not
+yet preserve partial hull repair between simulator runs.
 
 ## Human playtest checklist
 

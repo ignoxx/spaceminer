@@ -4,49 +4,83 @@ import (
 	"math"
 	"slices"
 	"sort"
+
+	gamecontent "github.com/ignoxx/spaceminer/internal/content"
+	"github.com/ignoxx/spaceminer/internal/movement"
+	"github.com/ignoxx/spaceminer/internal/server"
 )
 
 type Summary struct {
-	ShipID                    string  `json:"ship_id"`
-	BiomeID                   string  `json:"biome_id"`
-	Policy                    Policy  `json:"policy"`
-	Runs                      int     `json:"runs"`
-	CompletionRate            float64 `json:"completion_rate"`
-	ProductiveReturnRate      float64 `json:"productive_return_rate"`
-	DeathRate                 float64 `json:"death_rate"`
-	TimeoutRate               float64 `json:"timeout_rate"`
-	SafeReturnRate            float64 `json:"safe_return_rate"`
-	NarrowReturnRate          float64 `json:"narrow_return_rate"`
-	EarlyReturnRate           float64 `json:"early_return_rate"`
-	NoReturnBoundaryRate      float64 `json:"no_return_boundary_rate"`
-	MedianGameSeconds         float64 `json:"median_game_seconds"`
-	MeanGameSeconds           float64 `json:"mean_game_seconds"`
-	P10GameSeconds            float64 `json:"p10_game_seconds"`
-	P90GameSeconds            float64 `json:"p90_game_seconds"`
-	P95GameSeconds            float64 `json:"p95_game_seconds"`
-	MedianTravelSeconds       float64 `json:"median_travel_seconds"`
-	MedianMiningSeconds       float64 `json:"median_mining_seconds"`
-	MedianEnergyWaitSeconds   float64 `json:"median_energy_wait_seconds"`
-	MedianRadiationSeconds    float64 `json:"median_radiation_seconds"`
-	MedianHullLost            float64 `json:"median_hull_lost"`
-	MedianMinimumHull         float64 `json:"median_minimum_hull"`
-	MedianSafetyMarginSeconds float64 `json:"median_safety_margin_seconds"`
-	MedianCargoUnits          float64 `json:"median_cargo_units"`
-	MedianCredits             float64 `json:"median_credits"`
-	MeanCredits               float64 `json:"mean_credits"`
-	P10Credits                float64 `json:"p10_credits"`
-	P90Credits                float64 `json:"p90_credits"`
-	P95Credits                float64 `json:"p95_credits"`
-	MedianCreditsPerGameMin   float64 `json:"median_credits_per_game_minute"`
-	MedianCreditsPerRealMin   float64 `json:"median_credits_per_real_minute"`
-	MedianMiningUnitsPerMin   float64 `json:"median_mining_units_per_minute"`
-	MedianTimeToFirstResource float64 `json:"median_time_to_first_resource_seconds"`
-	MedianEnergyStalls        float64 `json:"median_energy_stalls"`
-	MedianAsteroidsVisited    float64 `json:"median_asteroids_visited"`
-	MedianAsteroidsDepleted   float64 `json:"median_asteroids_depleted"`
-	MedianAsteroidsAbandoned  float64 `json:"median_asteroids_abandoned"`
-	MedianCargoFillPercent    float64 `json:"median_cargo_fill_percent"`
-	RadiationAssessment       string  `json:"radiation_assessment"`
+	ShipID                       string  `json:"ship_id"`
+	BiomeID                      string  `json:"biome_id"`
+	Policy                       Policy  `json:"policy"`
+	Runs                         int     `json:"runs"`
+	CompletionRate               float64 `json:"completion_rate"`
+	ProductiveReturnRate         float64 `json:"productive_return_rate"`
+	RewardAcquisitionRate        float64 `json:"reward_acquisition_rate"`
+	VisibleAsteroidRate          float64 `json:"visible_asteroid_rate"`
+	DeathRate                    float64 `json:"death_rate"`
+	TimeoutRate                  float64 `json:"timeout_rate"`
+	SafeReturnRate               float64 `json:"safe_return_rate"`
+	NarrowReturnRate             float64 `json:"narrow_return_rate"`
+	EarlyReturnRate              float64 `json:"early_return_rate"`
+	NoReturnBoundaryRate         float64 `json:"no_return_boundary_rate"`
+	MedianGameSeconds            float64 `json:"median_game_seconds"`
+	MeanGameSeconds              float64 `json:"mean_game_seconds"`
+	P10GameSeconds               float64 `json:"p10_game_seconds"`
+	P90GameSeconds               float64 `json:"p90_game_seconds"`
+	P95GameSeconds               float64 `json:"p95_game_seconds"`
+	MedianTravelSeconds          float64 `json:"median_travel_seconds"`
+	MedianOutboundSeconds        float64 `json:"median_outbound_travel_seconds"`
+	MedianRepositionSeconds      float64 `json:"median_reposition_travel_seconds"`
+	MedianReturnSeconds          float64 `json:"median_return_travel_seconds"`
+	MedianMiningSeconds          float64 `json:"median_mining_seconds"`
+	MedianEnergyWaitSeconds      float64 `json:"median_energy_wait_seconds"`
+	MedianEnergyRecovery         float64 `json:"median_energy_recovery_seconds"`
+	MedianEnergyRecoveryTrip     float64 `json:"median_energy_recovery_travel_seconds"`
+	MedianEnergyRepositions      float64 `json:"median_energy_repositions"`
+	MedianRadiationSeconds       float64 `json:"median_radiation_seconds"`
+	MedianHullLost               float64 `json:"median_hull_lost"`
+	MedianMinimumHull            float64 `json:"median_minimum_hull"`
+	TargetBiomeReachRate         float64 `json:"target_biome_reach_rate"`
+	MedianTimeToTargetBiome      float64 `json:"median_time_to_target_biome_seconds"`
+	MedianHullOnArrival          float64 `json:"median_hull_on_target_biome_arrival"`
+	MedianHullOnReturn           float64 `json:"median_hull_on_return"`
+	MedianSafetyMarginSeconds    float64 `json:"median_safety_margin_seconds"`
+	MedianCargoUnits             float64 `json:"median_cargo_units"`
+	MedianCredits                float64 `json:"median_credits"`
+	MeanCredits                  float64 `json:"mean_credits"`
+	P10Credits                   float64 `json:"p10_credits"`
+	P90Credits                   float64 `json:"p90_credits"`
+	P95Credits                   float64 `json:"p95_credits"`
+	MedianCreditsPerGameMin      float64 `json:"median_credits_per_game_minute"`
+	MedianCreditsPerRealMin      float64 `json:"median_credits_per_real_minute"`
+	MedianCargoUnitsPerGameMin   float64 `json:"median_cargo_units_per_game_minute"`
+	MedianCargoUnitsPerMiningMin float64 `json:"median_cargo_units_per_mining_minute"`
+	MedianTimeToFirstResource    float64 `json:"median_time_to_first_resource_seconds"`
+	MedianTimeToFirstVisible     float64 `json:"median_time_to_first_visible_asteroid_seconds"`
+	MedianExtractionAttempts     float64 `json:"median_extraction_attempts"`
+	MedianExtractionHitRate      float64 `json:"median_extraction_hit_rate"`
+	P90LongestMissStreak         float64 `json:"p90_longest_miss_streak"`
+	MedianCargoExtracted         float64 `json:"median_cargo_units_extracted"`
+	MedianCargoLost              float64 `json:"median_cargo_units_lost"`
+	MedianGrossCargoValue        float64 `json:"median_gross_cargo_value"`
+	MedianEnergyStalls           float64 `json:"median_energy_stalls"`
+	MedianRewardEvents           float64 `json:"median_reward_events"`
+	MedianRewardInterval         float64 `json:"median_reward_interval_seconds"`
+	P90LongestRewardGap          float64 `json:"p90_longest_reward_gap_seconds"`
+	P90MiningDrySpell            float64 `json:"p90_longest_mining_dry_seconds"`
+	MedianDecisionSeconds        float64 `json:"median_decision_seconds"`
+	MedianDecisionCount          float64 `json:"median_decision_count"`
+	MedianSearchSeconds          float64 `json:"median_search_seconds"`
+	MedianSearchLegs             float64 `json:"median_search_legs"`
+	MedianTravelMiningRatio      float64 `json:"median_travel_to_mining_ratio"`
+	MedianNonProductiveShare     float64 `json:"median_non_productive_time_share"`
+	MedianAsteroidsVisited       float64 `json:"median_asteroids_visited"`
+	MedianAsteroidsDepleted      float64 `json:"median_asteroids_depleted"`
+	MedianAsteroidsAbandoned     float64 `json:"median_asteroids_abandoned"`
+	MedianCargoFillPercent       float64 `json:"median_cargo_fill_percent"`
+	RadiationAssessment          string  `json:"radiation_assessment"`
 }
 
 type MatrixReport struct {
@@ -54,6 +88,87 @@ type MatrixReport struct {
 	Outcomes   []Outcome         `json:"outcomes,omitempty"`
 	Summaries  []Summary         `json:"summaries"`
 	Asteroids  []AsteroidSummary `json:"asteroid_summaries"`
+	Ships      []ShipAudit       `json:"ship_audits"`
+}
+
+type ShipAudit struct {
+	ShipID                string            `json:"ship_id"`
+	Speed                 float64           `json:"speed"`
+	CargoCapacity         uint32            `json:"cargo_capacity"`
+	BatteryCapacity       float64           `json:"battery_capacity"`
+	EnergyRegeneration    float64           `json:"energy_regeneration"`
+	MiningSpeed           float64           `json:"mining_speed"`
+	MiningEnergyPerSecond float64           `json:"mining_energy_per_second"`
+	MiningRange           float64           `json:"mining_range"`
+	DrillStrength         float64           `json:"drill_strength"`
+	RadiationResistance   float64           `json:"radiation_resistance"`
+	MaxHull               float64           `json:"max_hull"`
+	CreditCost            uint64            `json:"credit_cost"`
+	RequiredAchievementID string            `json:"required_achievement_id"`
+	InsuranceMode         string            `json:"insurance_mode"`
+	InsuranceCost         uint64            `json:"insurance_cost"`
+	FirstLossRecovered    bool              `json:"first_loss_recovered"`
+	RecoveryHull          float64           `json:"recovery_hull"`
+	RecoveryEnergy        float64           `json:"recovery_energy"`
+	BiomeTravel           []ShipBiomeTravel `json:"biome_travel"`
+}
+
+type ShipBiomeTravel struct {
+	BiomeID                       string  `json:"biome_id"`
+	Comfortable                   bool    `json:"comfortable"`
+	OutboundSeconds               float64 `json:"outbound_seconds"`
+	RoundTripSeconds              float64 `json:"round_trip_seconds"`
+	HarmfulTravelSeconds          float64 `json:"harmful_travel_seconds"`
+	RoundTripTravelHullDamage     float64 `json:"round_trip_travel_hull_damage"`
+	TravelSurvivableWithoutMining bool    `json:"travel_survivable_without_mining"`
+}
+
+func (e *Engine) ShipAudits() []ShipAudit {
+	ships := make([]gamecontent.Ship, 0, len(e.ships))
+	for _, ship := range e.ships {
+		ships = append(ships, ship)
+	}
+	sort.Slice(ships, func(i, j int) bool { return ships[i].ID < ships[j].ID })
+	result := make([]ShipAudit, 0, len(ships))
+	biomes := slices.Clone(e.public.Biomes)
+	sort.Slice(biomes, func(i, j int) bool { return biomes[i].MinDistance < biomes[j].MinDistance })
+	for _, ship := range ships {
+		station := movement.Point{X: e.public.World.StationX, Y: e.public.World.StationY}
+		recovered, _ := server.SimulationInsuranceOutcome(ship.InsuranceMode, true)
+		audit := ShipAudit{
+			ShipID: ship.ID, Speed: ship.Speed, CargoCapacity: ship.CargoCapacity,
+			BatteryCapacity: ship.BatteryCapacity, EnergyRegeneration: ship.EnergyRegeneration,
+			MiningSpeed: ship.MiningSpeed, MiningEnergyPerSecond: ship.MiningEnergyPerSecond,
+			MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength,
+			RadiationResistance: ship.RadiationResistance, MaxHull: ship.MaxHull,
+			CreditCost: ship.CreditCost, RequiredAchievementID: ship.RequiredAchievementID,
+			InsuranceMode: ship.InsuranceMode, InsuranceCost: gamecontent.InsuranceCost(ship),
+			FirstLossRecovered: recovered, RecoveryHull: ship.MaxHull * ship.RecoveryHullPercent,
+			RecoveryEnergy: ship.BatteryCapacity * ship.RecoveryEnergyPercent,
+		}
+		for _, biome := range biomes {
+			waypoint := biomeWaypoint(station, biome)
+			destinationRadius := distance(station, waypoint)
+			outbound := destinationRadius / ship.Speed
+			var harmful, damage float64
+			for _, crossed := range e.public.Biomes {
+				if crossed.Radiation <= ship.RadiationResistance || crossed.RadiationDamagePerSecond <= 0 {
+					continue
+				}
+				segment := max(0, min(destinationRadius, crossed.MaxDistance)-crossed.MinDistance)
+				harmful += segment / ship.Speed
+				damage += segment / ship.Speed * crossed.RadiationDamagePerSecond
+			}
+			audit.BiomeTravel = append(audit.BiomeTravel, ShipBiomeTravel{
+				BiomeID: biome.ID, Comfortable: biome.Radiation <= ship.RadiationResistance,
+				OutboundSeconds: outbound, RoundTripSeconds: outbound * 2,
+				HarmfulTravelSeconds: harmful * 2, RoundTripTravelHullDamage: damage * 2,
+				TravelSurvivableWithoutMining: damage*2 < ship.MaxHull,
+			})
+		}
+		result = append(result, audit)
+	}
+	return result
 }
 
 type AsteroidSummary struct {
@@ -75,10 +190,23 @@ type AsteroidSummary struct {
 }
 
 type ReportParameters struct {
-	Seed                 uint64  `json:"seed"`
-	StepMilliseconds     int64   `json:"step_milliseconds"`
-	RadiationDamageScale float64 `json:"radiation_damage_scale"`
-	MiningSpeedScale     float64 `json:"mining_speed_scale"`
+	Seed                    uint64       `json:"seed"`
+	StepMilliseconds        int64        `json:"step_milliseconds"`
+	RadiationDamageScale    float64      `json:"radiation_damage_scale"`
+	MiningSpeedScale        float64      `json:"mining_speed_scale"`
+	ShipSpeedScale          float64      `json:"ship_speed_scale"`
+	CargoCapacityScale      float64      `json:"cargo_capacity_scale"`
+	EnergyDrainScale        float64      `json:"energy_drain_scale"`
+	EnergyRegenerationScale float64      `json:"energy_regeneration_scale"`
+	PilotProfile            PilotProfile `json:"pilot_profile"`
+}
+
+func (e *Engine) ReportParameters() ReportParameters {
+	return ReportParameters{
+		Seed: e.config.Seed, StepMilliseconds: e.config.Step.Milliseconds(), RadiationDamageScale: e.config.RadiationDamageScale,
+		MiningSpeedScale: e.config.MiningSpeedScale, ShipSpeedScale: e.config.ShipSpeedScale, CargoCapacityScale: e.config.CargoCapacityScale,
+		EnergyDrainScale: e.config.EnergyDrainScale, EnergyRegenerationScale: e.config.EnergyRegenerationScale, PilotProfile: e.config.PilotProfile,
+	}
 }
 
 func Summarize(outcomes []Outcome) []Summary {
@@ -105,17 +233,37 @@ func Summarize(outcomes []Outcome) []Summary {
 	for _, key := range keys {
 		values := groups[key]
 		summary := Summary{ShipID: key.ShipID, BiomeID: key.BiomeID, Policy: key.Policy, Runs: len(values)}
-		var completed, productive, died, timedOut, noReturn, safe, narrow, early int
+		var completed, productive, rewarded, sawAsteroid, reachedBiome, died, timedOut, noReturn, safe, narrow, early int
 		game, travel, mined, energy, radiation := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
-		hullLost, minHull, margin := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
-		cargo, credits, creditRate, realCreditRate, miningRate := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
+		outbound, reposition, returned := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
+		energyRecovery, energyRecoveryTravel, energyRepositions := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
+		hullLost, minHull, arrivalTime, arrivalHull, returnHull, margin := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
+		cargo, credits, creditRate, realCreditRate, gameCargoRate, miningCargoRate := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		firstResource, energyStalls, visited, depleted, abandoned, cargoFill := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
+		firstVisible, attempts, hitRates, missStreaks, cargoExtracted, cargoLost, grossValue := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
+		rewardEvents, rewardIntervals, rewardGaps, miningDry := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
+		decisionSeconds, decisionCount, searchSeconds, searchLegs, travelMining, nonProductive := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		for _, value := range values {
 			if value.Completed {
 				completed++
 			}
 			if value.Completed && value.CreditsReturned > 0 {
 				productive++
+			}
+			if value.TimeToFirstResource > 0 {
+				rewarded++
+			}
+			if value.SawMineableAsteroid {
+				sawAsteroid++
+				firstVisible = append(firstVisible, value.TimeToFirstVisible)
+			}
+			if value.ReachedTargetBiome {
+				reachedBiome++
+				arrivalTime = append(arrivalTime, value.TimeToTargetBiome)
+				arrivalHull = append(arrivalHull, value.HullOnTargetBiomeArrival)
+			}
+			if value.Completed {
+				returnHull = append(returnHull, value.HullOnReturn)
 			}
 			if value.Died {
 				died++
@@ -135,35 +283,79 @@ func Summarize(outcomes []Outcome) []Summary {
 				early++
 			}
 			game, travel, mined = append(game, value.GameSeconds), append(travel, value.TravelSeconds), append(mined, value.MiningSeconds)
+			outbound, reposition, returned = append(outbound, value.OutboundTravelSeconds), append(reposition, value.RepositionTravelSeconds), append(returned, value.ReturnTravelSeconds)
 			energy, radiation = append(energy, value.EnergyWaitSeconds), append(radiation, value.RadiationSeconds)
+			energyRecovery = append(energyRecovery, value.EnergyRecoverySeconds)
+			energyRecoveryTravel = append(energyRecoveryTravel, value.EnergyRecoveryTravel)
+			energyRepositions = append(energyRepositions, float64(value.EnergyRepositions))
 			hullLost, minHull, margin = append(hullLost, value.HullLost), append(minHull, value.MinimumHull), append(margin, value.MinimumSafetyMargin)
 			cargo, credits = append(cargo, float64(value.CargoUnits)), append(credits, float64(value.CreditsReturned))
-			firstResource, energyStalls = append(firstResource, value.TimeToFirstResource), append(energyStalls, float64(value.EnergyStalls))
+			if value.TimeToFirstResource > 0 {
+				firstResource = append(firstResource, value.TimeToFirstResource)
+			}
+			energyStalls = append(energyStalls, float64(value.EnergyStalls))
 			visited, depleted, abandoned = append(visited, float64(value.AsteroidsVisited)), append(depleted, float64(value.AsteroidsDepleted)), append(abandoned, float64(value.AsteroidsAbandoned))
 			cargoFill = append(cargoFill, value.CargoFillPercent)
+			attempts = append(attempts, float64(value.ExtractionAttempts))
+			if value.ExtractionAttempts > 0 {
+				hitRates = append(hitRates, float64(value.ExtractionHits)/float64(value.ExtractionAttempts))
+			}
+			missStreaks = append(missStreaks, float64(value.LongestMissStreak))
+			cargoExtracted = append(cargoExtracted, float64(value.CargoUnitsExtracted))
+			cargoLost = append(cargoLost, float64(value.CargoUnitsLost))
+			grossValue = append(grossValue, float64(value.GrossCargoValue))
+			rewardEvents = append(rewardEvents, float64(value.RewardEvents))
+			rewardIntervals = append(rewardIntervals, value.MedianRewardInterval)
+			rewardGaps = append(rewardGaps, value.LongestRewardGap)
+			miningDry = append(miningDry, value.LongestMiningDrySpell)
+			decisionSeconds = append(decisionSeconds, value.DecisionSeconds)
+			decisionCount = append(decisionCount, float64(value.DecisionCount))
+			searchSeconds = append(searchSeconds, value.SearchSeconds)
+			searchLegs = append(searchLegs, float64(value.SearchLegs))
+			travelMining = append(travelMining, value.TravelToMiningRatio)
+			nonProductive = append(nonProductive, value.NonProductiveShare)
 			creditsPerMinute := 0.0
 			if value.GameSeconds > 0 {
 				creditsPerMinute = float64(value.CreditsReturned) / value.GameSeconds * 60
 			}
 			creditRate, realCreditRate = append(creditRate, creditsPerMinute), append(realCreditRate, value.CreditsPerRealMinute)
-			miningRate = append(miningRate, value.MiningUnitsPerGameMinute)
+			gameCargoRate = append(gameCargoRate, value.CargoUnitsPerGameMinute)
+			miningCargoRate = append(miningCargoRate, value.CargoUnitsPerMiningMinute)
 		}
 		runs := float64(len(values))
 		summary.CompletionRate, summary.DeathRate, summary.TimeoutRate = float64(completed)/runs, float64(died)/runs, float64(timedOut)/runs
 		summary.ProductiveReturnRate = float64(productive) / runs
+		summary.RewardAcquisitionRate = float64(rewarded) / runs
+		summary.VisibleAsteroidRate = float64(sawAsteroid) / runs
+		summary.TargetBiomeReachRate = float64(reachedBiome) / runs
 		summary.NoReturnBoundaryRate = float64(noReturn) / runs
 		summary.SafeReturnRate, summary.NarrowReturnRate, summary.EarlyReturnRate = float64(safe)/runs, float64(narrow)/runs, float64(early)/runs
 		summary.MedianGameSeconds, summary.MeanGameSeconds = quantile(game, .5), mean(game)
 		summary.P10GameSeconds, summary.P90GameSeconds, summary.P95GameSeconds = quantile(game, .1), quantile(game, .9), quantile(game, .95)
 		summary.MedianTravelSeconds, summary.MedianMiningSeconds = quantile(travel, .5), quantile(mined, .5)
+		summary.MedianOutboundSeconds, summary.MedianRepositionSeconds, summary.MedianReturnSeconds = quantile(outbound, .5), quantile(reposition, .5), quantile(returned, .5)
 		summary.MedianEnergyWaitSeconds, summary.MedianRadiationSeconds = quantile(energy, .5), quantile(radiation, .5)
+		summary.MedianEnergyRecovery = quantile(energyRecovery, .5)
+		summary.MedianEnergyRecoveryTrip = quantile(energyRecoveryTravel, .5)
+		summary.MedianEnergyRepositions = quantile(energyRepositions, .5)
 		summary.MedianHullLost, summary.MedianMinimumHull = quantile(hullLost, .5), quantile(minHull, .5)
+		summary.MedianTimeToTargetBiome, summary.MedianHullOnArrival, summary.MedianHullOnReturn = quantile(arrivalTime, .5), quantile(arrivalHull, .5), quantile(returnHull, .5)
 		summary.MedianSafetyMarginSeconds = quantile(margin, .5)
 		summary.MedianCargoUnits, summary.MedianCredits, summary.MeanCredits = quantile(cargo, .5), quantile(credits, .5), mean(credits)
 		summary.P10Credits, summary.P90Credits, summary.P95Credits = quantile(credits, .1), quantile(credits, .9), quantile(credits, .95)
-		summary.MedianCreditsPerGameMin, summary.MedianMiningUnitsPerMin = quantile(creditRate, .5), quantile(miningRate, .5)
+		summary.MedianCreditsPerGameMin = quantile(creditRate, .5)
+		summary.MedianCargoUnitsPerGameMin, summary.MedianCargoUnitsPerMiningMin = quantile(gameCargoRate, .5), quantile(miningCargoRate, .5)
 		summary.MedianCreditsPerRealMin = quantile(realCreditRate, .5)
 		summary.MedianTimeToFirstResource, summary.MedianEnergyStalls = quantile(firstResource, .5), quantile(energyStalls, .5)
+		summary.MedianTimeToFirstVisible = quantile(firstVisible, .5)
+		summary.MedianExtractionAttempts, summary.MedianExtractionHitRate = quantile(attempts, .5), quantile(hitRates, .5)
+		summary.P90LongestMissStreak = quantile(missStreaks, .9)
+		summary.MedianCargoExtracted, summary.MedianCargoLost, summary.MedianGrossCargoValue = quantile(cargoExtracted, .5), quantile(cargoLost, .5), quantile(grossValue, .5)
+		summary.MedianRewardEvents, summary.MedianRewardInterval = quantile(rewardEvents, .5), quantile(rewardIntervals, .5)
+		summary.P90LongestRewardGap, summary.P90MiningDrySpell = quantile(rewardGaps, .9), quantile(miningDry, .9)
+		summary.MedianDecisionSeconds, summary.MedianDecisionCount = quantile(decisionSeconds, .5), quantile(decisionCount, .5)
+		summary.MedianSearchSeconds, summary.MedianSearchLegs = quantile(searchSeconds, .5), quantile(searchLegs, .5)
+		summary.MedianTravelMiningRatio, summary.MedianNonProductiveShare = quantile(travelMining, .5), quantile(nonProductive, .5)
 		summary.MedianAsteroidsVisited, summary.MedianAsteroidsDepleted = quantile(visited, .5), quantile(depleted, .5)
 		summary.MedianAsteroidsAbandoned, summary.MedianCargoFillPercent = quantile(abandoned, .5), quantile(cargoFill, .5)
 		summary.RadiationAssessment = assessRadiation(summary)

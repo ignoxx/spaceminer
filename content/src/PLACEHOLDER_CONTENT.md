@@ -23,6 +23,9 @@ The roster exercises the accepted MVP loop without adding gameplay rules:
   fleet, earnings, and recovery milestones.
 - Asteroid templates vary HP, resistance, and motion so ship tradeoffs are
   observable.
+- Every biome authors its own density and template weights. The safe belt is
+  dense with quick static deposits; Ember, Iron, and Ashfall favor resistant
+  commitments; Ion favors moving deposits; Verdigris and Eventide mix both.
 
 Authored invariants:
 
@@ -37,12 +40,18 @@ Authored invariants:
 
 Simulation-backed tuning:
 
-- Harmful biomes deal 2.5 hull damage per second before resistance. At the
-  original 5 damage per second, multiple otherwise-valid strategies either
-  returned with no cargo or died too consistently to exercise the loop.
+- Harmful damage is authored per biome. The first hazardous rings rise from
+  2.0 to 3.25 hull per second; Eventide uses a radiation-4 threshold but a 1.5
+  route-compensated damage window so resistance-3 ships can attempt one costly
+  search after the 63,000 GU crossing. Radiation at or below a ship's
+  resistance remains harmless.
 - Mining speeds are deliberately paced so mining remains observable beside
   travel time. The original values resolved most mining interactions in one to
   nine seconds.
+- Travel speeds are high enough that flight remains a commitment without
+  dominating almost every expedition. Specialists retain clear relative order:
+  couriers are fastest, haulers remain slower, and drill ships trade speed for
+  extraction throughput.
 - Re-run `cmd/sim` after changing them and review outcomes across the complete
   ship roster and policy matrix.
 
@@ -55,8 +64,12 @@ Human playtest corrections (2026-07-22):
 - The safe belt now yields only common ferrite. Specialist discoveries require
   leaving it, so collection and the final ship cannot be completed by circling
   the station.
-- Deposits remain depleted for 20–45 minutes and fields contain fewer deposits,
-  making local depletion a reason to explore instead of a short reset timer.
+- Deposits remain depleted for 20–45 minutes and fields stay within a readable
+  9–18 deposit range, making local depletion a reason to explore instead of a
+  short reset timer.
+- Physical field composition now changes by biome instead of every ring sharing
+  the same size, resistance, and motion distribution. Family selection remains
+  independent, so asteroid size still never indicates rarity.
 - Ship holds and prices create distinct routes: the scout buys reach, haulers
   reduce station interruption, and deep miners convert resistant outer-ring
   deposits quickly. The first specialist is targeted for expedition three;

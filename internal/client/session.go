@@ -564,9 +564,12 @@ func mapPublicContent(value *spaceminerpb.PublicContentSnapshot) session.PublicC
 		result.Ships = append(result.Ships, ship)
 	}
 	for _, v := range value.Biomes {
-		biome := session.BiomeDefinition{ID: v.Id, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees}
+		biome := session.BiomeDefinition{ID: v.Id, Name: v.Name, Background: v.Background, ExplorationSignificance: v.ExplorationSignificance, Radiation: v.Radiation, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees, MinAsteroids: v.MinAsteroids, MaxAsteroids: v.MaxAsteroids}
 		for _, weight := range v.AsteroidFamilies {
 			biome.AsteroidFamilies = append(biome.AsteroidFamilies, session.AsteroidFamilyWeight{FamilyID: weight.FamilyId, Weight: weight.Weight})
+		}
+		for _, weight := range v.AsteroidTemplates {
+			biome.AsteroidTemplates = append(biome.AsteroidTemplates, session.AsteroidTemplateWeight{TemplateID: weight.TemplateId, Weight: weight.Weight})
 		}
 		result.Biomes = append(result.Biomes, biome)
 	}

@@ -188,9 +188,13 @@ message BiomeDefinition {
   double direction_degrees = 8;
   double arc_degrees = 9;
   repeated AsteroidFamilyWeight asteroid_families = 10;
+  uint32 min_asteroids = 11;
+  uint32 max_asteroids = 12;
+  repeated AsteroidTemplateWeight asteroid_templates = 13;
 }
 
 message AsteroidFamilyWeight { string family_id = 1; double weight = 2; }
+message AsteroidTemplateWeight { string template_id = 1; double weight = 2; }
 
 message WorldDefinition {
   string id = 1;
