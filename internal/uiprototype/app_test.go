@@ -15,6 +15,43 @@ func TestInteractiveDefaults(t *testing.T) {
 	}
 }
 
+func TestClientPointMapsCSSPixelsToLogicalSpaceAtAnyDPR(t *testing.T) {
+	// DPR changes the canvas backing store, not the CSS pointer coordinate. The
+	// bridge must therefore map through the visible client rect, never canvas.width.
+	for _, test := range []struct {
+		name                        string
+		clientWidth, clientHeight   float64
+		logicalWidth, logicalHeight int
+		clientX, clientY            float64
+		wantX, wantY                int
+	}{
+		{"dpr1", 1920, 1080, 1920, 1080, 470, 218, 470, 218},
+		{"dpr2.19089", 1402, 876, 1402, 876, 470, 218, 470, 218},
+		{"css-scaled", 1280, 720, 1920, 1080, 320, 180, 480, 270},
+		{"offset", 1280, 720, 1920, 1080, 120, 90, 150, 120},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			left, top := float64(0), float64(0)
+			if test.name == "offset" {
+				left, top = 20, 10
+			}
+			x, y := clientPointToLogical(test.clientX, test.clientY, left, top, test.clientWidth, test.clientHeight, test.logicalWidth, test.logicalHeight)
+			if x != test.wantX || y != test.wantY {
+				t.Fatalf("mapped point = %d,%d, want %d,%d", x, y, test.wantX, test.wantY)
+			}
+		})
+	}
+}
+
+func TestBrowserMutationCoalescingNeverLosesInput(t *testing.T) {
+	if !coalesceBrowserMutation(true, false) {
+		t.Fatal("later selection event erased queued input mutation")
+	}
+	if !coalesceBrowserMutation(false, true) || coalesceBrowserMutation(false, false) {
+		t.Fatal("mutation coalescing does not behave as logical OR")
+	}
+}
+
 func TestSliderClampsToTrack(t *testing.T) {
 	a := New(1920, 1080, 2, 0)
 	hit := sliderHit{bounds: rect{x: 100, w: 200}, index: 0}
@@ -29,6 +66,83 @@ func TestSliderClampsToTrack(t *testing.T) {
 	a.setSlider(hit, 150)
 	if a.sliderValues[0] != .25 {
 		t.Fatalf("track value = %v, want .25", a.sliderValues[0])
+	}
+}
+
+func TestPointerPressTransfersFocusedFieldToSliderDrag(t *testing.T) {
+	a := New(1920, 1080, 5, 0)
+	a.focusedField = fieldWaypoint
+	a.textPointerDrag = true
+	a.textPointerField = fieldWaypoint
+	a.sliders = []sliderHit{{bounds: rect{x: 100, y: 80, w: 200, h: 26}, index: 0}}
+
+	a.handlePointerPress(150, 90)
+
+	if a.focusedField != -1 {
+		t.Fatalf("slider press retained text focus: %d", a.focusedField)
+	}
+	if a.textPointerDrag {
+		t.Fatal("slider press retained text drag ownership")
+	}
+	if a.sliderDrag != 0 || a.sliderValues[0] != .25 {
+		t.Fatalf("slider did not acquire pointer: drag=%d value=%v", a.sliderDrag, a.sliderValues[0])
+	}
+}
+
+func TestPointerPressTransfersFocusedFieldToScrollThumbDrag(t *testing.T) {
+	a := New(1920, 1080, 5, 0)
+	a.focusedField = fieldWaypoint
+	a.textPointerDrag = true
+	a.textPointerField = fieldWaypoint
+	a.scrollTrack = rect{x: 300, y: 100, w: 20, h: 77}
+	a.scrollOffset = 1
+	thumb := a.scrollThumb()
+
+	a.handlePointerPress(int(thumb.x+thumb.w/2), int(thumb.y+thumb.h/2))
+
+	if a.focusedField != -1 {
+		t.Fatalf("scroll press retained text focus: %d", a.focusedField)
+	}
+	if a.textPointerDrag {
+		t.Fatal("scroll press retained text drag ownership")
+	}
+	if !a.scrollDrag || a.sliderDrag != -1 {
+		t.Fatalf("scroll thumb did not acquire pointer: scroll=%v slider=%d", a.scrollDrag, a.sliderDrag)
+	}
+}
+
+func TestControlPressedStateUsesUnifiedPointerSnapshot(t *testing.T) {
+	a := New(1920, 1080, 1, 0)
+	a.pointerX, a.pointerY = 120, 70
+	a.pointerValid = true
+	a.pointerDown = true
+	state := a.pointerState(rect{x: 100, y: 50, w: 80, h: 40}, false, false)
+	if !state.Hovered || !state.Pressed {
+		t.Fatalf("unified pointer state = %+v, want hovered and pressed", state)
+	}
+	a.pointerDown = false
+	if state := a.pointerState(rect{x: 100, y: 50, w: 80, h: 40}, false, false); state.Pressed {
+		t.Fatalf("released pointer remained pressed: %+v", state)
+	}
+}
+
+func TestPointerPressAcquiresTextSelectionAndButtonOwnership(t *testing.T) {
+	a := New(1920, 1080, 5, 0)
+	a.textFields = []textFieldHit{{
+		bounds: rect{x: 100, y: 50, w: 240, h: 40}, fieldID: fieldWaypoint,
+		displayX: 112, role: typeBody,
+	}}
+
+	a.handlePointerPress(112, 70)
+	if a.focusedField != fieldWaypoint || !a.textPointerDrag || a.textPointerField != fieldWaypoint {
+		t.Fatalf("text field did not acquire pointer: focus=%d drag=%v field=%d", a.focusedField, a.textPointerDrag, a.textPointerField)
+	}
+
+	activated := false
+	a.buttons = []hit{{bounds: rect{x: 400, y: 50, w: 100, h: 40}, action: func() { activated = true }}}
+	a.handlePointerPress(450, 70)
+	if !activated || a.focusedField != -1 || a.textPointerDrag {
+		t.Fatalf("button ownership transfer failed: activated=%v focus=%d textDrag=%v", activated, a.focusedField, a.textPointerDrag)
 	}
 }
 
@@ -296,12 +410,12 @@ func TestPopoverSelectionPersistsAfterClose(t *testing.T) {
 func TestTextRuneAtXSupportsPointerPlacementAndDragging(t *testing.T) {
 	a := New(1920, 1080, 5, 0)
 	value := "Crystal approach"
-	prefix, _ := a.labelMeasure("Crystal", .74)
-	if got := a.textRuneAtX(value, 100, .74, 100+int(prefix)); got != 7 {
+	prefix, _ := a.labelRoleMeasure("Crystal", typeBody)
+	if got := a.textRuneAtX(fieldWaypoint, value, 100, typeBody, 100+int(prefix)); got != 7 {
 		t.Fatalf("pointer rune = %d, want 7", got)
 	}
 	a.selectionAnchor = 2
-	a.cursorRune = a.textRuneAtX(value, 100, .74, 100+int(prefix))
+	a.cursorRune = a.textRuneAtX(fieldWaypoint, value, 100, typeBody, 100+int(prefix))
 	if start, end := a.selection(); start != 2 || end != 7 {
 		t.Fatalf("drag selection = %d:%d, want 2:7", start, end)
 	}
@@ -311,12 +425,12 @@ func TestTextPointerDragClampsInBothDirections(t *testing.T) {
 	a := New(1920, 1080, 5, 0)
 	value := "Crystal approach"
 	a.selectionAnchor = 7
-	a.cursorRune = a.textRuneAtX(value, 100, .74, -100)
+	a.cursorRune = a.textRuneAtX(fieldWaypoint, value, 100, typeBody, -100)
 	if start, end := a.selection(); start != 0 || end != 7 {
 		t.Fatalf("backward outside drag = %d:%d, want 0:7", start, end)
 	}
 	a.selectionAnchor = 2
-	a.cursorRune = a.textRuneAtX(value, 100, .74, 10000)
+	a.cursorRune = a.textRuneAtX(fieldWaypoint, value, 100, typeBody, 10000)
 	if start, end := a.selection(); start != 2 || end != len([]rune(value)) {
 		t.Fatalf("forward outside drag = %d:%d", start, end)
 	}
@@ -399,11 +513,11 @@ func TestBrowserShortcutSelectionIsAcceptedOutsidePointerGesture(t *testing.T) {
 func TestTextFieldRightOverflowPredicate(t *testing.T) {
 	a := New(1920, 1080, 5, 0)
 	value := "A deliberately long waypoint name beyond the visible field"
-	width, _ := a.labelMeasure(value, .74)
-	if !a.textFieldHasRightOverflow(value, 10, 10+float32(width)-8, .74) {
+	width, _ := a.labelRoleMeasure(value, typeBody)
+	if !a.textFieldHasRightOverflow(value, 10, 10+float32(width)-8, typeBody) {
 		t.Fatal("expected undisplayed text on the right")
 	}
-	if a.textFieldHasRightOverflow(value, 10-float32(width), 10, .74) {
+	if a.textFieldHasRightOverflow(value, 10-float32(width), 10, typeBody) {
 		t.Fatal("fade remained after the full right edge became visible")
 	}
 }
@@ -411,10 +525,10 @@ func TestTextFieldRightOverflowPredicate(t *testing.T) {
 func TestUnlabelledTextFieldUsesFullContentInset(t *testing.T) {
 	a := New(1920, 1080, 5, 0)
 	bounds := rect{x: 240, y: 120, w: 400, h: 40}
-	if got := a.textFieldContentX(bounds, "", .74); got != bounds.x+12 {
+	if got := a.textFieldContentX(bounds, ""); got != bounds.x+12 {
 		t.Fatalf("unlabelled content x = %.1f, want %.1f", got, bounds.x+12)
 	}
-	if got := a.textFieldContentX(bounds, "Waypoint", .74); got <= bounds.x+12 {
+	if got := a.textFieldContentX(bounds, "Waypoint"); got <= bounds.x+12 {
 		t.Fatalf("labelled content did not reserve label width: %.1f", got)
 	}
 }

@@ -1,0 +1,33 @@
+//kage:unit pixels
+
+package main
+
+var Resolution vec2
+var NoiseStrength float
+var VignetteStrength float
+
+func hash(position vec2) float {
+	return fract(sin(dot(position, vec2(127.1, 311.7)))*43758.5453)
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	uv := dstPos.xy / max(Resolution, vec2(1.0))
+	base := mix(vec3(0.012, 0.031, 0.043), vec3(0.018, 0.054, 0.068), uv.y)
+
+	// One low-frequency cyan reflection gives transparent surfaces something
+	// material to sit above without introducing a decorative star field.
+	glowPosition := vec2(0.18, 0.02)
+	glowDistance := length((uv-glowPosition)*vec2(0.78, 1.35))
+	glow := pow(clamp(1.0-glowDistance/0.82, 0.0, 1.0), 3.2)
+	base += vec3(0.01, 0.10, 0.13)*glow
+
+	// Fine static grain prevents large gradients from banding. It is below the
+	// level of content contrast and is disabled with reduced effects.
+	grain := hash(floor(dstPos.xy*0.5))-0.5
+	base += grain*NoiseStrength
+
+	centered := uv*2.0-1.0
+	vignette := smoothstep(0.28, 1.25, dot(centered*vec2(0.72, 1.0), centered*vec2(0.72, 1.0)))
+	base *= 1.0-vignette*VignetteStrength
+	return vec4(base, 1.0)
+}

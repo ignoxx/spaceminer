@@ -8,7 +8,7 @@ func copyTextToClipboard(string) bool { return false }
 
 func pastedText() string { return "" }
 
-func setBrowserTextInputState(bool, string, int, int) {}
+func setBrowserTextInputState(bool, string, int, int, int, int) {}
 
 func nextBrowserTextInputState() (string, int, int, browserTextAction, bool, bool) {
 	return "", 0, 0, browserTextNone, false, false
@@ -16,4 +16,6 @@ func nextBrowserTextInputState() (string, int, int, browserTextAction, bool, boo
 
 const browserOwnsTextEditing = false
 
-func browserTextPointerState() (int, int, bool, bool) { return 0, 0, false, false }
+func browserTextPointerState() (int, int, bool, bool, bool) { return 0, 0, false, false, false }
+
+func browserPointerPosition() (int, int, bool) { return 0, 0, false }

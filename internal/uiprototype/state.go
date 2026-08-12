@@ -6,7 +6,7 @@ type category struct {
 }
 
 var categories = []category{
-	{"Foundations", []string{"Typography", "Colour tokens", "Spacing scale", "Icon placeholders", "Dividers", "Interaction states"}},
+	{"Foundations", []string{"Typography", "Theme tokens", "Spacing scale", "Icon placeholders", "Dividers", "Interaction states"}},
 	{"Buttons & selection", []string{"Buttons", "Icon buttons", "Toggle", "Checkbox", "Radio group", "Segmented control"}},
 	{"Values & adjustment", []string{"Progress bars", "Status meters", "Sliders", "Steppers", "Capacity bar", "Loading indicator"}},
 	{"Navigation", []string{"Tabs", "Side navigation", "Breadcrumbs", "Pagination", "Back and close", "Shortcut hints"}},

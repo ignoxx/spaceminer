@@ -1,42 +1,20 @@
 package uiprototype
 
 import (
-	"bytes"
 	"fmt"
 	"image/color"
 	"math"
 	"runtime"
+	"sort"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	text "github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
 const referenceWidth, referenceHeight = 2560, 1440
-
-var (
-	background = color.RGBA{8, 13, 20, 255}
-	panel      = color.RGBA{17, 26, 37, 255}
-	panelAlt   = color.RGBA{24, 36, 49, 255}
-	line       = color.RGBA{50, 70, 86, 255}
-	primary    = color.RGBA{211, 224, 230, 255}
-	muted      = color.RGBA{132, 153, 165, 255}
-	accent     = color.RGBA{65, 190, 199, 255}
-	warning    = color.RGBA{224, 155, 70, 255}
-	danger     = color.RGBA{218, 91, 91, 255}
-	fontSource = mustFontSource()
-)
-
-func mustFontSource() *text.GoTextFaceSource {
-	source, err := text.NewGoTextFaceSource(bytes.NewReader(goregular.TTF))
-	if err != nil {
-		panic(err)
-	}
-	return source
-}
 
 type rect struct{ x, y, w, h float32 }
 
@@ -53,8 +31,13 @@ func (r rect) contains(x, y int) bool {
 
 type App struct {
 	width, height      int
+	outsideWidth       int
+	outsideHeight      int
+	renderScale        float64
 	screen             *ebiten.Image
 	renderSurface      *ebiten.Image
+	backdropSurface    *ebiten.Image
+	backdropReduced    bool
 	category           int
 	preset             int
 	uiScale            float64
@@ -72,6 +55,10 @@ type App struct {
 	scrollGrabY        float32
 	textPointerDrag    bool
 	textPointerField   int
+	pointerX           int
+	pointerY           int
+	pointerDown        bool
+	pointerValid       bool
 	lastTextClick      time.Time
 	lastTextClickField int
 	lastTextClickX     int
@@ -105,8 +92,11 @@ type App struct {
 	navigationFeedback string
 	shortcutFeedback   string
 	loadingFrame       int
+	frame              uint64
+	motion             map[uint64]motionValue
 	hoverTarget        string
 	hoverStarted       time.Time
+	textCaretLayouts   [fieldChat + 1]textCaretLayout
 }
 
 type hit struct {
@@ -123,13 +113,24 @@ type textFieldHit struct {
 	bounds, valueBounds rect
 	fieldID             int
 	displayX            float32
-	scale               float64
+	role                typeRole
+}
+
+type textCaretLayout struct {
+	value       string
+	textScale   float64
+	renderScale float64
+	role        typeRole
+	positions   []float32
 }
 
 func New(width, height, categoryIndex, presetIndex int) *App {
 	return &App{
 		width:              width,
 		height:             height,
+		outsideWidth:       width,
+		outsideHeight:      height,
+		renderScale:        1,
 		category:           max(0, min(categoryIndex, len(categories)-1)),
 		preset:             max(0, min(presetIndex, len(presets)-1)),
 		uiScale:            1,
@@ -150,108 +151,73 @@ func New(width, height, categoryIndex, presetIndex int) *App {
 }
 
 func (a *App) Layout(outsideWidth, outsideHeight int) (int, int) {
-	a.width, a.height = max(800, outsideWidth), max(450, outsideHeight)
+	a.outsideWidth, a.outsideHeight = max(800, outsideWidth), max(450, outsideHeight)
+	a.width, a.height = a.outsideWidth, a.outsideHeight
 	return a.width, a.height
 }
 
+// LayoutF renders at the monitor's physical resolution while preserving CSS /
+// desktop points as the component coordinate system. Draw then applies one
+// scale transform, so the browser no longer magnifies a low-resolution UI.
+func (a *App) LayoutF(outsideWidth, outsideHeight float64) (float64, float64) {
+	a.outsideWidth, a.outsideHeight = max(800, int(math.Round(outsideWidth))), max(450, int(math.Round(outsideHeight)))
+	a.renderScale = max(1, ebiten.Monitor().DeviceScaleFactor())
+	a.width, a.height = a.outsideWidth, a.outsideHeight
+	return float64(a.outsideWidth) * a.renderScale, float64(a.outsideHeight) * a.renderScale
+}
+
 func (a *App) Update() error {
+	a.frame++
+	a.pruneMotion()
 	a.loadingFrame = (a.loadingFrame + 1) % 120
 	defer func() {
 		value := ""
 		if a.focusedField >= 0 {
 			value = *a.editValue()
 		}
-		setBrowserTextInputState(a.focusedField >= 0, value, a.selectionAnchor, a.cursorRune)
+		setBrowserTextInputState(a.focusedField >= 0, value, a.selectionAnchor, a.cursorRune, a.outsideWidth, a.outsideHeight)
 	}()
 	previousFocus, previousCursor, previousAnchor := a.focusedField, a.cursorRune, a.selectionAnchor
 	previousFields, previousChat := a.fieldValues, a.chatValue
-	x, y := ebiten.CursorPosition()
-	browserPointerX, _, browserPointerDown, browserPointerReleased := browserTextPointerState()
-	textPointerReleased := false
-	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		if a.modalOpen {
-			for i := len(a.modalButtons) - 1; i >= 0; i-- {
-				if a.modalButtons[i].bounds.contains(x, y) {
-					a.modalButtons[i].action()
-					break
-				}
-			}
-			goto mouseHandled
-		}
-		// A field explicitly restores focus through its hit action below. Any
-		// other click behaves like a conventional desktop field and blurs it.
-		a.focusedField = -1
-		if a.popoverOpen && !a.popoverBounds.contains(x, y) {
-			a.popoverOpen = false
-		}
-		a.sliderDrag = -1
-		a.textPointerDrag = false
-		for _, field := range a.textFields {
-			if !field.bounds.contains(x, y) {
-				continue
-			}
-			a.focusedField = field.fieldID
-			position := a.textRuneAtX(*a.editValue(), field.displayX, field.scale, x)
-			doubleClick := isTextDoubleClick(field.fieldID, x, y, a.lastTextClickField,
-				a.lastTextClickX, a.lastTextClickY, time.Since(a.lastTextClick))
-			if doubleClick {
-				a.selectionAnchor, a.cursorRune = 0, len([]rune(*a.editValue()))
-			} else {
-				a.cursorRune, a.selectionAnchor = position, position
-				a.textPointerDrag, a.textPointerField = true, field.fieldID
-			}
-			a.lastTextClick, a.lastTextClickField = time.Now(), field.fieldID
-			a.lastTextClickX, a.lastTextClickY = x, y
-			break
-		}
-		if a.scrollTrack.contains(x, y) {
-			thumb := a.scrollThumb()
-			if thumb.contains(x, y) {
-				a.scrollDrag = true
-				a.scrollGrabY = float32(y) - thumb.y
-			} else {
-				a.scrollOffset = scrollPageOffset(a.scrollOffset, float32(y), thumb, 2)
-			}
-		}
-		for _, slider := range a.sliders {
-			if slider.bounds.contains(x, y) {
-				a.sliderDrag = slider.index
-				a.setSlider(slider, x)
-				break
-			}
-		}
-		if a.sliderDrag < 0 && !a.scrollDrag {
-			for i := len(a.buttons) - 1; i >= 0; i-- {
-				if a.buttons[i].bounds.contains(x, y) {
-					a.buttons[i].action()
-					break
-				}
-			}
-		}
+	nativeX, nativeY := ebiten.CursorPosition()
+	browserPointerX, browserPointerY, browserPointerJustPressed, browserPointerDown, browserPointerReleased := browserTextPointerState()
+	_, _, browserPointerSeen := browserPointerPosition()
+	browserPointerOwnsFrame := browserPointerSeen || browserPointerJustPressed || browserPointerDown || browserPointerReleased
+	x, y := nativeX, nativeY
+	pointerJustPressed := inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	pointerReleased := inpututil.IsMouseButtonJustReleased(ebiten.MouseButtonLeft)
+	pointerDown := ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+	if browserPointerOwnsFrame {
+		x, y = browserPointerX, browserPointerY
+		pointerJustPressed = browserPointerJustPressed
+		pointerReleased = browserPointerReleased
+		pointerDown = browserPointerDown
 	}
-mouseHandled:
-	if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) && a.sliderDrag >= 0 {
+	a.pointerX, a.pointerY = x, y
+	a.pointerDown, a.pointerValid = pointerDown, true
+	textPointerReleased := false
+	if pointerJustPressed {
+		a.handlePointerPress(x, y)
+	}
+	if pointerDown && a.sliderDrag >= 0 {
 		for _, slider := range a.sliders {
 			if slider.index == a.sliderDrag {
 				a.setSlider(slider, x)
 			}
 		}
 	}
-	if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) && a.scrollDrag {
+	if pointerDown && a.scrollDrag {
 		a.setScrollFromThumb(float32(y) - a.scrollGrabY)
 	}
-	if a.textPointerDrag && (ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) || browserPointerDown) {
-		if browserPointerDown {
-			x = browserPointerX
-		}
+	if a.textPointerDrag && pointerDown {
 		for _, field := range a.textFields {
 			if field.fieldID == a.textPointerField {
-				a.cursorRune = a.textRuneAtX(*a.editValue(), field.displayX, field.scale, x)
+				a.cursorRune = a.textRuneAtX(field.fieldID, *a.editValue(), field.displayX, field.role, x)
 				break
 			}
 		}
 	}
-	if inpututil.IsMouseButtonJustReleased(ebiten.MouseButtonLeft) || browserPointerReleased {
+	if pointerReleased {
 		a.sliderDrag = -1
 		a.scrollDrag = false
 		textPointerReleased = a.textPointerDrag
@@ -363,6 +329,68 @@ mouseHandled:
 		a.caretBlinkStarted = time.Now()
 	}
 	return nil
+}
+
+func (a *App) handlePointerPress(x, y int) {
+	if a.modalOpen {
+		for i := len(a.modalButtons) - 1; i >= 0; i-- {
+			if a.modalButtons[i].bounds.contains(x, y) {
+				a.modalButtons[i].action()
+				break
+			}
+		}
+		return
+	}
+	// A field explicitly restores focus through its hit action below. Any
+	// other click behaves like a conventional desktop field and blurs it.
+	a.focusedField = -1
+	if a.popoverOpen && !a.popoverBounds.contains(x, y) {
+		a.popoverOpen = false
+	}
+	a.sliderDrag = -1
+	a.textPointerDrag = false
+	for _, field := range a.textFields {
+		if !field.bounds.contains(x, y) {
+			continue
+		}
+		a.focusedField = field.fieldID
+		position := a.textRuneAtX(field.fieldID, *a.editValue(), field.displayX, field.role, x)
+		doubleClick := isTextDoubleClick(field.fieldID, x, y, a.lastTextClickField,
+			a.lastTextClickX, a.lastTextClickY, time.Since(a.lastTextClick))
+		if doubleClick {
+			a.selectionAnchor, a.cursorRune = 0, len([]rune(*a.editValue()))
+		} else {
+			a.cursorRune, a.selectionAnchor = position, position
+			a.textPointerDrag, a.textPointerField = true, field.fieldID
+		}
+		a.lastTextClick, a.lastTextClickField = time.Now(), field.fieldID
+		a.lastTextClickX, a.lastTextClickY = x, y
+		break
+	}
+	if a.scrollTrack.contains(x, y) {
+		thumb := a.scrollThumb()
+		if thumb.contains(x, y) {
+			a.scrollDrag = true
+			a.scrollGrabY = float32(y) - thumb.y
+		} else {
+			a.scrollOffset = scrollPageOffset(a.scrollOffset, float32(y), thumb, 2)
+		}
+	}
+	for _, slider := range a.sliders {
+		if slider.bounds.contains(x, y) {
+			a.sliderDrag = slider.index
+			a.setSlider(slider, x)
+			break
+		}
+	}
+	if a.sliderDrag < 0 && !a.scrollDrag {
+		for i := len(a.buttons) - 1; i >= 0; i-- {
+			if a.buttons[i].bounds.contains(x, y) {
+				a.buttons[i].action()
+				break
+			}
+		}
+	}
 }
 
 func (a *App) applyBrowserSelectionSnapshot(anchor, cursor int, canvasOwnsSelection, browserMutation bool) {
@@ -529,17 +557,43 @@ func (a *App) editValue() *string {
 	return &a.fieldValues[max(0, min(a.focusedField, len(a.fieldValues)-1))]
 }
 
-func (a *App) textRuneAtX(value string, displayX float32, scale float64, mouseX int) int {
-	runes := []rune(value)
-	nearest, best := 0, float32(math.MaxFloat32)
-	for i := 0; i <= len(runes); i++ {
-		width, _ := a.labelMeasure(string(runes[:i]), scale)
-		distance := absFloat(float32(mouseX) - displayX - float32(width))
-		if distance < best {
-			best, nearest = distance, i
-		}
+func (a *App) textRuneAtX(fieldID int, value string, displayX float32, role typeRole, mouseX int) int {
+	positions := a.textCaretPositions(fieldID, value, role)
+	target := float32(mouseX) - displayX
+	// Caret stops are monotonically increasing for the single-line LTR text
+	// used by this prototype. Binary search keeps pointer-drag hit testing
+	// responsive even when users paste very long values.
+	index := sort.Search(len(positions), func(i int) bool { return positions[i] >= target })
+	if index <= 0 {
+		return 0
 	}
-	return nearest
+	if index >= len(positions) {
+		return len(positions) - 1
+	}
+	if target-positions[index-1] <= positions[index]-target {
+		return index - 1
+	}
+	return index
+}
+
+func (a *App) textCaretPositions(fieldID int, value string, role typeRole) []float32 {
+	fieldID = max(0, min(fieldID, len(a.textCaretLayouts)-1))
+	entry := &a.textCaretLayouts[fieldID]
+	if entry.value == value && entry.textScale == a.textScale &&
+		entry.renderScale == a.renderScale && entry.role == role && len(entry.positions) > 0 {
+		return entry.positions
+	}
+	runes := []rune(value)
+	positions := make([]float32, len(runes)+1)
+	for i := 1; i <= len(runes); i++ {
+		width, _ := a.labelRoleMeasure(string(runes[:i]), role)
+		positions[i] = float32(width)
+	}
+	*entry = textCaretLayout{
+		value: value, textScale: a.textScale, renderScale: a.renderScale,
+		role: role, positions: positions,
+	}
+	return positions
 }
 
 func absFloat(v float32) float32 {
@@ -613,7 +667,7 @@ func (a *App) Draw(screen *ebiten.Image) {
 		output.DrawImage(screen, nil)
 		a.screen = nil
 	}()
-	screen.Fill(background)
+	a.drawCanvasBackdrop(screen)
 	a.buttons = a.buttons[:0]
 	a.modalButtons = a.modalButtons[:0]
 	a.tooltips = a.tooltips[:0]
@@ -622,48 +676,50 @@ func (a *App) Draw(screen *ebiten.Image) {
 	a.scrollBounds = rect{}
 	a.scrollTrack = rect{}
 	a.popoverBounds = rect{}
-	s := float32(math.Min(float64(a.width)/referenceWidth, float64(a.height)/referenceHeight) * a.uiScale)
+	s := float32(math.Min(float64(a.outsideWidth)/referenceWidth, float64(a.outsideHeight)/referenceHeight) * a.uiScale)
 	s = max(.52, s)
 	// Keep the navigation rail wide enough for its actual contents when the
 	// reference canvas scales down. Text scale is intentionally independent of
 	// UI scale, so a purely proportional rail can otherwise shrink underneath
 	// its labels.
 	sidebarWidth := max(300*s, a.sidebarMinimumWidth())
-	left := rect{28, 28, sidebarWidth, float32(a.height) - 56}
-	top := rect{left.x + left.w + 18, 28, float32(a.width) - left.x - left.w - 46, 92 * s}
-	content := rect{top.x, top.y + top.h + 18, top.w, float32(a.height) - top.y - top.h - 46}
+	left := rect{28, 28, sidebarWidth, float32(a.outsideHeight) - 56}
+	// The title and subtitle have fixed semantic type roles, so the header must
+	// retain their measured breathing room when the layout scale reaches its
+	// compact floor.
+	top := rect{left.x + left.w + 18, 28, float32(a.outsideWidth) - left.x - left.w - 46, max(68, 92*s)}
+	content := rect{top.x, top.y + top.h + 18, top.w, float32(a.outsideHeight) - top.y - top.h - 46}
 
-	a.fill(left, panel)
-	a.label(screen, "UI PROTOTYPE", left.x+18, left.y+18, 1.25, accent)
-	a.label(screen, "COMPONENT GALLERY", left.x+18, left.y+44, .85, muted)
+	a.drawSurface(screen, left, panelSurface())
+	a.labelRole(screen, "UI PROTOTYPE", left.x+18, left.y+18, typeTitle, theme.Accent)
+	a.labelRole(screen, "COMPONENT GALLERY", left.x+18, left.y+46, typeLabel, theme.TextMuted)
 	y := left.y + 86
 	navRowHeight := a.sidebarRowHeight(s)
 	for i, c := range categories {
 		r := rect{left.x + 10, y, left.w - 20, navRowHeight}
 		selected := i == a.category
 		if selected {
-			a.fill(r, panelAlt)
-			a.fill(rect{r.x, r.y, 3, r.h}, accent)
+			a.drawSurface(screen, r, controlSurface(mixColor(theme.SurfaceInteractive, theme.AccentSoft, .45), theme.BorderQuiet))
+			a.fillPill(screen, rect{r.x + 6, r.y + 7, 3, r.h - 14}, theme.Accent)
 		}
 		// Use the same measured centering primitive for selected and unselected
 		// rows. Raw scale-derived baselines visibly drift at compact viewports.
-		a.labelVerticallyCentered(screen, c.name, rect{r.x + 14, r.y, r.w - 28, r.h}, .88, choose(selected, primary, muted))
+		a.labelRoleVerticallyCentered(screen, c.name, rect{r.x + 14, r.y, r.w - 28, r.h}, typeBody, choose(selected, theme.Text, theme.TextMuted))
 		idx := i
 		a.click(r, func() { a.category = idx })
 		y += r.h + 5
 	}
 
-	a.fill(top, panel)
-	a.label(screen, categories[a.category].name, top.x+18, top.y+15, 1.35, primary)
-	a.label(screen, "Plain structural shell — visual language intentionally undecided", top.x+18, top.y+49, .85, muted)
+	a.drawSurface(screen, top, panelSurface())
+	a.labelRole(screen, categories[a.category].name, top.x+18, top.y+14, typeDisplay, theme.Text)
+	a.labelRole(screen, "Quiet cockpit glass · themeable component system", top.x+18, top.y+50, typeBody, theme.TextMuted)
 	right := top.x + top.w - 18
-	viewportLabel := fmt.Sprintf("VIEWPORT  %d × %d", a.width, a.height)
+	viewportLabel := fmt.Sprintf("VIEWPORT  %d × %d · %.1f×", a.outsideWidth, a.outsideHeight, a.renderScale)
 	viewportTextWidth, _ := a.labelMeasure(viewportLabel, .68)
 	viewportWidth := max(156*s, float32(viewportTextWidth)+20)
 	viewport := rect{right - viewportWidth, top.y + 18, viewportWidth, 42 * s}
-	a.fillOn(screen, viewport, color.RGBA{13, 21, 30, 255})
-	vector.StrokeRect(screen, viewport.x, viewport.y, viewport.w, viewport.h, 1, line, false)
-	a.labelCentered(screen, viewportLabel, viewport, .68, muted)
+	a.drawSurface(screen, viewport, controlSurface(theme.CanvasRaised, theme.BorderQuiet))
+	a.labelCentered(screen, viewportLabel, viewport, .68, theme.TextMuted)
 	right = viewport.x - 8*s
 	placeControl := func(width float32, value string, fn func()) {
 		bounds := rect{right - width*s, top.y + 18, width * s, 42 * s}
@@ -676,11 +732,11 @@ func (a *App) Draw(screen *ebiten.Image) {
 	placeControl(72, "UI +", func() { a.uiScale = min(1.5, a.uiScale+.1) })
 	placeControl(72, "UI −", func() { a.uiScale = max(.75, a.uiScale-.1) })
 
-	a.fill(content, color.RGBA{11, 18, 26, 255})
+	a.drawSurface(screen, content, surfaceStyle{Fill: theme.CanvasRaised, Border: theme.BorderQuiet, Radius: theme.RadiusPanel})
 	a.drawGallery(screen, content, s)
 	if a.showBounds {
-		vector.StrokeRect(screen, content.x, content.y, content.w, content.h, 1, warning, false)
-		a.label(screen, fmt.Sprintf("viewport %d×%d · reference %d×%d · UI %.0f%%", a.width, a.height, referenceWidth, referenceHeight, a.uiScale*100), content.x+12, content.y+content.h-22, .78, warning)
+		a.strokeRect(screen, content, 1, theme.Warning, false)
+		a.label(screen, fmt.Sprintf("viewport %d×%d · reference %d×%d · UI %.0f%% · DPR %.1f×", a.outsideWidth, a.outsideHeight, referenceWidth, referenceHeight, a.uiScale*100, a.renderScale), content.x+12, content.y+content.h-22, .78, theme.Warning)
 	}
 	a.drawTooltipOverlays(screen)
 }
@@ -727,25 +783,67 @@ func (a *App) click(r rect, fn func()) { a.buttons = append(a.buttons, hit{r, fn
 
 func (a *App) clickModal(r rect, fn func()) { a.modalButtons = append(a.modalButtons, hit{r, fn}) }
 
-func (a *App) fill(r rect, c color.RGBA) { vector.FillRect(a.screen, r.x, r.y, r.w, r.h, c, false) }
+func (a *App) fill(r rect, c color.RGBA) { a.fillOn(a.screen, r, c) }
 
 func (a *App) control(screen *ebiten.Image, r rect, value string, fn func()) {
-	vector.FillRect(screen, r.x, r.y, r.w, r.h, panelAlt, false)
-	vector.StrokeRect(screen, r.x, r.y, r.w, r.h, 1, line, false)
-	a.labelCentered(screen, value, r, .78, primary)
+	a.drawSurface(screen, r, controlSurface(theme.SurfaceInteractive, theme.BorderQuiet))
+	a.labelCentered(screen, value, r, .78, theme.Text)
 	a.click(r, fn)
 }
 
 func (a *App) labelFace(scale float64) *text.GoTextFace {
-	return &text.GoTextFace{Source: fontSource, Size: 15 * scale * a.textScale}
+	return uiTypography.face(theme.FontBaseSize, a.textScale, legacyTextStyle(scale))
+}
+
+func legacyTextStyle(scale float64) typeStyle {
+	weight := float32(450)
+	switch {
+	case scale >= 1.2:
+		weight = 600
+	case scale >= .88:
+		weight = 560
+	case scale >= .76:
+		weight = 500
+	}
+	return typeStyle{Scale: scale, Weight: weight}
 }
 
 func (a *App) label(screen *ebiten.Image, value string, x, y float32, scale float64, c color.RGBA) {
-	face := a.labelFace(scale)
+	a.drawText(screen, value, x, y, a.labelFace(scale*a.renderScale), c)
+}
+
+func (a *App) labelRole(screen *ebiten.Image, value string, x, y float32, role typeRole, c color.RGBA) {
+	a.drawText(screen, value, x, y, uiTypography.face(theme.FontBaseSize, a.textScale*a.renderScale, uiTypography.Roles[role]), c)
+}
+
+func (a *App) drawText(screen *ebiten.Image, value string, x, y float32, face *text.GoTextFace, c color.RGBA) {
 	op := &text.DrawOptions{}
-	op.GeoM.Translate(float64(x), float64(y))
+	// Fractional glyph origins make otherwise good fonts look soft, especially
+	// when the WASM canvas is CSS-scaled. Geometry may stay fluid; text lands on
+	// physical logical pixels.
+	op.GeoM.Translate(math.Round(float64(x)*a.renderScale), math.Round(float64(y)*a.renderScale))
 	op.ColorScale.ScaleWithColor(c)
 	text.Draw(screen, value, face, op)
+}
+
+func (a *App) labelRoleMeasure(value string, role typeRole) (float64, float64) {
+	w, h := text.Measure(value, uiTypography.face(theme.FontBaseSize, a.textScale*a.renderScale, uiTypography.Roles[role]), 0)
+	return w / a.renderScale, h / a.renderScale
+}
+
+func (a *App) labelRoleVerticallyCentered(screen *ebiten.Image, value string, bounds rect, role typeRole, c color.RGBA) {
+	_, height := a.labelRoleMeasure(value, role)
+	a.labelRole(screen, value, bounds.x, bounds.y+(bounds.h-float32(height))/2, role, c)
+}
+
+func (a *App) labelRoleCentered(screen *ebiten.Image, value string, bounds rect, role typeRole, c color.RGBA) {
+	width, height := a.labelRoleMeasure(value, role)
+	a.labelRole(screen, value, bounds.x+(bounds.w-float32(width))/2, bounds.y+(bounds.h-float32(height))/2, role, c)
+}
+
+func (a *App) labelRoleRightVerticallyCentered(screen *ebiten.Image, value string, bounds rect, role typeRole, c color.RGBA) {
+	width, height := a.labelRoleMeasure(value, role)
+	a.labelRole(screen, value, bounds.x+bounds.w-float32(width), bounds.y+(bounds.h-float32(height))/2, role, c)
 }
 
 func (a *App) labelCentered(screen *ebiten.Image, value string, bounds rect, scale float64, c color.RGBA) {
@@ -765,10 +863,51 @@ func (a *App) labelVerticallyCentered(screen *ebiten.Image, value string, bounds
 	a.label(screen, value, bounds.x, bounds.y+(bounds.h-float32(height))/2, scale, c)
 }
 
+func (a *App) labelRight(screen *ebiten.Image, value string, right, y float32, scale float64, c color.RGBA) {
+	width, _ := a.labelMeasure(value, scale)
+	a.label(screen, value, right-float32(width), y, scale, c)
+}
+
+func (a *App) labelRightVerticallyCentered(screen *ebiten.Image, value string, bounds rect, scale float64, c color.RGBA) {
+	width, height := a.labelMeasure(value, scale)
+	a.label(screen, value, bounds.x+bounds.w-float32(width), bounds.y+(bounds.h-float32(height))/2, scale, c)
+}
+
 func (a *App) labelMeasure(value string, scale float64) (float64, float64) {
-	return text.Measure(value, a.labelFace(scale), 0)
+	w, h := text.Measure(value, a.labelFace(scale*a.renderScale), 0)
+	return w / a.renderScale, h / a.renderScale
 }
 
 func (a *App) fillOn(screen *ebiten.Image, r rect, c color.RGBA) {
-	vector.FillRect(screen, r.x, r.y, r.w, r.h, c, false)
+	vector.FillRect(screen, r.x*float32(a.renderScale), r.y*float32(a.renderScale), r.w*float32(a.renderScale), r.h*float32(a.renderScale), c, false)
+}
+
+func (a *App) cursorPosition() (int, int) {
+	if a.pointerValid {
+		return a.pointerX, a.pointerY
+	}
+	// Native builds use Ebitengine directly. WASM uses the browser Pointer Event
+	// bridge above because LayoutF cursor coordinates follow backing-canvas
+	// pixels while component hit boxes deliberately remain CSS/logical pixels.
+	return ebiten.CursorPosition()
+}
+
+func (a *App) strokeRect(screen *ebiten.Image, r rect, width float32, c color.RGBA, antialias bool) {
+	s := float32(a.renderScale)
+	vector.StrokeRect(screen, r.x*s, r.y*s, r.w*s, r.h*s, width*s, c, antialias)
+}
+
+func (a *App) fillCircle(screen *ebiten.Image, x, y, radius float32, c color.RGBA, antialias bool) {
+	s := float32(a.renderScale)
+	vector.FillCircle(screen, x*s, y*s, radius*s, c, antialias)
+}
+
+func (a *App) strokeCircle(screen *ebiten.Image, x, y, radius, width float32, c color.RGBA, antialias bool) {
+	s := float32(a.renderScale)
+	vector.StrokeCircle(screen, x*s, y*s, radius*s, width*s, c, antialias)
+}
+
+func (a *App) strokeLine(screen *ebiten.Image, x1, y1, x2, y2, width float32, c color.RGBA, antialias bool) {
+	s := float32(a.renderScale)
+	vector.StrokeLine(screen, x1*s, y1*s, x2*s, y2*s, width*s, c, antialias)
 }

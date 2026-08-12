@@ -1,9 +1,20 @@
 package uiprototype
 
 import (
+	"math"
 	"strings"
 	"unicode/utf16"
 )
+
+func clientPointToLogical(clientX, clientY, left, top, clientWidth, clientHeight float64, logicalWidth, logicalHeight int) (int, int) {
+	if clientWidth <= 0 || clientHeight <= 0 || logicalWidth <= 0 || logicalHeight <= 0 {
+		return 0, 0
+	}
+	return int(math.Round((clientX - left) * float64(logicalWidth) / clientWidth)),
+		int(math.Round((clientY - top) * float64(logicalHeight) / clientHeight))
+}
+
+func coalesceBrowserMutation(current, next bool) bool { return current || next }
 
 type browserTextAction uint8
 
