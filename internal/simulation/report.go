@@ -1,6 +1,7 @@
 package simulation
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -9,6 +10,11 @@ import (
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/server"
 )
+
+type performanceCell struct {
+	biome  string
+	policy Policy
+}
 
 type Summary struct {
 	ShipID                       string  `json:"ship_id"`
@@ -65,6 +71,8 @@ type Summary struct {
 	MedianCargoExtracted         float64 `json:"median_cargo_units_extracted"`
 	MedianCargoLost              float64 `json:"median_cargo_units_lost"`
 	MedianGrossCargoValue        float64 `json:"median_gross_cargo_value"`
+	HoldLimitedAsteroidRate      float64 `json:"hold_limited_asteroid_rate"`
+	MedianAsteroidHPLeftFullHold float64 `json:"median_asteroid_hp_left_when_hold_filled"`
 	MedianEnergyStalls           float64 `json:"median_energy_stalls"`
 	MedianRewardEvents           float64 `json:"median_reward_events"`
 	MedianRewardInterval         float64 `json:"median_reward_interval_seconds"`
@@ -72,6 +80,10 @@ type Summary struct {
 	P90MiningDrySpell            float64 `json:"p90_longest_mining_dry_seconds"`
 	MedianDecisionSeconds        float64 `json:"median_decision_seconds"`
 	MedianDecisionCount          float64 `json:"median_decision_count"`
+	MedianVisibleTargetOptions   float64 `json:"median_visible_target_options"`
+	MedianWellMatchedOptions     float64 `json:"median_well_matched_target_options"`
+	MedianAlternativeChoiceRate  float64 `json:"median_target_choice_with_alternatives_rate"`
+	MedianNearestAlternative     float64 `json:"median_nearest_alternative_distance"`
 	MedianSearchSeconds          float64 `json:"median_search_seconds"`
 	MedianSearchLegs             float64 `json:"median_search_legs"`
 	MedianTravelMiningRatio      float64 `json:"median_travel_to_mining_ratio"`
@@ -84,11 +96,35 @@ type Summary struct {
 }
 
 type MatrixReport struct {
-	Parameters ReportParameters  `json:"parameters"`
-	Outcomes   []Outcome         `json:"outcomes,omitempty"`
-	Summaries  []Summary         `json:"summaries"`
-	Asteroids  []AsteroidSummary `json:"asteroid_summaries"`
-	Ships      []ShipAudit       `json:"ship_audits"`
+	Parameters      ReportParameters       `json:"parameters"`
+	Outcomes        []Outcome              `json:"outcomes,omitempty"`
+	Summaries       []Summary              `json:"summaries"`
+	Asteroids       []AsteroidSummary      `json:"asteroid_summaries"`
+	Ships           []ShipAudit            `json:"ship_audits"`
+	ShipPerformance []ShipPerformanceAudit `json:"ship_performance"`
+}
+
+// ShipPerformanceAudit looks for an empirical niche rather than assuming a
+// higher price is a vertical upgrade. A dominance warning means another ship
+// matched or beat this one on income, productive-return rate, survival, reach,
+// arrival time, and first-reward performance in every selected biome/policy
+// cell, with a material advantage somewhere.
+type ShipPerformanceAudit struct {
+	ShipID                   string   `json:"ship_id"`
+	ScenarioCells            int      `json:"scenario_cells"`
+	MedianCreditsPerMinute   float64  `json:"median_credits_per_minute_across_cells"`
+	P10CreditsPerMinute      float64  `json:"p10_credits_per_minute_across_cells"`
+	P90CreditsPerMinute      float64  `json:"p90_credits_per_minute_across_cells"`
+	MeanProductiveReturnRate float64  `json:"mean_productive_return_rate"`
+	MeanDeathRate            float64  `json:"mean_death_rate"`
+	IncomeWins               int      `json:"income_wins"`
+	FastArrivalWins          int      `json:"fast_target_arrival_wins"`
+	FirstRewardWins          int      `json:"first_reward_wins"`
+	ReachWins                int      `json:"target_reach_wins"`
+	NearBestIncomeCells      int      `json:"near_best_income_cells"`
+	NearBestIncomeShare      float64  `json:"near_best_income_share"`
+	NicheCells               []string `json:"niche_cells,omitempty"`
+	DominatedBy              []string `json:"dominated_by,omitempty"`
 }
 
 type ShipAudit struct {
@@ -192,6 +228,8 @@ type AsteroidSummary struct {
 type ReportParameters struct {
 	Seed                    uint64       `json:"seed"`
 	StepMilliseconds        int64        `json:"step_milliseconds"`
+	MaxExpeditionSeconds    float64      `json:"max_expedition_seconds"`
+	StationServiceSeconds   float64      `json:"station_service_seconds"`
 	RadiationDamageScale    float64      `json:"radiation_damage_scale"`
 	MiningSpeedScale        float64      `json:"mining_speed_scale"`
 	ShipSpeedScale          float64      `json:"ship_speed_scale"`
@@ -203,7 +241,8 @@ type ReportParameters struct {
 
 func (e *Engine) ReportParameters() ReportParameters {
 	return ReportParameters{
-		Seed: e.config.Seed, StepMilliseconds: e.config.Step.Milliseconds(), RadiationDamageScale: e.config.RadiationDamageScale,
+		Seed: e.config.Seed, StepMilliseconds: e.config.Step.Milliseconds(), MaxExpeditionSeconds: e.config.MaxExpeditionDuration.Seconds(),
+		StationServiceSeconds: e.config.StationServiceDuration.Seconds(), RadiationDamageScale: e.config.RadiationDamageScale,
 		MiningSpeedScale: e.config.MiningSpeedScale, ShipSpeedScale: e.config.ShipSpeedScale, CargoCapacityScale: e.config.CargoCapacityScale,
 		EnergyDrainScale: e.config.EnergyDrainScale, EnergyRegenerationScale: e.config.EnergyRegenerationScale, PilotProfile: e.config.PilotProfile,
 	}
@@ -233,16 +272,17 @@ func Summarize(outcomes []Outcome) []Summary {
 	for _, key := range keys {
 		values := groups[key]
 		summary := Summary{ShipID: key.ShipID, BiomeID: key.BiomeID, Policy: key.Policy, Runs: len(values)}
-		var completed, productive, rewarded, sawAsteroid, reachedBiome, died, timedOut, noReturn, safe, narrow, early int
+		var completed, productive, rewarded, sawAsteroid, reachedBiome, died, timedOut, noReturn, safe, narrow, early, holdLimited int
 		game, travel, mined, energy, radiation := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		outbound, reposition, returned := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		energyRecovery, energyRecoveryTravel, energyRepositions := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		hullLost, minHull, arrivalTime, arrivalHull, returnHull, margin := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		cargo, credits, creditRate, realCreditRate, gameCargoRate, miningCargoRate := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		firstResource, energyStalls, visited, depleted, abandoned, cargoFill := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
-		firstVisible, attempts, hitRates, missStreaks, cargoExtracted, cargoLost, grossValue := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
+		firstVisible, attempts, hitRates, missStreaks, cargoExtracted, cargoLost, grossValue, hpLeftFull := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		rewardEvents, rewardIntervals, rewardGaps, miningDry := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		decisionSeconds, decisionCount, searchSeconds, searchLegs, travelMining, nonProductive := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
+		visibleOptions, matchedOptions, alternativeRates, alternativeDistances := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		for _, value := range values {
 			if value.Completed {
 				completed++
@@ -304,12 +344,24 @@ func Summarize(outcomes []Outcome) []Summary {
 			cargoExtracted = append(cargoExtracted, float64(value.CargoUnitsExtracted))
 			cargoLost = append(cargoLost, float64(value.CargoUnitsLost))
 			grossValue = append(grossValue, float64(value.GrossCargoValue))
+			if value.AsteroidsLeftAtFullHold > 0 {
+				holdLimited++
+				hpLeftFull = append(hpLeftFull, float64(value.AsteroidHPLeftAtFullHold))
+			}
 			rewardEvents = append(rewardEvents, float64(value.RewardEvents))
 			rewardIntervals = append(rewardIntervals, value.MedianRewardInterval)
 			rewardGaps = append(rewardGaps, value.LongestRewardGap)
 			miningDry = append(miningDry, value.LongestMiningDrySpell)
 			decisionSeconds = append(decisionSeconds, value.DecisionSeconds)
 			decisionCount = append(decisionCount, float64(value.DecisionCount))
+			if value.TargetDecisions > 0 {
+				visibleOptions = append(visibleOptions, value.AverageVisibleOptions)
+				matchedOptions = append(matchedOptions, value.AverageWellMatchedOptions)
+				alternativeRates = append(alternativeRates, value.ChoiceWithAlternativesRate)
+			}
+			if value.MeanNearestAlternative > 0 {
+				alternativeDistances = append(alternativeDistances, value.MeanNearestAlternative)
+			}
 			searchSeconds = append(searchSeconds, value.SearchSeconds)
 			searchLegs = append(searchLegs, float64(value.SearchLegs))
 			travelMining = append(travelMining, value.TravelToMiningRatio)
@@ -351,9 +403,13 @@ func Summarize(outcomes []Outcome) []Summary {
 		summary.MedianExtractionAttempts, summary.MedianExtractionHitRate = quantile(attempts, .5), quantile(hitRates, .5)
 		summary.P90LongestMissStreak = quantile(missStreaks, .9)
 		summary.MedianCargoExtracted, summary.MedianCargoLost, summary.MedianGrossCargoValue = quantile(cargoExtracted, .5), quantile(cargoLost, .5), quantile(grossValue, .5)
+		summary.HoldLimitedAsteroidRate = float64(holdLimited) / runs
+		summary.MedianAsteroidHPLeftFullHold = quantile(hpLeftFull, .5)
 		summary.MedianRewardEvents, summary.MedianRewardInterval = quantile(rewardEvents, .5), quantile(rewardIntervals, .5)
 		summary.P90LongestRewardGap, summary.P90MiningDrySpell = quantile(rewardGaps, .9), quantile(miningDry, .9)
 		summary.MedianDecisionSeconds, summary.MedianDecisionCount = quantile(decisionSeconds, .5), quantile(decisionCount, .5)
+		summary.MedianVisibleTargetOptions, summary.MedianWellMatchedOptions = quantile(visibleOptions, .5), quantile(matchedOptions, .5)
+		summary.MedianAlternativeChoiceRate, summary.MedianNearestAlternative = quantile(alternativeRates, .5), quantile(alternativeDistances, .5)
 		summary.MedianSearchSeconds, summary.MedianSearchLegs = quantile(searchSeconds, .5), quantile(searchLegs, .5)
 		summary.MedianTravelMiningRatio, summary.MedianNonProductiveShare = quantile(travelMining, .5), quantile(nonProductive, .5)
 		summary.MedianAsteroidsVisited, summary.MedianAsteroidsDepleted = quantile(visited, .5), quantile(depleted, .5)
@@ -417,6 +473,116 @@ func SummarizeAsteroids(outcomes []Outcome) []AsteroidSummary {
 		result = append(result, summary)
 	}
 	return result
+}
+
+func SummarizeShipPerformance(summaries []Summary) []ShipPerformanceAudit {
+	byShip := make(map[string]map[performanceCell]Summary)
+	ships := make(map[string]struct{})
+	cells := make(map[performanceCell][]Summary)
+	for _, summary := range summaries {
+		key := performanceCell{biome: summary.BiomeID, policy: summary.Policy}
+		if byShip[summary.ShipID] == nil {
+			byShip[summary.ShipID] = make(map[performanceCell]Summary)
+		}
+		byShip[summary.ShipID][key] = summary
+		ships[summary.ShipID] = struct{}{}
+		cells[key] = append(cells[key], summary)
+	}
+	shipIDs := make([]string, 0, len(ships))
+	for id := range ships {
+		shipIDs = append(shipIDs, id)
+	}
+	sort.Strings(shipIDs)
+	result := make([]ShipPerformanceAudit, 0, len(shipIDs))
+	for _, shipID := range shipIDs {
+		values := byShip[shipID]
+		audit := ShipPerformanceAudit{ShipID: shipID, ScenarioCells: len(values)}
+		var rates, productive, deaths []float64
+		for key, summary := range values {
+			rates = append(rates, summary.MedianCreditsPerRealMin)
+			productive = append(productive, summary.ProductiveReturnRate)
+			deaths = append(deaths, summary.DeathRate)
+			best := 0.0
+			bestReach := 0.0
+			fastestArrival, fastestReward := math.Inf(1), math.Inf(1)
+			for _, candidate := range cells[key] {
+				best = max(best, candidate.MedianCreditsPerRealMin)
+				bestReach = max(bestReach, candidate.TargetBiomeReachRate)
+				if candidate.TargetBiomeReachRate > 0 {
+					fastestArrival = min(fastestArrival, candidate.MedianTimeToTargetBiome)
+				}
+				if candidate.RewardAcquisitionRate > 0 {
+					fastestReward = min(fastestReward, candidate.MedianTimeToFirstResource)
+				}
+			}
+			if summary.TargetBiomeReachRate > 0 && math.Abs(summary.MedianTimeToTargetBiome-fastestArrival) <= 1e-9 {
+				audit.FastArrivalWins++
+			}
+			if summary.RewardAcquisitionRate > 0 && math.Abs(summary.MedianTimeToFirstResource-fastestReward) <= 1e-9 {
+				audit.FirstRewardWins++
+			}
+			if math.Abs(summary.TargetBiomeReachRate-bestReach) <= 1e-9 {
+				audit.ReachWins++
+			}
+			if best <= 0 {
+				continue
+			}
+			if math.Abs(summary.MedianCreditsPerRealMin-best) <= 1e-9 {
+				audit.IncomeWins++
+			}
+			if summary.MedianCreditsPerRealMin >= best*.95 {
+				audit.NearBestIncomeCells++
+				audit.NicheCells = append(audit.NicheCells, fmt.Sprintf("%s/%s", key.biome, key.policy))
+			}
+		}
+		audit.MedianCreditsPerMinute = quantile(rates, .5)
+		audit.P10CreditsPerMinute, audit.P90CreditsPerMinute = quantile(rates, .1), quantile(rates, .9)
+		audit.MeanProductiveReturnRate, audit.MeanDeathRate = mean(productive), mean(deaths)
+		if len(values) > 0 {
+			audit.NearBestIncomeShare = float64(audit.NearBestIncomeCells) / float64(len(values))
+		}
+		sort.Strings(audit.NicheCells)
+		for _, candidateID := range shipIDs {
+			if candidateID != shipID && empiricallyDominates(byShip[candidateID], values) {
+				audit.DominatedBy = append(audit.DominatedBy, candidateID)
+			}
+		}
+		result = append(result, audit)
+	}
+	return result
+}
+
+func empiricallyDominates(candidate, target map[performanceCell]Summary) bool {
+	if len(target) == 0 || len(candidate) != len(target) {
+		return false
+	}
+	materialAdvantage := false
+	for key, targetValue := range target {
+		candidateValue, ok := candidate[key]
+		if !ok || candidateValue.MedianCreditsPerRealMin+1e-9 < targetValue.MedianCreditsPerRealMin ||
+			candidateValue.ProductiveReturnRate+1e-9 < targetValue.ProductiveReturnRate ||
+			candidateValue.DeathRate > targetValue.DeathRate+1e-9 ||
+			candidateValue.TargetBiomeReachRate+1e-9 < targetValue.TargetBiomeReachRate ||
+			candidateValue.RewardAcquisitionRate+1e-9 < targetValue.RewardAcquisitionRate {
+			return false
+		}
+		if targetValue.TargetBiomeReachRate > 0 && candidateValue.MedianTimeToTargetBiome > targetValue.MedianTimeToTargetBiome+1e-9 {
+			return false
+		}
+		if targetValue.RewardAcquisitionRate > 0 && candidateValue.MedianTimeToFirstResource > targetValue.MedianTimeToFirstResource+1e-9 {
+			return false
+		}
+		incomeThreshold := targetValue.MedianCreditsPerRealMin * 1.05
+		if targetValue.MedianCreditsPerRealMin == 0 {
+			incomeThreshold = 1
+		}
+		if candidateValue.MedianCreditsPerRealMin >= incomeThreshold ||
+			candidateValue.ProductiveReturnRate >= targetValue.ProductiveReturnRate+.05 ||
+			candidateValue.DeathRate <= targetValue.DeathRate-.05 {
+			materialAdvantage = true
+		}
+	}
+	return materialAdvantage
 }
 
 func mean(values []float64) float64 {

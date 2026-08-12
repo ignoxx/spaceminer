@@ -105,6 +105,9 @@ func TestExpeditionReportsAuthoritativeMiningEvidence(t *testing.T) {
 	if outcome.ReturnReason != "cargo_target" || outcome.ReturnQuality != "safe" || outcome.CreditsPerRealMinute <= 0 {
 		t.Fatalf("missing expedition return evidence: %+v", outcome)
 	}
+	if outcome.TargetDecisions == 0 || outcome.AverageVisibleOptions < 1 || outcome.AverageWellMatchedOptions < 1 {
+		t.Fatalf("target-choice richness evidence missing: %+v", outcome)
+	}
 }
 
 func TestCareerReportsUnlockAffordabilityAndExpeditionRhythm(t *testing.T) {
@@ -118,6 +121,51 @@ func TestCareerReportsUnlockAffordabilityAndExpeditionRhythm(t *testing.T) {
 	}
 	if len(career.UnlockedAt) == 0 || len(career.AffordableAt) == 0 || len(career.PurchasedAt) == 0 {
 		t.Fatalf("missing progression milestones: %+v", career)
+	}
+}
+
+func TestCareerCarriesPartialStationRepairIntoNextDeparture(t *testing.T) {
+	engine := testEngine(t)
+	config := engine.config
+	config.StationServiceDuration = 0
+	shortTurnaround, err := Load(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	career, err := shortTurnaround.RunCareer(Explorer, 77, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(career.Events) != 2 || career.Events[0].HullOnReturn <= 0 || career.Events[0].HullOnReturn >= shortTurnaround.ships[career.Events[0].ShipID].MaxHull {
+		t.Fatalf("test career did not return with repairable damage: %+v", career.Events)
+	}
+	want := career.Events[0].HullOnReturn
+	if math.Abs(career.Events[0].HullAfterService-want) > 1e-9 || math.Abs(career.Events[1].StartingHull-want) > 1e-9 {
+		t.Fatalf("partial recovery was reset between expeditions: first=%+v second=%+v want=%v", career.Events[0], career.Events[1], want)
+	}
+	shortSummary := SummarizeCareers([]Career{career}, shortTurnaround.public.Ships)[0]
+	if shortSummary.PartialHullDepartureRate == 0 || shortSummary.PartialPreparedHullRate == 0 {
+		t.Fatalf("career summary hid partial repair: %+v", shortSummary)
+	}
+
+	defaultCareer, err := engine.RunCareer(Explorer, 77, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, full := defaultCareer.Events[1].StartingHull, engine.ships[defaultCareer.Events[1].ShipID].MaxHull; math.Abs(got-full) > 1e-9 {
+		t.Fatalf("default station service did not fully repair: got=%v full=%v events=%+v", got, full, defaultCareer.Events)
+	}
+	if summary := SummarizeCareers([]Career{defaultCareer}, engine.public.Ships)[0]; summary.PartialHullDepartureRate != 0 || summary.PartialPreparedHullRate != 0 {
+		t.Fatalf("default station service unexpectedly left partial hull: %+v", summary)
+	}
+}
+
+func TestReportParametersDeclareTimeBoundaries(t *testing.T) {
+	engine := testEngine(t)
+	parameters := engine.ReportParameters()
+	if parameters.MaxExpeditionSeconds != engine.config.MaxExpeditionDuration.Seconds() ||
+		parameters.StationServiceSeconds != engine.config.StationServiceDuration.Seconds() {
+		t.Fatalf("report omitted simulation time boundaries: %+v", parameters)
 	}
 }
 
@@ -184,6 +232,70 @@ func TestMiningLabSeparatesResistanceEnergyAndHoldLimits(t *testing.T) {
 		if field.BiomeID == "safe_belt" && math.Abs(field.MeanExpectedCreditsPerAsteroid-field.MeanHP) > 1e-9 {
 			t.Fatalf("foundation-only safe belt value drifted from generated HP: %+v", field)
 		}
+	}
+}
+
+func TestContentionLabUsesSharedAuthoritativeAsteroid(t *testing.T) {
+	engine := testEngine(t)
+	report, err := engine.RunContentionLab(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHomogeneous := len(engine.public.Ships) * len(engine.public.Asteroids) * 3
+	wantPairs := len(engine.public.Ships) * (len(engine.public.Ships) - 1) / 2 * len(engine.public.Asteroids)
+	if len(report.Homogeneous) != wantHomogeneous || len(report.MixedPairs) != wantPairs {
+		t.Fatalf("contention matrix incomplete: homogeneous=%d/%d mixed=%d/%d", len(report.Homogeneous), wantHomogeneous, len(report.MixedPairs), wantPairs)
+	}
+	var solo, group *ContentionMatchup
+	for index := range report.Homogeneous {
+		matchup := &report.Homogeneous[index]
+		if matchup.ShipIDs[0] != "starter" || matchup.TemplateID != "prototype-fragile-static" {
+			continue
+		}
+		switch matchup.MinerCount {
+		case 1:
+			solo = matchup
+		case 4:
+			group = matchup
+		}
+	}
+	if solo == nil || group == nil || solo.DepletionRate != 1 || group.DepletionRate != 1 {
+		t.Fatalf("starter contention evidence missing: solo=%+v group=%+v", solo, group)
+	}
+	if group.SpeedupVersusSolo <= 3 || group.ParallelEfficiency <= .75 || group.MedianTopMinerShare > .35 {
+		t.Fatalf("shared mining did not scale or distribute plausibly: %+v", *group)
+	}
+	if group.Participants[0].MeanCargoUnits*4 != float64(group.AsteroidHP) {
+		t.Fatalf("shared cargo does not conserve asteroid HP: %+v", *group)
+	}
+}
+
+func TestSensitivityComparisonUsesPairedOutcomeEvidence(t *testing.T) {
+	baseline := []Outcome{
+		{Scenario: Scenario{ShipID: "a", BiomeID: "belt", Policy: Cautious, Seed: 1}, Completed: true, ReachedTargetBiome: true, CreditsReturned: 10, CreditsPerRealMinute: 10, TotalExpeditionSeconds: 60},
+		{Scenario: Scenario{ShipID: "a", BiomeID: "belt", Policy: Cautious, Seed: 2}, Died: true, CreditsPerRealMinute: 0, TotalExpeditionSeconds: 60},
+	}
+	variant := []Outcome{
+		{Scenario: baseline[0].Scenario, Completed: true, ReachedTargetBiome: true, CreditsReturned: 20, CreditsPerRealMinute: 20, TotalExpeditionSeconds: 54},
+		{Scenario: baseline[1].Scenario, Completed: true, ReachedTargetBiome: true, CreditsReturned: 20, CreditsPerRealMinute: 20, TotalExpeditionSeconds: 54},
+	}
+	report := CompareSensitivityVariant("test", "paired", ReportParameters{}, baseline, variant)
+	if report.Evidence.MeanCreditsPerMinute != 20 || report.Delta.MeanCreditsPerMinutePercent != 300 || report.Delta.DeathRatePoints != -50 || report.Delta.ProductiveReturnRatePoints != 50 {
+		t.Fatalf("paired sensitivity deltas are incorrect: %+v", report)
+	}
+	if len(report.Hotspots) != 1 || report.Hotspots[0].ProductiveRatePoints != 50 {
+		t.Fatalf("scenario hotspot missing: %+v", report.Hotspots)
+	}
+}
+
+func TestShipPerformanceFlagsEmpiricalDominance(t *testing.T) {
+	summaries := []Summary{
+		{ShipID: "a", BiomeID: "belt", Policy: Cautious, MedianCreditsPerRealMin: 20, ProductiveReturnRate: 1},
+		{ShipID: "b", BiomeID: "belt", Policy: Cautious, MedianCreditsPerRealMin: 10, ProductiveReturnRate: .8, DeathRate: .1},
+	}
+	report := SummarizeShipPerformance(summaries)
+	if len(report) != 2 || !slices.Contains(report[1].DominatedBy, "a") || len(report[0].DominatedBy) != 0 {
+		t.Fatalf("dominance warning incorrect: %+v", report)
 	}
 }
 

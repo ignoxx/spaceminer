@@ -37,6 +37,9 @@ type CareerSummary struct {
 	MedianShipsOwned          float64                        `json:"median_ships_owned"`
 	MedianDiscoveries         float64                        `json:"median_discoveries"`
 	MedianAchievements        float64                        `json:"median_achievements"`
+	PartialHullDepartureRate  float64                        `json:"partial_hull_departure_rate"`
+	PartialPreparedHullRate   float64                        `json:"partial_prepared_hull_rate"`
+	MedianStartingHullPercent float64                        `json:"median_starting_hull_percent"`
 	ShipMilestones            []CareerShipMilestoneSummary   `json:"ship_milestones"`
 	ShipUsage                 []CareerShipUsage              `json:"ship_usage"`
 	BiomeAttempts             []CareerBiomeAttempt           `json:"biome_attempts"`
@@ -105,7 +108,12 @@ func SummarizeCareers(careers []Career, ships []gamecontent.Ship) []CareerSummar
 		values := groups[policy]
 		summary := CareerSummary{Policy: policy, Runs: len(values)}
 		var wall, lifetime, trips, duration, earlyIncome, lateIncome, incomeGrowth, owned, discoveries, achievements []float64
-		var deaths, recoveries, losses, totalExpeditions int
+		var deaths, recoveries, losses, totalExpeditions, partialDepartures, partialPrepared int
+		shipMaximums := make(map[string]float64, len(ships))
+		for _, ship := range ships {
+			shipMaximums[ship.ID] = ship.MaxHull
+		}
+		var startingHullPercent []float64
 		for _, career := range values {
 			wall = append(wall, career.WallSeconds/60)
 			lifetime = append(lifetime, float64(career.Lifetime))
@@ -123,6 +131,17 @@ func SummarizeCareers(careers []Career, ships []gamecontent.Ship) []CareerSummar
 			recoveries += int(career.InsuranceRecoveries)
 			losses += int(career.ShipsLost)
 			totalExpeditions += len(career.Events)
+			for _, event := range career.Events {
+				if maximum := shipMaximums[event.ShipID]; maximum > 0 {
+					startingHullPercent = append(startingHullPercent, event.StartingHull/maximum*100)
+					if event.StartingHull < maximum-1e-9 {
+						partialDepartures++
+					}
+				}
+				if maximum := shipMaximums[event.PreparedShipID]; maximum > 0 && event.HullAfterService < maximum-1e-9 {
+					partialPrepared++
+				}
+			}
 		}
 		if len(values) > 0 {
 			summary.ExpeditionsPerRun = totalExpeditions / len(values)
@@ -132,7 +151,10 @@ func SummarizeCareers(careers []Career, ships []gamecontent.Ship) []CareerSummar
 		summary.MedianLifetimeCredits, summary.P10LifetimeCredits, summary.P90LifetimeCredits = quantile(lifetime, .5), quantile(lifetime, .1), quantile(lifetime, .9)
 		if totalExpeditions > 0 {
 			summary.DeathRatePerExpedition = float64(deaths) / float64(totalExpeditions)
+			summary.PartialHullDepartureRate = float64(partialDepartures) / float64(totalExpeditions)
+			summary.PartialPreparedHullRate = float64(partialPrepared) / float64(totalExpeditions)
 		}
+		summary.MedianStartingHullPercent = quantile(startingHullPercent, .5)
 		if deaths > 0 {
 			summary.RecoveryRatePerDeath = float64(recoveries) / float64(deaths)
 			summary.ShipLossRatePerDeath = float64(losses) / float64(deaths)

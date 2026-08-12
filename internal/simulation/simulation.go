@@ -89,6 +89,9 @@ func Load(config Config) (*Engine, error) {
 		config.ShipSpeedScale <= 0 || config.CargoCapacityScale <= 0 || config.EnergyDrainScale <= 0 || config.EnergyRegenerationScale <= 0 {
 		return nil, fmt.Errorf("simulation step, maximum expedition duration, and hypothesis scales must be positive")
 	}
+	if config.StationServiceDuration < 0 {
+		return nil, fmt.Errorf("station service duration must not be negative")
+	}
 	if _, ok := pilotTimings[config.PilotProfile]; !ok {
 		return nil, fmt.Errorf("unknown pilot profile %q", config.PilotProfile)
 	}
@@ -123,77 +126,88 @@ type Scenario struct {
 }
 
 type Outcome struct {
-	Scenario                  Scenario          `json:"scenario"`
-	Completed                 bool              `json:"completed"`
-	Died                      bool              `json:"died"`
-	TimedOut                  bool              `json:"timed_out"`
-	GameSeconds               float64           `json:"game_seconds"`
-	StationServiceSeconds     float64           `json:"station_service_seconds"`
-	TotalExpeditionSeconds    float64           `json:"total_expedition_seconds"`
-	TravelSeconds             float64           `json:"travel_seconds"`
-	OutboundTravelSeconds     float64           `json:"outbound_travel_seconds"`
-	RepositionTravelSeconds   float64           `json:"reposition_travel_seconds"`
-	ReturnTravelSeconds       float64           `json:"return_travel_seconds"`
-	MiningSeconds             float64           `json:"mining_seconds"`
-	EnergyWaitSeconds         float64           `json:"energy_wait_seconds"`
-	EnergyRecoverySeconds     float64           `json:"energy_recovery_seconds"`
-	EnergyRecoveryTravel      float64           `json:"energy_recovery_travel_seconds"`
-	RadiationSeconds          float64           `json:"radiation_seconds"`
-	Distance                  float64           `json:"distance"`
-	FurthestDistance          float64           `json:"furthest_distance"`
-	HullLost                  float64           `json:"hull_lost"`
-	MinimumHull               float64           `json:"minimum_hull"`
-	ReachedTargetBiome        bool              `json:"reached_target_biome"`
-	TimeToTargetBiome         float64           `json:"time_to_target_biome_seconds"`
-	HullOnTargetBiomeArrival  float64           `json:"hull_on_target_biome_arrival"`
-	HullOnReturn              float64           `json:"hull_on_return"`
-	MinimumSafetyMargin       float64           `json:"minimum_safety_margin_seconds"`
-	CrossedNoReturnBoundary   bool              `json:"crossed_no_return_boundary"`
-	CargoUnits                uint32            `json:"cargo_units"`
-	CargoUnitsExtracted       uint32            `json:"cargo_units_extracted"`
-	CargoUnitsLost            uint32            `json:"cargo_units_lost"`
-	CargoUnitsWasted          uint32            `json:"cargo_units_wasted_full_hold"`
-	Cargo                     map[string]uint32 `json:"cargo"`
-	Extracted                 map[string]uint32 `json:"extracted"`
-	CreditsReturned           uint64            `json:"credits_returned"`
-	GrossCargoValue           uint64            `json:"gross_cargo_value"`
-	CargoValueLost            uint64            `json:"cargo_value_lost"`
-	DistinctDiscoveries       int               `json:"distinct_discoveries"`
-	AsteroidsVisited          int               `json:"asteroids_visited"`
-	AsteroidsDepleted         int               `json:"asteroids_depleted"`
-	AsteroidsAbandoned        int               `json:"asteroids_abandoned"`
-	ExtractionAttempts        uint32            `json:"extraction_attempts"`
-	ExtractionHits            uint32            `json:"extraction_hits"`
-	ExtractionMisses          uint32            `json:"extraction_misses"`
-	LongestMissStreak         uint32            `json:"longest_miss_streak"`
-	AsteroidHPRemoved         uint32            `json:"asteroid_hp_removed"`
-	TimeToFirstResource       float64           `json:"time_to_first_resource_seconds"`
-	SawMineableAsteroid       bool              `json:"saw_mineable_asteroid"`
-	TimeToFirstVisible        float64           `json:"time_to_first_visible_asteroid_seconds"`
-	EnergySpent               float64           `json:"energy_spent"`
-	EnergyStalls              int               `json:"energy_stalls"`
-	EnergyRepositions         int               `json:"energy_repositions"`
-	RewardEvents              int               `json:"reward_events"`
-	AverageRewardInterval     float64           `json:"average_reward_interval_seconds"`
-	MedianRewardInterval      float64           `json:"median_reward_interval_seconds"`
-	LongestRewardGap          float64           `json:"longest_reward_gap_seconds"`
-	LongestMiningDrySpell     float64           `json:"longest_mining_dry_seconds"`
-	DecisionCount             int               `json:"decision_count"`
-	DecisionSeconds           float64           `json:"decision_seconds"`
-	TargetDecisions           int               `json:"target_decisions"`
-	CourseDecisions           int               `json:"course_decisions"`
-	SearchSeconds             float64           `json:"search_seconds"`
-	SearchDistance            float64           `json:"search_distance"`
-	SearchLegs                int               `json:"search_legs"`
-	CargoFillPercent          float64           `json:"cargo_fill_percent"`
-	ReturnReason              string            `json:"return_reason"`
-	ReturnQuality             string            `json:"return_quality"`
-	Asteroids                 []AsteroidOutcome `json:"asteroids"`
-	CargoUnitsPerGameMinute   float64           `json:"cargo_units_per_game_minute"`
-	CargoUnitsPerMiningMinute float64           `json:"cargo_units_per_mining_minute"`
-	CreditsPerRealMinute      float64           `json:"credits_per_real_minute"`
-	TravelToMiningRatio       float64           `json:"travel_to_mining_ratio"`
-	NonProductiveShare        float64           `json:"non_productive_time_share"`
+	Scenario                   Scenario          `json:"scenario"`
+	Completed                  bool              `json:"completed"`
+	Died                       bool              `json:"died"`
+	TimedOut                   bool              `json:"timed_out"`
+	GameSeconds                float64           `json:"game_seconds"`
+	StationServiceSeconds      float64           `json:"station_service_seconds"`
+	TotalExpeditionSeconds     float64           `json:"total_expedition_seconds"`
+	TravelSeconds              float64           `json:"travel_seconds"`
+	OutboundTravelSeconds      float64           `json:"outbound_travel_seconds"`
+	RepositionTravelSeconds    float64           `json:"reposition_travel_seconds"`
+	ReturnTravelSeconds        float64           `json:"return_travel_seconds"`
+	MiningSeconds              float64           `json:"mining_seconds"`
+	EnergyWaitSeconds          float64           `json:"energy_wait_seconds"`
+	EnergyRecoverySeconds      float64           `json:"energy_recovery_seconds"`
+	EnergyRecoveryTravel       float64           `json:"energy_recovery_travel_seconds"`
+	RadiationSeconds           float64           `json:"radiation_seconds"`
+	Distance                   float64           `json:"distance"`
+	FurthestDistance           float64           `json:"furthest_distance"`
+	StartingHull               float64           `json:"starting_hull"`
+	HullAtEnd                  float64           `json:"hull_at_end"`
+	HullLost                   float64           `json:"hull_lost"`
+	MinimumHull                float64           `json:"minimum_hull"`
+	ReachedTargetBiome         bool              `json:"reached_target_biome"`
+	TimeToTargetBiome          float64           `json:"time_to_target_biome_seconds"`
+	HullOnTargetBiomeArrival   float64           `json:"hull_on_target_biome_arrival"`
+	HullOnReturn               float64           `json:"hull_on_return"`
+	MinimumSafetyMargin        float64           `json:"minimum_safety_margin_seconds"`
+	CrossedNoReturnBoundary    bool              `json:"crossed_no_return_boundary"`
+	CargoUnits                 uint32            `json:"cargo_units"`
+	CargoUnitsExtracted        uint32            `json:"cargo_units_extracted"`
+	CargoUnitsLost             uint32            `json:"cargo_units_lost"`
+	CargoUnitsWasted           uint32            `json:"cargo_units_wasted_full_hold"`
+	AsteroidHPLeftAtFullHold   uint32            `json:"asteroid_hp_left_when_hold_filled"`
+	AsteroidsLeftAtFullHold    int               `json:"asteroids_left_when_hold_filled"`
+	Cargo                      map[string]uint32 `json:"cargo"`
+	Extracted                  map[string]uint32 `json:"extracted"`
+	CreditsReturned            uint64            `json:"credits_returned"`
+	GrossCargoValue            uint64            `json:"gross_cargo_value"`
+	CargoValueLost             uint64            `json:"cargo_value_lost"`
+	DistinctDiscoveries        int               `json:"distinct_discoveries"`
+	AsteroidsVisited           int               `json:"asteroids_visited"`
+	AsteroidsDepleted          int               `json:"asteroids_depleted"`
+	AsteroidsAbandoned         int               `json:"asteroids_abandoned"`
+	ExtractionAttempts         uint32            `json:"extraction_attempts"`
+	ExtractionHits             uint32            `json:"extraction_hits"`
+	ExtractionMisses           uint32            `json:"extraction_misses"`
+	LongestMissStreak          uint32            `json:"longest_miss_streak"`
+	AsteroidHPRemoved          uint32            `json:"asteroid_hp_removed"`
+	TimeToFirstResource        float64           `json:"time_to_first_resource_seconds"`
+	SawMineableAsteroid        bool              `json:"saw_mineable_asteroid"`
+	TimeToFirstVisible         float64           `json:"time_to_first_visible_asteroid_seconds"`
+	EnergySpent                float64           `json:"energy_spent"`
+	EnergyStalls               int               `json:"energy_stalls"`
+	EnergyRepositions          int               `json:"energy_repositions"`
+	RewardEvents               int               `json:"reward_events"`
+	AverageRewardInterval      float64           `json:"average_reward_interval_seconds"`
+	MedianRewardInterval       float64           `json:"median_reward_interval_seconds"`
+	LongestRewardGap           float64           `json:"longest_reward_gap_seconds"`
+	LongestMiningDrySpell      float64           `json:"longest_mining_dry_seconds"`
+	DecisionCount              int               `json:"decision_count"`
+	DecisionSeconds            float64           `json:"decision_seconds"`
+	TargetDecisions            int               `json:"target_decisions"`
+	CourseDecisions            int               `json:"course_decisions"`
+	VisibleTargetOptions       uint32            `json:"visible_target_options_across_choices"`
+	WellMatchedTargetOptions   uint32            `json:"well_matched_target_options_across_choices"`
+	ChoicesWithAlternatives    int               `json:"target_choices_with_alternatives"`
+	AverageVisibleOptions      float64           `json:"average_visible_target_options"`
+	AverageWellMatchedOptions  float64           `json:"average_well_matched_target_options"`
+	ChoiceWithAlternativesRate float64           `json:"target_choice_with_alternatives_rate"`
+	MeanNearestAlternative     float64           `json:"mean_nearest_alternative_distance"`
+	SearchSeconds              float64           `json:"search_seconds"`
+	SearchDistance             float64           `json:"search_distance"`
+	SearchLegs                 int               `json:"search_legs"`
+	CargoFillPercent           float64           `json:"cargo_fill_percent"`
+	ReturnReason               string            `json:"return_reason"`
+	ReturnQuality              string            `json:"return_quality"`
+	Asteroids                  []AsteroidOutcome `json:"asteroids"`
+	CargoUnitsPerGameMinute    float64           `json:"cargo_units_per_game_minute"`
+	CargoUnitsPerMiningMinute  float64           `json:"cargo_units_per_mining_minute"`
+	CreditsPerRealMinute       float64           `json:"credits_per_real_minute"`
+	TravelToMiningRatio        float64           `json:"travel_to_mining_ratio"`
+	NonProductiveShare         float64           `json:"non_productive_time_share"`
 }
 
 type AsteroidOutcome struct {
@@ -202,6 +216,7 @@ type AsteroidOutcome struct {
 	BiomeID              string  `json:"biome_id"`
 	MaxHP                uint32  `json:"max_hp"`
 	StartingHP           uint32  `json:"starting_hp"`
+	EndingHP             uint32  `json:"ending_hp"`
 	HPRemoved            uint32  `json:"hp_removed"`
 	CargoUnits           uint32  `json:"cargo_units"`
 	Credits              uint64  `json:"credits"`
@@ -215,28 +230,30 @@ type AsteroidOutcome struct {
 }
 
 type runState struct {
-	now, started     time.Time
-	ship             gamecontent.Ship
-	policy           Policy
-	world            worldcells.World
-	biomes           []worldcells.Biome
-	cells            *worldcells.Manager
-	movement         movement.State
-	miner            *mining.Player
-	random           *rand.Rand
-	outcome          Outcome
-	extracted        map[string]uint32
-	campaign         *campaignWorld
-	returning        bool
-	returnRequested  bool
-	visibleRadius    float64
-	targetBiome      gamecontent.Biome
-	searchIndex      int
-	searching        bool
-	startedMining    bool
-	rewardIntervals  []float64
-	lastRewardAt     time.Time
-	miningDrySeconds float64
+	now, started             time.Time
+	ship                     gamecontent.Ship
+	policy                   Policy
+	world                    worldcells.World
+	biomes                   []worldcells.Biome
+	cells                    *worldcells.Manager
+	movement                 movement.State
+	miner                    *mining.Player
+	random                   *rand.Rand
+	outcome                  Outcome
+	extracted                map[string]uint32
+	campaign                 *campaignWorld
+	returning                bool
+	returnRequested          bool
+	visibleRadius            float64
+	targetBiome              gamecontent.Biome
+	searchIndex              int
+	searching                bool
+	startedMining            bool
+	rewardIntervals          []float64
+	lastRewardAt             time.Time
+	miningDrySeconds         float64
+	alternativeDistanceTotal float64
+	alternativeDistanceCount int
 }
 
 var pilotTimings = map[PilotProfile]pilotTiming{
@@ -251,9 +268,11 @@ type campaignAsteroid struct {
 }
 
 type campaignWorld struct {
-	seed      uint64
-	now       time.Time
-	asteroids map[string]campaignAsteroid
+	seed            uint64
+	now             time.Time
+	asteroids       map[string]campaignAsteroid
+	hull            float64
+	hullInitialized bool
 }
 
 func (e *Engine) RunExpedition(scenario Scenario) (Outcome, error) {
@@ -291,18 +310,25 @@ func (e *Engine) runExpedition(scenario Scenario, campaign *campaignWorld) (Outc
 	if campaign != nil && !campaign.now.IsZero() {
 		start = campaign.now
 	}
+	startingHull := ship.MaxHull
+	if campaign != nil && campaign.hullInitialized {
+		// Production owns one physical miner entity per account. Selecting a
+		// different hangar definition changes its maximum hull and clamps the
+		// current absolute value; it does not conjure a fully repaired ship.
+		startingHull = min(campaign.hull, ship.MaxHull)
+	}
 	state := &runState{
 		now: start, started: start, ship: ship, policy: scenario.Policy, world: world, biomes: biomes, cells: cells,
 		movement: movement.State{Position: world.Station, Destination: world.Station, UpdatedAt: start},
 		miner: &mining.Player{
 			Position: world.Station, Cargo: make(map[string]uint32), CargoCapacity: ship.CargoCapacity,
 			Energy: ship.BatteryCapacity, BatteryCapacity: ship.BatteryCapacity, EnergyRegeneration: ship.EnergyRegeneration,
-			Hull: ship.MaxHull, MaxHull: ship.MaxHull, HullRepairPerSecond: ship.MaxHull / ship.HullRepairSeconds,
+			Hull: startingHull, MaxHull: ship.MaxHull, HullRepairPerSecond: ship.MaxHull / ship.HullRepairSeconds,
 			MiningSpeed: ship.MiningSpeed, MiningEnergyPerSecond: ship.MiningEnergyPerSecond,
 			MiningRange: ship.MiningRange, DrillStrength: ship.DrillStrength,
 		},
 		random:    rand.New(rand.NewPCG(scenario.Seed, scenario.Seed^0x9e3779b97f4a7c15)),
-		outcome:   Outcome{Scenario: scenario, MinimumHull: ship.MaxHull, MinimumSafetyMargin: math.Inf(1), Cargo: make(map[string]uint32), Extracted: make(map[string]uint32)},
+		outcome:   Outcome{Scenario: scenario, StartingHull: startingHull, MinimumHull: startingHull, MinimumSafetyMargin: math.Inf(1), Cargo: make(map[string]uint32), Extracted: make(map[string]uint32)},
 		extracted: make(map[string]uint32), campaign: campaign, visibleRadius: serverConfig.Interest.FarRadius,
 		targetBiome: targetBiome, lastRewardAt: start,
 	}
@@ -448,6 +474,14 @@ func (e *Engine) runExpedition(scenario Scenario, campaign *campaignWorld) (Outc
 		if !asteroidEvidence.Depleted && asteroidEvidence.HPRemoved > 0 {
 			asteroidEvidence.Abandoned = true
 			state.outcome.AsteroidsAbandoned++
+		}
+		asteroidEvidence.EndingHP = asteroid.HP
+		if asteroid.HP > 0 && state.miner.CargoUsed >= state.miner.CargoCapacity {
+			// Production caps extraction before rolling loot, so actual cargo
+			// waste is zero. This is the finite deposit value left behind when
+			// capacity—not depletion—ended the visit.
+			state.outcome.AsteroidHPLeftAtFullHold += asteroid.HP
+			state.outcome.AsteroidsLeftAtFullHold++
 		}
 		state.closeMiningDrySpell()
 		state.outcome.Asteroids = append(state.outcome.Asteroids, asteroidEvidence)
@@ -625,6 +659,23 @@ func (e *Engine) chooseAsteroid(state *runState) *mining.Asteroid {
 	})
 	if len(candidates) == 0 {
 		return nil
+	}
+	state.outcome.VisibleTargetOptions += uint32(len(candidates))
+	for _, candidate := range candidates {
+		if min(1, state.ship.DrillStrength/candidate.Resistance) >= .75 {
+			state.outcome.WellMatchedTargetOptions++
+		}
+	}
+	if len(candidates) > 1 {
+		state.outcome.ChoicesWithAlternatives++
+		nearest := math.Inf(1)
+		for _, alternative := range candidates[1:] {
+			nearest = min(nearest, distance(state.movement.Position, alternative.PositionAt(state.now)))
+		}
+		if !math.IsInf(nearest, 1) {
+			state.alternativeDistanceTotal += nearest
+			state.alternativeDistanceCount++
+		}
 	}
 	state.recordVisibleAsteroid()
 	return candidates[0]
@@ -879,7 +930,16 @@ func (e *Engine) finishOutcome(state *runState) Outcome {
 	outcome.GameSeconds = state.now.Sub(state.started).Seconds()
 	outcome.StationServiceSeconds = e.config.StationServiceDuration.Seconds()
 	outcome.TotalExpeditionSeconds = outcome.GameSeconds + outcome.StationServiceSeconds
-	outcome.HullLost = state.ship.MaxHull - state.miner.Hull
+	outcome.HullAtEnd = state.miner.Hull
+	outcome.HullLost = outcome.StartingHull - state.miner.Hull
+	if outcome.TargetDecisions > 0 {
+		outcome.AverageVisibleOptions = float64(outcome.VisibleTargetOptions) / float64(outcome.TargetDecisions)
+		outcome.AverageWellMatchedOptions = float64(outcome.WellMatchedTargetOptions) / float64(outcome.TargetDecisions)
+		outcome.ChoiceWithAlternativesRate = float64(outcome.ChoicesWithAlternatives) / float64(outcome.TargetDecisions)
+	}
+	if state.alternativeDistanceCount > 0 {
+		outcome.MeanNearestAlternative = state.alternativeDistanceTotal / float64(state.alternativeDistanceCount)
+	}
 	if math.IsInf(outcome.MinimumSafetyMargin, 1) {
 		outcome.MinimumSafetyMargin = 0
 	}
@@ -965,6 +1025,7 @@ type CareerEvent struct {
 	NewDiscoveries      []string `json:"new_discoveries"`
 	TotalDiscoveries    int      `json:"total_discoveries"`
 	PurchasedShips      []string `json:"purchased_ships"`
+	PreparedShipID      string   `json:"prepared_ship_id"`
 	GameSeconds         float64  `json:"game_seconds"`
 	StationSeconds      float64  `json:"station_seconds"`
 	CargoUnits          uint32   `json:"cargo_units"`
@@ -974,8 +1035,10 @@ type CareerEvent struct {
 	ReturnReason        string   `json:"return_reason"`
 	BiomeReached        string   `json:"biome_reached"`
 	ReachedTargetBiome  bool     `json:"reached_target_biome"`
+	StartingHull        float64  `json:"starting_hull"`
 	HullOnArrival       float64  `json:"hull_on_arrival"`
 	HullOnReturn        float64  `json:"hull_on_return"`
+	HullAfterService    float64  `json:"hull_after_station_service"`
 }
 
 type CareerMilestone struct {
@@ -1072,6 +1135,8 @@ func (e *Engine) RunCareer(policy Policy, seed uint64, expeditions int) (Career,
 				career.PurchasedAt[shipID] = CareerMilestone{Expedition: expedition, WallMinutes: elapsedWallMinutes}
 			}
 		}
+		nextShipID := e.chooseCareerShip(account, policy)
+		hullAfterService := e.settleCampaignHull(campaign, shipID, nextShipID, outcome, shipRecovered, shipLost)
 		newAchievements = append(newAchievements, progression.Evaluate(&account, e.public.Achievements)...)
 		career.GameSeconds += outcome.GameSeconds
 		career.WallSeconds += outcome.GameSeconds + e.config.StationServiceDuration.Seconds()
@@ -1084,12 +1149,14 @@ func (e *Engine) RunCareer(policy Policy, seed uint64, expeditions int) (Career,
 			ShipRecovered: shipRecovered, ShipLost: shipLost, WasInsured: wasInsured,
 			CreditsEarned: outcome.CreditsReturned, CreditBalance: account.Credits,
 			NewAchievements: uniqueSorted(newAchievements), PurchasedShips: purchased, GameSeconds: outcome.GameSeconds,
+			PreparedShipID: nextShipID,
 			NewDiscoveries: newDiscoveries, TotalDiscoveries: len(account.Discoveries),
 			StationSeconds: e.config.StationServiceDuration.Seconds(), CargoUnits: outcome.CargoUnits,
 			ExtractedCargoUnits: outcome.CargoUnitsExtracted,
 			CargoCapacity:       e.ships[shipID].CargoCapacity, CargoValue: outcome.CreditsReturned,
 			ReturnReason: outcome.ReturnReason, BiomeReached: reachedBiome,
-			ReachedTargetBiome: outcome.ReachedTargetBiome, HullOnArrival: outcome.HullOnTargetBiomeArrival, HullOnReturn: outcome.HullOnReturn,
+			ReachedTargetBiome: outcome.ReachedTargetBiome, StartingHull: outcome.StartingHull,
+			HullOnArrival: outcome.HullOnTargetBiomeArrival, HullOnReturn: outcome.HullOnReturn, HullAfterService: hullAfterService,
 		})
 	}
 	career.Credits, career.Lifetime, career.Deaths = account.Credits, account.LifetimeScore, account.Statistics.Deaths
@@ -1126,6 +1193,35 @@ func (e *Engine) RunCareer(policy Policy, seed uint64, expeditions int) (Career,
 	}
 	sort.Strings(career.Biomes)
 	return career, nil
+}
+
+// settleCampaignHull mirrors the authoritative station rules: docking fills
+// energy immediately, while hull repair accrues over real docked time. The
+// physical miner state is shared when the player selects a different authored
+// ship, so runExpedition carries this absolute hull value into the next choice.
+func (e *Engine) settleCampaignHull(campaign *campaignWorld, shipID, nextShipID string, outcome Outcome, recovered, lost bool) float64 {
+	ship, nextShip := e.ships[shipID], e.ships[nextShipID]
+	if lost {
+		// Production replaces a lost active ship with a usable docked ship at
+		// full condition. The career policy then selects its next usable hull.
+		campaign.hull, campaign.hullInitialized = nextShip.MaxHull, true
+		return nextShip.MaxHull
+	}
+	hull := outcome.HullAtEnd
+	if recovered {
+		hull = ship.MaxHull * ship.RecoveryHullPercent
+	}
+	// Station actions are modeled at arrival, leaving StationServiceDuration
+	// for the next policy-selected hull to repair before departure. This makes
+	// the duration a real turnaround budget instead of repairing the old hull
+	// and switching at the final instant.
+	hull = min(hull, nextShip.MaxHull)
+	if nextShip.HullRepairSeconds > 0 {
+		hull += nextShip.MaxHull / nextShip.HullRepairSeconds * e.config.StationServiceDuration.Seconds()
+	}
+	hull = min(nextShip.MaxHull, max(0, hull))
+	campaign.hull, campaign.hullInitialized = hull, true
+	return hull
 }
 
 func recordCareerExpedition(account *persistence.Account, outcome Outcome) {

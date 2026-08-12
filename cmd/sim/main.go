@@ -17,7 +17,7 @@ func main() {
 	config := simulation.DefaultConfig()
 	var mode, format, shipFilter, biomeFilter, policyFilter, pilotProfile string
 	var runs, expeditions, workers int
-	flag.StringVar(&mode, "mode", "matrix", "simulation mode: matrix, career, or lab")
+	flag.StringVar(&mode, "mode", "matrix", "simulation mode: matrix, career, lab, contention, or sensitivity")
 	flag.StringVar(&format, "format", "text", "report format: text or json")
 	flag.StringVar(&shipFilter, "ship", "all", "ship ID or all")
 	flag.StringVar(&biomeFilter, "biome", "all", "biome ID or all")
@@ -58,30 +58,75 @@ func main() {
 		runCareers(engine, config, policies, expeditions, runs, workers, format)
 	case "lab":
 		runLab(engine, config, runs, format)
+	case "contention":
+		runContentionLab(engine, config, runs, format)
+	case "sensitivity":
+		runSensitivity(engine, config, shipFilter, biomeFilter, policies, runs, workers, format)
 	default:
 		fatalf("unsupported mode %q", mode)
 	}
 }
 
-func runMatrix(engine *simulation.Engine, config simulation.Config, shipFilter, biomeFilter string, policies []simulation.Policy, runs, workers int, format string) {
-	public := engine.Public()
-	var scenarios []simulation.Scenario
-	for _, ship := range public.Ships {
-		if shipFilter != "all" && ship.ID != shipFilter {
+func runContentionLab(engine *simulation.Engine, config simulation.Config, runs int, format string) {
+	report, err := engine.RunContentionLab(runs)
+	if err != nil {
+		fatalf("run contention lab: %v", err)
+	}
+	if format == "json" {
+		writeJSON(report)
+		return
+	}
+	if format != "text" {
+		fatalf("unsupported format %q", format)
+	}
+	fmt.Printf("seed=%d step=%s runs=%d; %s\n", config.Seed, config.Step, runs, report.OrderModel)
+	fmt.Println("\nFour identical miners on one shared asteroid:")
+	fmt.Printf("%-23s %-27s %5s %8s %8s %8s %8s %8s %8s\n", "SHIP", "TEMPLATE", "DONE", "SECONDS", "SPEEDUP", "PAR.EFF", "TOP SHARE", "GINI", "ZERO")
+	for _, value := range report.Homogeneous {
+		if value.MinerCount != 4 {
 			continue
 		}
-		for _, biome := range public.Biomes {
-			if biomeFilter != "all" && biome.ID != biomeFilter {
-				continue
-			}
-			for _, policy := range policies {
-				for run := 0; run < runs; run++ {
-					scenario := simulation.Scenario{ShipID: ship.ID, BiomeID: biome.ID, Policy: policy, Seed: simulation.ScenarioSeed(config.Seed, ship.ID, biome.ID, policy, run)}
-					scenarios = append(scenarios, scenario)
-				}
-			}
-		}
+		fmt.Printf("%-23s %-27s %4.0f%% %8.1f %8.2f %7.0f%% %7.1f%% %8.3f %7.1f%%\n",
+			value.ShipIDs[0], value.TemplateID, value.DepletionRate*100, value.MedianElapsedSeconds,
+			value.SpeedupVersusSolo, value.ParallelEfficiency*100, value.MedianTopMinerShare*100,
+			value.MeanCargoGini, value.ZeroRewardMinerRate*100)
 	}
+	pairs := append([]simulation.ContentionMatchup(nil), report.MixedPairs...)
+	sort.Slice(pairs, func(i, j int) bool { return contentionSeverity(pairs[i]) > contentionSeverity(pairs[j]) })
+	fmt.Println("\nTwenty mixed-ship matchups with the largest rate-share deviation or exclusion risk:")
+	fmt.Printf("%-23s %-23s %-27s %7s %8s %12s %12s %8s\n", "SHIP A", "SHIP B", "TEMPLATE", "SECONDS", "A SHARE", "A EXPECTED", "B SHARE", "ZERO")
+	for index, value := range pairs {
+		if index == 20 {
+			break
+		}
+		left, right := value.Participants[0], value.Participants[1]
+		fmt.Printf("%-23s %-23s %-27s %7.1f %7.1f%% %11.1f%% %11.1f%% %7.1f%%\n",
+			left.ShipID, right.ShipID, value.TemplateID, value.MedianElapsedSeconds,
+			left.MeanCargoShare*100, left.ExpectedUncontestedShare*100, right.MeanCargoShare*100,
+			value.ZeroRewardMinerRate*100)
+	}
+}
+
+func contentionSeverity(value simulation.ContentionMatchup) float64 {
+	severity := value.ZeroRewardMinerRate * 100
+	for _, participant := range value.Participants {
+		severity += abs(participant.MeanCargoShare-participant.ExpectedUncontestedShare) * 100
+	}
+	if value.DepletionRate < 1 {
+		severity += (1 - value.DepletionRate) * 100
+	}
+	return severity
+}
+
+func abs(value float64) float64 {
+	if value < 0 {
+		return -value
+	}
+	return value
+}
+
+func runMatrix(engine *simulation.Engine, config simulation.Config, shipFilter, biomeFilter string, policies []simulation.Policy, runs, workers int, format string) {
+	scenarios := matrixScenarios(engine, config, shipFilter, biomeFilter, policies, runs)
 	if len(scenarios) == 0 {
 		fatalf("filters selected no matrix scenarios")
 	}
@@ -89,9 +134,11 @@ func runMatrix(engine *simulation.Engine, config simulation.Config, shipFilter, 
 	if err != nil {
 		fatalf("run matrix: %v", err)
 	}
+	summaries := simulation.Summarize(outcomes)
 	report := simulation.MatrixReport{
-		Parameters: engine.ReportParameters(),
-		Summaries:  simulation.Summarize(outcomes), Asteroids: simulation.SummarizeAsteroids(outcomes), Ships: engine.ShipAudits(),
+		Parameters: engine.ReportParameters(), Summaries: summaries,
+		Asteroids: simulation.SummarizeAsteroids(outcomes), Ships: engine.ShipAudits(),
+		ShipPerformance: simulation.SummarizeShipPerformance(summaries),
 	}
 	if format == "json" {
 		report.Outcomes = outcomes
@@ -120,6 +167,12 @@ func runMatrix(engine *simulation.Engine, config simulation.Config, shipFilter, 
 			value.DepletionRate*100, value.AbandonmentRate*100, value.MedianMiningSeconds, value.MedianDepletionTime,
 			value.MedianEnergyWait, value.MedianEnergyStalls, value.MedianHPRemoved, value.MedianCargoUnits, value.MedianCredits)
 	}
+	fmt.Println("\nEmpirical ship niches across selected biome/policy cells:")
+	fmt.Printf("%-23s %5s %9s %9s %8s %8s %8s %8s  %s\n", "SHIP", "CELLS", "CPM P50", "NEAR BEST", "INCOME", "ARRIVAL", "REWARD", "REACH", "DOMINATED BY")
+	for _, value := range report.ShipPerformance {
+		fmt.Printf("%-23s %5d %9.1f %8.1f%% %8d %8d %8d %8d  %s\n", value.ShipID, value.ScenarioCells, value.MedianCreditsPerMinute,
+			value.NearBestIncomeShare*100, value.IncomeWins, value.FastArrivalWins, value.FirstRewardWins, value.ReachWins, strings.Join(value.DominatedBy, ","))
+	}
 	fmt.Println("\nShip and route audit (authored inner-edge round trips):")
 	fmt.Printf("%-23s %5s %5s %5s %5s %5s %5s %5s %5s %-18s %7s\n", "SHIP", "SPEED", "HOLD", "MINE", "DRILL", "RANGE", "BATT", "REGEN", "HULL", "INSURANCE", "INS.COST")
 	for _, ship := range report.Ships {
@@ -132,6 +185,30 @@ func runMatrix(engine *simulation.Engine, config simulation.Config, shipFilter, 
 				route.RoundTripTravelHullDamage, route.Comfortable, route.TravelSurvivableWithoutMining)
 		}
 	}
+}
+
+func matrixScenarios(engine *simulation.Engine, config simulation.Config, shipFilter, biomeFilter string, policies []simulation.Policy, runs int) []simulation.Scenario {
+	public := engine.Public()
+	var scenarios []simulation.Scenario
+	for _, ship := range public.Ships {
+		if shipFilter != "all" && ship.ID != shipFilter {
+			continue
+		}
+		for _, biome := range public.Biomes {
+			if biomeFilter != "all" && biome.ID != biomeFilter {
+				continue
+			}
+			for _, policy := range policies {
+				for run := 0; run < runs; run++ {
+					scenarios = append(scenarios, simulation.Scenario{
+						ShipID: ship.ID, BiomeID: biome.ID, Policy: policy,
+						Seed: simulation.ScenarioSeed(config.Seed, ship.ID, biome.ID, policy, run),
+					})
+				}
+			}
+		}
+	}
+	return scenarios
 }
 
 func runCareers(engine *simulation.Engine, config simulation.Config, policies []simulation.Policy, expeditions, runs, workers int, format string) {
@@ -186,10 +263,10 @@ func runCareers(engine *simulation.Engine, config simulation.Config, policies []
 		fatalf("unsupported format %q", format)
 	}
 	for _, summary := range report.Summaries {
-		fmt.Printf("\n%s — %d careers × %d expeditions; median %.1f wall min, %.0f lifetime credits (p10 %.0f / p90 %.0f), death %.1f%%, %.1f trips/hour, %.1f ships, income %.1f→%.1f cr/min\n",
+		fmt.Printf("\n%s — %d careers × %d expeditions; median %.1f wall min, %.0f lifetime credits (p10 %.0f / p90 %.0f), death %.1f%%, partial hull %.1f%%, %.1f trips/hour, %.1f ships, income %.1f→%.1f cr/min\n",
 			strings.ToUpper(string(summary.Policy)), summary.Runs, summary.ExpeditionsPerRun, summary.MedianWallMinutes,
 			summary.MedianLifetimeCredits, summary.P10LifetimeCredits, summary.P90LifetimeCredits,
-			summary.DeathRatePerExpedition*100, summary.MedianStationTripsPerHour, summary.MedianShipsOwned,
+			summary.DeathRatePerExpedition*100, summary.PartialHullDepartureRate*100, summary.MedianStationTripsPerHour, summary.MedianShipsOwned,
 			summary.MedianEarlyCreditsPerMin, summary.MedianLateCreditsPerMin)
 		for _, milestone := range summary.ShipMilestones {
 			if milestone.UnlockRate > 0 || milestone.PurchaseRate > 0 {
@@ -229,6 +306,86 @@ func runLab(engine *simulation.Engine, config simulation.Config, runs int, forma
 		fmt.Printf("%-20s %7.1f %12.1f %7.1f%% %8.1f %11.1f %11.0f %12.0f\n",
 			value.BiomeID, value.MeanAsteroidsPerCell, value.MeanVisibleAsteroids, value.OrbitalRate*100,
 			value.MeanHP, value.MeanResistance, value.MeanNearestNeighbor, value.MeanExpectedCreditsPerAsteroid)
+	}
+}
+
+type sensitivityVariant struct {
+	name, hypothesis string
+	config           simulation.Config
+}
+
+func runSensitivity(engine *simulation.Engine, config simulation.Config, shipFilter, biomeFilter string, policies []simulation.Policy, runs, workers int, format string) {
+	scenarios := matrixScenarios(engine, config, shipFilter, biomeFilter, policies, runs)
+	if len(scenarios) == 0 {
+		fatalf("filters selected no sensitivity scenarios")
+	}
+	baseline, err := runExpeditionsParallel(engine, scenarios, workers)
+	if err != nil {
+		fatalf("run sensitivity baseline: %v", err)
+	}
+	report := simulation.NewSensitivityReport(engine.ReportParameters(), runs, baseline)
+	for _, experiment := range sensitivityVariants(config) {
+		variantEngine, loadErr := simulation.Load(experiment.config)
+		if loadErr != nil {
+			fatalf("load sensitivity variant %s: %v", experiment.name, loadErr)
+		}
+		outcomes, runErr := runExpeditionsParallel(variantEngine, scenarios, workers)
+		if runErr != nil {
+			fatalf("run sensitivity variant %s: %v", experiment.name, runErr)
+		}
+		report.Variants = append(report.Variants, simulation.CompareSensitivityVariant(
+			experiment.name, experiment.hypothesis, variantEngine.ReportParameters(), baseline, outcomes,
+		))
+	}
+	if format == "json" {
+		writeJSON(report)
+		return
+	}
+	if format != "text" {
+		fatalf("unsupported format %q", format)
+	}
+	fmt.Printf("Paired sensitivity: %d cells × %d seeds = %d baseline outcomes\n", report.ScenarioCount, report.RunsPerScenario, report.Baseline.Runs)
+	fmt.Printf("baseline mean/median income %.1f/%.1f cr/min, productive %.1f%%, death %.1f%%, expedition %.1fs, stationary energy wait %.2fs\n\n",
+		report.Baseline.MeanCreditsPerMinute, report.Baseline.MedianCreditsPerMinute,
+		report.Baseline.ProductiveReturnRate*100, report.Baseline.DeathRate*100,
+		report.Baseline.MeanExpeditionSeconds, report.Baseline.MeanStationaryEnergyWait)
+	fmt.Printf("%-22s %9s %9s %10s %9s %9s %9s %9s\n", "VARIANT", "CPM", "CPM DELTA", "PRODUCT", "DEATH", "DURATION", "TRAVEL", "WAIT")
+	for _, value := range report.Variants {
+		fmt.Printf("%-22s %9.1f %+8.1f%% %+9.1fpp %+8.1fpp %+8.1f%% %+8.1f%% %+8.2fs\n",
+			value.Name, value.Evidence.MeanCreditsPerMinute, value.Delta.MeanCreditsPerMinutePercent,
+			value.Delta.ProductiveReturnRatePoints, value.Delta.DeathRatePoints,
+			value.Delta.MeanExpeditionSecondsPercent, value.Delta.MeanTravelSecondsPercent,
+			value.Delta.StationaryEnergyWaitSeconds)
+		for index, hotspot := range value.Hotspots {
+			if index == 3 {
+				break
+			}
+			fmt.Printf("  %-20s %-18s %-13s CPM %+7.1f%% product %+6.1fpp death %+6.1fpp duration %+7.1f%%\n",
+				hotspot.ShipID, hotspot.BiomeID, hotspot.Policy, hotspot.CreditsPerMinutePercent,
+				hotspot.ProductiveRatePoints, hotspot.DeathRatePoints, hotspot.ExpeditionSecondsPercent)
+		}
+	}
+}
+
+func sensitivityVariants(base simulation.Config) []sensitivityVariant {
+	variant := func(name, hypothesis string, mutate func(*simulation.Config)) sensitivityVariant {
+		config := base
+		mutate(&config)
+		return sensitivityVariant{name: name, hypothesis: hypothesis, config: config}
+	}
+	return []sensitivityVariant{
+		variant("speed_-10pct", "Slower flight tests travel and radiation fragility.", func(c *simulation.Config) { c.ShipSpeedScale *= .9 }),
+		variant("speed_+10pct", "Faster flight tests whether travel suppresses the core mining loop.", func(c *simulation.Config) { c.ShipSpeedScale *= 1.1 }),
+		variant("cargo_-20pct", "Smaller holds expose station-trip and large-asteroid pressure.", func(c *simulation.Config) { c.CargoCapacityScale *= .8 }),
+		variant("cargo_+20pct", "Larger holds test expedition extension and income response.", func(c *simulation.Config) { c.CargoCapacityScale *= 1.2 }),
+		variant("mining_-10pct", "Lower extraction speed tests resistance and energy compounding.", func(c *simulation.Config) { c.MiningSpeedScale *= .9 }),
+		variant("mining_+10pct", "Higher extraction speed tests whether mining pace dominates travel.", func(c *simulation.Config) { c.MiningSpeedScale *= 1.1 }),
+		variant("drain_-20pct", "Lower mining drain tests the value of energy efficiency.", func(c *simulation.Config) { c.EnergyDrainScale *= .8 }),
+		variant("drain_+20pct", "Higher mining drain tests downtime and forced-reposition fragility.", func(c *simulation.Config) { c.EnergyDrainScale *= 1.2 }),
+		variant("regen_-20pct", "Lower regeneration tests recovery-window dependence.", func(c *simulation.Config) { c.EnergyRegenerationScale *= .8 }),
+		variant("regen_+20pct", "Higher regeneration tests whether travel already erases energy pressure.", func(c *simulation.Config) { c.EnergyRegenerationScale *= 1.2 }),
+		variant("radiation_-15pct", "Lower radiation tests whether underprepared temptation becomes broadly safe.", func(c *simulation.Config) { c.RadiationDamageScale *= .85 }),
+		variant("radiation_+15pct", "Higher radiation tests return-margin and death-rate fragility.", func(c *simulation.Config) { c.RadiationDamageScale *= 1.15 }),
 	}
 }
 

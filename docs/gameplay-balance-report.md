@@ -2,9 +2,9 @@
 
 Status: tuning implementation and simulator evidence, 2026-08-12. The final
 second-pass evidence is 16,800 expeditions (every ship, biome, and policy over
-30 deterministic seeds), 210 independent 40-expedition careers, and 1,000
-seeds for every isolated ship/asteroid, family/size value experiment, and
-production-generated biome field.
+30 deterministic seeds), 210 independent 40-expedition careers, 200 samples
+per isolated ship/asteroid case, and 1,000 seeds per shared-asteroid matchup,
+family/size value experiment, and production-generated biome field.
 
 This report separates measured production behavior, hypotheses, and unresolved
 design. Baseline raw results used the unmodified `main` content at commit
@@ -49,7 +49,7 @@ drills lose rate rather than encountering a lock. Effective HP/second is:
 | Horizon Surveyor | 3.80 | 3.80 | 2.38 | 1.36 |
 | Ion Runner | 2.80 | 1.96 | 1.23 | 0.70 |
 | Freight Mule | 4.20 | 4.20 | 3.68 | 2.10 |
-| Citadel Barge | 3.60 | 3.60 | 3.60 | 2.06 |
+| Citadel Barge | 3.20 | 3.20 | 3.20 | 1.83 |
 | Ember Bore | 7.00 | 7.00 | 7.00 | 7.00 |
 | Ember Cutter | 8.50 | 8.50 | 8.50 | 8.50 |
 | Void Lance | 9.50 | 9.50 | 9.50 | 9.50 |
@@ -57,10 +57,12 @@ drills lose rate rather than encountering a lock. Effective HP/second is:
 Resistance is mechanically substantial: an Ion Runner falls to 25% of its
 base rate on R28, Prospector to 29%, and Kestrel to 29%; the three deep drills
 remain at full rate. Drill strength is therefore distinct from mining speed:
-Foundry beats Citadel on low-resistance rock, while Citadel overtakes it on R16
-and R28. The legibility problem is real, but the underlying choice is not too
-small. Presentation should communicate effective rate/poor matchup rather than
-exposing hidden loot odds.
+After the identity correction, Foundry narrowly beats Citadel across these
+categories; Citadel's higher drill keeps the R28 gap to 1.93 versus 1.83 even
+though Foundry has 41% more base mining speed. Citadel is an endurance ship,
+not a hidden drill upgrade. The legibility problem is real, but the underlying
+choice is not too small. Presentation should communicate effective rate/poor
+matchup rather than exposing hidden loot odds.
 
 ## Isolated size, resistance, and hold evidence
 
@@ -77,7 +79,7 @@ return, not a fictional 180-CU hold.
 | Horizon Surveyor | 6.4s | 10.6s | 48.2s | 171.8s | 26.6s / 0s | 144 |
 | Ion Runner | 8.6s | 20.5s | 90.3s | 305.4s | 45.8s / 0s | 148 |
 | Freight Mule | 5.8s | 9.6s | 27.3s | 113.0s | 91.9s / 20.3s | 30 |
-| Citadel Barge | 6.7s | 11.2s | 27.8s | 116.7s | 116.7s / 29.1s | 0 |
+| Citadel Barge | 7.5s | 12.5s | 31.3s | 166.7s | 110.1s / 38.8s | 50 |
 | Ember Bore | 3.5s | 5.8s | 14.3s | 35.3s | 8.6s / 0s | 120 |
 | Ember Cutter | 2.9s | 4.8s | 11.8s | 34.1s | 5.7s / 0s | 132 |
 | Void Lance | 2.6s | 4.3s | 10.6s | 19.0s | 7.6s / 0s | 108 |
@@ -85,8 +87,11 @@ return, not a fictional 180-CU hold.
 Small deposits remain 2.6–8.6 seconds and therefore preserve rapid positive
 reinforcement. Medium deposits distinguish weak drills (48–90 seconds) from
 specialists (11–14 seconds). Large deposits either fill a specialist's compact
-hold quickly or create a 92–117 second hauler commitment. Citadel is the only
-ship that can deplete the 180 HP deposit in one hold; Freight leaves 30 HP.
+hold quickly or create a 92–110 second heavy-ship commitment. Freight leaves
+30 HP and Citadel 50 HP; full depletion is now a deliberate revisit or
+multiplayer opportunity rather than one economically dominant ship's routine
+haul. Citadel can still finish the body in 166.7 seconds when given a lab hold,
+exposing seven energy stalls and 67.8 seconds of recovery.
 
 Size changes quantity, never rarity. A 24-HP Crystal-family deposit has 170
 expected credits with a 1,000-seed p10/median/p90 of 109/167/236; the same
@@ -162,8 +167,9 @@ The original 24/40/70/120 HP templates made medium and large deposits resolve
 too quickly for strong drills. This pass retains 24 and 40 HP, increases the
 moving medium template to 100 HP, and the dense large template to 180 HP.
 That makes large deposits a commitment and intentionally means most specialist
-holds fill before depletion; 150–185 CU haulers can finish them, giving cargo
-ships a distinct expedition rhythm.
+holds fill before depletion. Even the 130–150 CU heavy ships leave a remainder
+for another visit or another player, giving cargo ships and group mining
+distinct expedition rhythms.
 
 ## Accepted tuning in this pass
 
@@ -172,10 +178,12 @@ ships a distinct expedition rhythm.
   cautious does so on expedition 4. The baseline purchase was expedition 7–9.
 - Foundry Hauler: speed 80 to 90 and mining drain 5 to 3.
 - Freight Mule: speed 68 to 85 and mining drain 5 to 3.
-- Citadel Barge: speed 52 to 80 and mining drain 6 to 3. At 52, the ship named
-  as an outer-ring lifter could not complete an Eventide round trip inside the
-  30-minute expedition limit. At 80, it can make that commitment while still
-  being far slower than dedicated scouts and couriers.
+- Citadel Barge: speed 52→95, cargo 185→130, mining speed 3.6→3.2, and drain
+  6→4. At 52 it could not complete an Eventide round trip inside the 30-minute
+  limit. The first 95-speed/185-hold hypothesis then won median income in 48 of
+  56 biome/policy cells. The final bulwark keeps the immense 290 hull and
+  radiation-3 reach, but Freight owns the larger/faster hauling case and
+  drilling specialists finish resistant bodies sooner.
 - Eventide Halo radiation: 3 to 4. This gives the Void Lance's resistance 4 a
   real purpose and turns Eventide into an adventurous, damaging destination
   for resistance-3 ships rather than another harmless outer ring.
@@ -210,16 +218,17 @@ The resulting identities remain horizontal:
 - Kestrel and Ion Runner minimize travel but have small holds and weak dense-
   asteroid matchups; Horizon trades some speed for range, battery, and hull.
 - Foundry, Freight, and Citadel extend expedition capacity. Foundry is the
-  near-ring hauler, Freight the radiation-2 armored hauler, and Citadel the
-  slowest but deepest/hardest-to-kill cargo commitment.
+  near-ring hauler, Freight the largest radiation-2 armored hauler, and Citadel
+  the slowest but deepest/hardest-to-kill bulwark.
 - Ember Bore, Ember Cutter, and Void Lance win resistant-rock throughput, but
   their 48–72 CU holds prevent them from replacing haulers. Ember Cutter's
   permanent no-insurance rule makes its high speed a real risk choice.
 
 No tuned ship has every maximum: the fastest ship has 32 cargo and 62 hull;
-the largest hold is still slower with a 3.6 mining rate; the strongest drill
-has only 72 cargo. The starter is intentionally superseded in specific roles,
-but no purchasable ship is a strict upgrade over every other purchasable ship.
+the largest hold has radiation resistance 2; the largest hull has a 3.2 mining
+rate and slowest travel; the strongest drill has only 72 cargo. The starter is
+intentionally superseded in specific roles, but no purchasable ship is a strict
+upgrade over every other purchasable ship.
 
 ## Mining misses: explicit GDC conflict
 
@@ -287,16 +296,20 @@ repositioning are recovery windows, while a pilot who insists on finishing a
 resistant large deposit can still trigger the 25% recovery cycle.
 
 The final 30-seed matrix separates stationary waiting from all time spent
-recovering while locked. Among 11,303 runs that mined, mean stationary wait is
-0.90 seconds, median and p90 are zero, 9.4% stall at least once, and mean total
-locked recovery is 1.40 seconds. Policies reposition on 47.7% of stalled runs
+recovering while locked. Among 11,295 runs that mined, mean stationary wait is
+1.05 seconds, median and p90 are zero, 9.0% stall at least once, and mean total
+locked recovery is 1.56 seconds. Policies reposition on 46.7% of stalled runs
 when another visible deposit exists. Commitment policies remain put. The
 isolated dense-deposit lab shows the important tail obscured by that aggregate:
 the Prospector needs 281.6 seconds including 100.0 seconds waiting to deplete
 180 HP, while the Void Lance needs 19.0 seconds with no wait. With real holds,
 the Prospector fills 40 CU after 52.8 seconds and 12.5 seconds wait; the Lance
 fills 72 CU after 7.6 seconds with none. Energy is therefore a matchup and
-commitment decision without altering the confirmed regeneration rule.
+commitment decision without altering the confirmed regeneration rule. After
+the Citadel identity correction, its 130-CU real hold takes 110.1 seconds with
+38.8 seconds waiting and leaves 50 HP; forcing full depletion takes 166.7
+seconds with 67.8 seconds recovery. Its safety now buys patience rather than
+best-in-roster income.
 
 ## First-hour and expedition pacing
 
@@ -348,7 +361,7 @@ dangerous authored biome, so its deepest comfortable route is shown.
 | Ion Runner | Eventide Halo | 60% | 0% | 18 cr | 53 / 62 | Fastest deep temptation; a narrow hold and narrow escape |
 | Ember Bore | Eventide Halo | 53% | 0% | 40 cr | 111 / 120 | Strong drilling helps only when the search finds a deposit quickly |
 | Ember Cutter | Eventide Halo | 70% | 0% | 335 cr | 96 / 105 | Fast extraction works, but uninsured loss remains the stake |
-| Citadel Barge | Eventide Halo | 77% | 0% | 3,196 cr | 281 / 290 | Huge valuable commitment with almost all hull consumed |
+| Citadel Barge | Eventide Halo | 77% | 0% | 2,599 cr | 264 / 290 | Huge valuable commitment with most hull consumed |
 | Void Lance | Eventide Halo (comfortable) | 80% | 0% | 1,997 cr | 0 / 135 | Resistance 4 creates the only harmless Eventide route |
 
 This is the intended soft-gradient result: the next band is inefficient and
@@ -383,6 +396,25 @@ Ashfall, creating a modest density difference without turning search into hard
 downtime. Safe Belt's 65% small-deposit share drives the median two-target,
 one-depletion opening expedition. Iron's 45% dense share and Ion's 65% orbital
 share now make their stated ship preferences mechanically true.
+
+Target-choice evidence adds the decision layer the raw field counts missed.
+Among expeditions that made at least one target choice:
+
+| Biome | Mean visible options | Mean ≥75%-efficient options | Choices with an alternative | Mean search |
+|---|---:|---:|---:|---:|
+| Safe Belt | 5.06 | 4.69 | 89% | 3.6s |
+| Crystal Reach | 5.21 | 4.34 | 88% | 1.4s |
+| Ember Expanse | 2.61 | 1.74 | 53% | 27.8s |
+| Iron Frontier | 4.47 | 2.64 | 84% | 1.5s |
+| Ion Bloom | 3.46 | 2.81 | 75% | 4.7s |
+| Ashfall Verge | 2.69 | 1.88 | 64% | 9.1s |
+| Verdigris Shoals | 4.36 | 3.50 | 84% | 1.7s |
+| Eventide Halo | 2.05 | 1.58 | 37% | 48.7s |
+
+Safe and Crystal reliably offer a real “which rock?” choice. Eventide and
+Ember more often force commitment to what the pilot can find, while Iron,
+Ion, and Verdigris preserve alternatives with different resistance/motion
+profiles. The 75% label is a reporting threshold, never a mining gate.
 
 In the matched 16,800-expedition before/after matrix, this differentiation did
 not create a broad economy or survival regression: mean duration changed
@@ -425,9 +457,9 @@ progression and raw vertical power:
   Runner around 19–20, and Ember Bore around 31–32 in 80% of careers. Its median
   is six collected ships, ten discoveries, 9,423 lifetime credits, 2.13-minute
   flights, and 25.2 station trips/hour.
-- Cautious careers slow to 8.39-minute flights and 6.9 trips/hour as heavy ships
+- Cautious careers slow to 8.35-minute flights and 7.0 trips/hour as heavy ships
   enter use. Citadel takes 22% of their trips, Ember Bore 21%, Foundry 16%, and
-  no one ship crosses one quarter. Median lifetime income is 27,647 credits and
+  no one ship crosses one quarter. Median lifetime income is 23,051 credits and
   median collection reaches seven ships.
 - Greedy and opportunist pilots now decline unlocked ships that do not improve
   their strategy, save for Foundry (median expedition 30), then pursue Freight.
@@ -441,8 +473,9 @@ progression and raw vertical power:
   one universal ship.
 - Early-versus-late ten-expedition income shows strategy evolution rather than
   universal stat inflation. Progression remains essentially flat at
-  100.9→101.0 credits/minute while buying breadth; cautious rises 65.4→92.9
-  (1.31×) while flights lengthen; selective rises 26.2→44.3 (1.74×). Explorer
+  100.9→101.0 credits/minute while buying breadth; cautious stays near
+  65.4→67.3 (0.92× median per-career ratio) while flights lengthen; selective
+  rises 26.2→44.3 (1.74×). Explorer
   and opportunist rise sharply from deliberately poor starter-era deep probes
   to 51.1 and 184.8 credits/minute respectively. These are policy trajectories,
   not promises that every player converges on the opportunist rate.
@@ -457,16 +490,136 @@ cost and recovery condition for every definition. Absence of normal-policy
 deaths is evidence that policy margins are conservative, not that insurance is
 irrelevant.
 
+## Paired sensitivity and empirical ship niches
+
+Sensitivity mode perturbs one axis while replaying identical deterministic
+ship/biome/policy seeds. A three-seed full-roster screen (1,680 outcomes per
+variant) is intentionally a hotspot finder rather than final tail evidence:
+
+- Ship speed is the strongest time lever. ±10% speed changes mean real-time
+  income by -8.5%/+10.2% and mean expedition duration by +9.3%/-7.3%.
+  This agrees with the human “ship feels slow” report, but the current branch
+  already contains a 9–19% roster-wide speed increase and needs a presentation
+  retest before another global increase.
+- Cargo is the strongest economy lever. ±20% capacity changes mean income by
+  -15.0%/+15.2% and mining time by -19.3%/+18.9%, while total expedition time
+  moves less than 1.2%. Travel still dominates the all-route stress matrix, so
+  capacity mostly determines how much value survives each fixed journey.
+- ±10% mining speed changes global income only -1.6%/+1.6%, even though mining
+  time changes +10.1%/-8.3%. Mining/drill identity matters strongly on the
+  selected deposit, but global economics can hide it behind travel and holds.
+- ±20% drain and regeneration each move global income less than 0.6%.
+  Drain +20% nevertheless adds 0.46 seconds mean stationary wait, 0.67 seconds
+  total locked recovery, and 0.18 stalls per outcome. Energy is a local
+  commitment/feel lever, not a safe broad economy knob.
+- ±15% radiation changes income by +2.4%/-1.9% and productive-return rate by
+  +0.9/-1.7 percentage points in this small screen. The global death delta is
+  below 0.3 points; focused underprepared routes remain the correct validation
+  rather than another blanket radiation adjustment.
+
+The 30-seed empirical niche audit compares all ships in the same 56
+biome/policy cells. It counts income, arrival, first-reward, and reach wins and
+only emits a strict dominance warning when another ship matches every measured
+axis. Before the final Citadel correction, Citadel won income in 48/56 cells
+and was within 5% of best in 52; Ion Runner won fastest arrival in all 56 and
+first reward in 55. No ship strictly dominated another once speed/reward/reach
+were included, but Citadel's economy concentration still violated the spirit
+of horizontal choice.
+
+The matched final Citadel hypothesis reduces its hold 185→130, mining speed
+3.6→3.2, and drain 3→4 while retaining speed 95, 290 hull, and resistance 3.
+Across the same 1,680 Citadel scenarios, mean income falls 180.35→133.86
+credits/minute, productive returns hold at 94.3→94.4%, and deaths change 25→24.
+Income wins redistribute from Citadel/Freight/Void 48/5/3 to 29/24/3: Freight
+owns Safe, Crystal, and Ember hauling; Citadel owns the patient outer-ring
+bulwark case; Void retains its fast Eventide cases. This is an identity
+correction, not a generic nerf to every expedition.
+
+The final full 16,800-outcome matrix confirms that containment: mean duration
+moves only 365.98→364.18 seconds, productive returns 11,133→11,135, and deaths
+900→899. Mean income falls 78.86→74.21 credits/minute because the previous
+Citadel was genuinely overpaying, not because more runs fail. Among runs that
+mine, stationary wait moves 0.90→1.05 seconds and stall incidence
+9.4%→9.0%; the restored drain creates a longer Citadel tail without broad
+energy downtime.
+
+## Shared-asteroid contention
+
+The new contention lab runs one, two, and four identical miners plus every
+mixed two-ship pair against every authored asteroid template. It calls the
+production atomic mining step on one shared finite HP pool and shuffles
+same-tick miner order deterministically to sample the live server's unspecified
+session-map iteration order. Across 1,000 seeds per matchup:
+
+- Four identical miners split every sampled deposit evenly: maximum cargo
+  Gini is zero and no miner receives zero cargo. Where both solo and group
+  cases can fit the whole deposit, mean four-miner parallel efficiency is 97.7%
+  and p10 is 95.8%. There is no scheduler-starvation signal in current content.
+- One Citadel now fills at 130 CU after 110.1 seconds and leaves 50 HP; two
+  Citadels finish the 180 HP body in 68.8 seconds and four finish in 24.7.
+  Splitting the work keeps each battery out of the solo commitment's lock
+  cycles and restores a final depletion beat. That creates a useful multiplayer
+  cooperation benefit without changing the energy rule.
+- Four Prospector holds total 160 CU and therefore stop with 20 HP left on a
+  180 HP dense asteroid; Kestrel, Horizon, and Ion groups are also collectively
+  capacity-limited. Foundry, Freight, Citadel, Ember Bore/Cutter, and Void
+  Lance groups can deplete it. Large bodies therefore remain shared-world
+  commitments rather than guaranteed solo set pieces.
+- No mixed pair produces a zero-reward participant. Maximum top-miner p90
+  share is 85% and maximum cargo Gini is 0.344. The largest deviations from
+  raw resistance-adjusted rate share occur when the faster drill fills its
+  small hold, after which the large-hold partner finishes the body. That is a
+  ship-role interaction, not same-tick order bias.
+- Forty-seven of 225 mixed pairs cannot deplete the 180 HP body because their
+  combined authored holds are smaller than it. The HP persists; production
+  discards no rolled cargo. Expedition reports now distinguish actual cargo
+  waste (zero under the accepted one-HP/one-cargo rule) from deposit HP left
+  when a hold fills.
+
+This lab does not yet model multiple complete policies searching and traveling
+through one persistent crowded field. It validates extraction scaling and
+share behavior, not social coordination or crowd-driven target scarcity.
+
+## Station turnaround fidelity and GDC conflict
+
+Career experiments now carry current production hull state between
+expeditions. Docking fills energy immediately, while hull repairs at the
+authored per-second rate during `-station-service`. The policy sells, purchases,
+and prepares its next ship at arrival, then spends the declared turnaround on
+that hull. Reports record starting, return, prepared-ship, and post-service
+hull, so a short-turnaround hypothesis can no longer receive a hidden full
+repair. All 8,400 final default-service expeditions departed at 100% hull and
+had a fully repaired prepared ship; the zero-service regression test produces
+and reports partial-hull departures instead.
+
+This uncovered a design/implementation conflict. Production owns one live
+miner entity per account and keeps its absolute hull value when the player
+selects a different hangar definition, clamping only if the new maximum is
+lower. A fully repaired 65 HP Kestrel selected into a 78 HP Horizon therefore
+has 65/78 HP until it waits at the station. More seriously, damage on an
+insured recovered ship can carry into another selected ship. The GDC describes
+permanently collected individual ships and specifically says the recovered
+ship has low hull and energy, which implies another docked ship should not
+inherit that damage.
+
+The simulator mirrors production and flags the conflict; it does not invent
+per-ship condition storage. A complete fix needs per-owned-ship hull/energy
+state with persistence and recovery semantics, or an explicit designer ruling
+that hull condition belongs to the account entity. Treating every selection as
+fully repaired would enable switch-away/switch-back recovery and contradict
+the insured-ship rule, so that shortcut is not recommended.
+
 ## Comparable-game principles
 
-- Far Mining keeps its core mining low-friction while flight/positioning remains
-  active, surfaces upgrades at a steady pace, and avoids long reward lulls.
-  Positive player reports repeatedly praise the movement, constant activity,
-  and meaningful upgrade cadence; negative reports call out late start/stop
-  interruption and limited evolution. Spaceminer should borrow the cadence and
-  ship-changing rhythm, not auto-targeting, unlimited cargo, drones, a vertical
-  tech tree, or removal of death. Those would erase its expedition decisions
-  and shared-world identity. This is an inference from the official feature
+- Far Mining's official description says the ship automatically fires at nearby
+  asteroids while the player stays close, then advances through a large
+  technology tree in a deliberately short 2.5–3 hour game. Its useful lesson
+  is low-friction continuity: movement/positioning stays active while rewards
+  and upgrades arrive steadily. Spaceminer should preserve mining intent while
+  in range, make range and pauses unmistakable, and keep ship-changing cadence;
+  it should not copy auto-targeting, unlimited cargo, a vertical tech tree, or
+  removal of death. Those would erase its expedition decisions and
+  shared-world identity. This is an inference from the official feature
   description and player reports, not a copy of its numbers.
   [Far Mining store page](https://store.steampowered.com/app/4685070/Far_Mining/)
   [Far Mining Steam reviews](https://steamcommunity.com/app/4685070/reviews/?browsefilter=toprated)
@@ -509,14 +662,14 @@ Remaining gaps are human: whether an asteroid is visually recognized after it
 is network-visible, target/input errors, selling interaction time, perceived
 speed and scale, multiplayer influence, and the emotional effect of hull and
 insurance risk. Career policies are goal-directed probes, not a forecast of the
-player population. The simulator also has no crowd depletion from other
-players; one career persists its own asteroid depletion, but concurrent miners
-will change search costs in the live shared world.
+player population. The isolated contention lab now measures several miners on
+one shared asteroid, but full expedition policies still do not coexist in one
+crowded field; concurrent depletion will change live search costs.
 
 Default career station service (15 seconds) exceeds every authored full-repair
-duration (maximum 10 seconds), so the published career set correctly starts
-each departure repaired. A shorter experimental station-service flag does not
-yet preserve partial hull repair between simulator runs.
+duration (maximum 10 seconds), and short-turnaround experiments now carry hull
+and repair forward. Current production's account-entity hull behavior across
+ship selection remains the explicit GDC conflict described above.
 
 ## Human playtest checklist
 
