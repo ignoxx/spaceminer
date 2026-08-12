@@ -10,7 +10,9 @@ require (
 	github.com/fsnotify/fsnotify v1.8.0
 	github.com/hajimehoshi/ebiten/v2 v2.9.9
 	github.com/mlange-42/ark v0.8.3
+	github.com/tdewolff/parse/v2 v2.8.16
 	golang.org/x/image v0.31.0
+	golang.org/x/net v0.43.0
 	google.golang.org/protobuf v1.32.0
 	modernc.org/sqlite v1.39.1
 )

@@ -1,0 +1,222 @@
+<!doctype html>
+<html>
+<body>
+  <main id="app" class="app variant-a">
+    <!-- A — sparse edge instruments: the world owns the center. -->
+    <section class="screen screen-a">
+      <header class="top-strip glass">
+        <div class="identity">
+          <span class="eyebrow">WAYFARER // EXPEDITION 041</span>
+          <strong class="place">Crystal Reach</strong>
+        </div>
+        <div class="route-line">
+          <span class="route-dot"></span>
+          <span>Deep Route 7</span>
+          <span class="muted">12,480 GU from station</span>
+        </div>
+        <div class="wallet">
+          <span class="eyebrow">CREDITS</span>
+          <strong>{{credits}}</strong>
+        </div>
+      </header>
+
+      <aside class="vitals-a glass">
+        <div class="section-heading">
+          <span>SHIP STATUS</span><span class="online">NOMINAL</span>
+        </div>
+        <div class="meter-row">
+          <div class="meter-copy"><span>Hull</span><strong>{{hull}}%</strong></div>
+          <progress value="{{hull}}" max="100"></progress>
+        </div>
+        <div class="meter-row">
+          <div class="meter-copy"><span>Energy</span><strong>{{energy}}%</strong></div>
+          <progress class="energy" value="{{energy}}" max="100"></progress>
+        </div>
+        <div class="meter-row">
+          <div class="meter-copy"><span>Radiation</span><strong>{{radiation}}%</strong></div>
+          <progress class="radiation" value="{{radiation}}" max="100"></progress>
+        </div>
+        <div class="capacity">
+          <div><span class="eyebrow">CARGO HOLD</span><strong>{{cargo}} / 24 CU</strong></div>
+          <progress class="cargo" value="{{cargo}}" max="24"></progress>
+        </div>
+      </aside>
+
+      <div class="target-marker">
+        <div class="marker-ring"><span>◇</span></div>
+        <span class="marker-distance">312 GU</span>
+      </div>
+
+      <aside class="target-a glass">
+        <div class="target-kicker"><span>TARGET LOCKED</span><span class="range-ok">IN RANGE</span></div>
+        <div class="target-title"><strong>PRISM VEIN 07</strong><span>Crystal asteroid</span></div>
+        <div class="target-health">
+          <span>Material remaining</span><span>{{asteroid_hp}}%</span>
+        </div>
+        <progress value="{{asteroid_hp}}" max="100"></progress>
+        <div class="target-actions">
+          <button id="mine-a" class="primary" data-action="toggle-mining">{{mining_action}}</button>
+          <button data-action="clear-target">Clear target</button>
+        </div>
+      </aside>
+
+      <aside class="chat-a glass">
+        <div class="section-heading"><span>GLOBAL COMMS</span><span class="muted">38 ONLINE</span></div>
+        <div class="messages">
+          <div class="message"><strong>orionVale</strong><span>Found another crystal belt past 18k east.</span></div>
+          <div class="message self"><strong>you</strong><span>Marking it for the next expedition.</span></div>
+          <div class="message"><strong>mira.codes</strong><span>That Wayfarer still treating you well?</span></div>
+        </div>
+        <div class="composer">
+          <input id="chat-a" type="text" placeholder="Share a discovery…" data-submit="send-chat">
+          <button class="send" data-action="send-chat">Send</button>
+        </div>
+      </aside>
+
+      <div class="notice discovery glass">
+        <span class="notice-glyph">✦</span>
+        <div><span class="eyebrow">NEW DISCOVERY</span><strong>Prismite</strong></div>
+        <span class="notice-value">+ 480 cr</span>
+      </div>
+
+      <nav class="quick-actions">
+        <button data-action="open-map"><span class="key">M</span><span>Map</span></button>
+        <button data-action="open-settings"><span class="key">F10</span><span>Settings</span></button>
+      </nav>
+    </section>
+
+    <!-- B — command deck: deliberate information density in one dock. -->
+    <section class="screen screen-b">
+      <aside class="command-rail glass">
+        <div class="command-brand">
+          <span class="eyebrow">SPACEMINER / WAYFARER</span>
+          <strong>Crystal Reach</strong>
+          <span class="muted">Expedition 041 · 01:28:42</span>
+        </div>
+        <nav class="rail-nav">
+          <button class="selected"><span>01</span><strong>Flight</strong></button>
+          <button data-action="open-map"><span>02</span><strong>Personal map</strong></button>
+          <button><span>03</span><strong>Cargo manifest</strong></button>
+          <button><span>04</span><strong>Global comms</strong></button>
+        </nav>
+        <div class="rail-spacer"></div>
+        <div class="pilot-card">
+          <div class="pilot-avatar">IV</div>
+          <div><strong>ionVale</strong><span class="muted">Deep Collector</span></div>
+          <span class="online-dot"></span>
+        </div>
+      </aside>
+
+      <header class="command-top">
+        <div><span class="eyebrow">ACTIVE BIOME</span><strong>CRYSTAL REACH</strong></div>
+        <div class="command-route"><span>STATION</span><div class="route-track"><i></i></div><span>12,480 GU</span></div>
+        <div class="command-clock"><span>14:32 UTC</span><strong>{{credits}} cr</strong></div>
+      </header>
+
+      <aside class="command-target glass">
+        <div class="scan-visual">
+          <div class="scan-orbit outer"></div><div class="scan-orbit inner"></div><span>◇</span>
+        </div>
+        <div class="target-kicker"><span>SELECTED OBJECT</span><span class="range-ok">312 GU</span></div>
+        <strong class="command-target-name">PRISM VEIN 07</strong>
+        <span class="muted">Crystal asteroid · Resistance 14</span>
+        <div class="target-health"><span>Material integrity</span><span>{{asteroid_hp}}%</span></div>
+        <progress value="{{asteroid_hp}}" max="100"></progress>
+        <button class="primary command-mine" data-action="toggle-mining">{{mining_action}}</button>
+      </aside>
+
+      <footer class="command-dock glass">
+        <section class="dock-vitals">
+          <div class="dock-title"><span class="eyebrow">WAYFARER SYSTEMS</span><span class="online">ALL SYSTEMS STABLE</span></div>
+          <div class="vital-grid">
+            <div><span>Hull</span><strong>{{hull}}</strong><small>%</small><progress value="{{hull}}" max="100"></progress></div>
+            <div><span>Energy</span><strong>{{energy}}</strong><small>%</small><progress class="energy" value="{{energy}}" max="100"></progress></div>
+            <div><span>Radiation</span><strong>{{radiation}}</strong><small>%</small><progress class="radiation" value="{{radiation}}" max="100"></progress></div>
+            <div><span>Cargo</span><strong>{{cargo}}</strong><small>/24</small><progress class="cargo" value="{{cargo}}" max="24"></progress></div>
+          </div>
+        </section>
+        <section class="dock-log">
+          <div class="dock-title"><span class="eyebrow">EXPEDITION FEED</span><button>View all</button></div>
+          <div class="feed-row"><span class="feed-time">14:31</span><span>Prismite added to collection</span><strong>+1 CU</strong></div>
+          <div class="feed-row"><span class="feed-time">14:30</span><span>Mining laser connected</span><strong>312 GU</strong></div>
+          <div class="feed-row"><span class="feed-time">14:26</span><span>Entered Crystal Reach</span><strong>NEW</strong></div>
+        </section>
+        <section class="dock-chat">
+          <div class="dock-title"><span class="eyebrow">GLOBAL COMMS</span><span class="muted">38 ONLINE</span></div>
+          <div class="compact-message"><strong>mira.codes</strong><span>That ship still treating you well?</span></div>
+          <div class="composer"><input id="chat-b" type="text" placeholder="Reply to global chat…" data-submit="send-chat"><button class="send" data-action="send-chat">↗</button></div>
+        </section>
+      </footer>
+    </section>
+
+    <!-- C — field notes: asymmetric, editorial, tactile instrument cards. -->
+    <section class="screen screen-c">
+      <header class="field-header">
+        <div class="field-brand"><span class="brand-mark">SM</span><div><strong>WAYFARER</strong><span>EXPEDITION 041</span></div></div>
+        <div class="field-location"><span class="eyebrow">CURRENT BIOME</span><strong>Crystal Reach</strong><span>12,480 GU · bearing 074°</span></div>
+        <div class="field-meta"><div><span>LOCAL</span><strong>14:32</strong></div><div><span>CREDITS</span><strong>{{credits}}</strong></div></div>
+      </header>
+
+      <nav class="field-tools glass">
+        <button class="selected"><span>⌁</span><small>FLIGHT</small></button>
+        <button data-action="open-map"><span>◇</span><small>MAP</small></button>
+        <button><span>▤</span><small>CARGO</small></button>
+        <button><span>◌</span><small>COMMS</small></button>
+        <div class="tool-spacer"></div>
+        <button data-action="open-settings"><span>⚙</span><small>SETTINGS</small></button>
+      </nav>
+
+      <aside class="field-vitals glass">
+        <span class="eyebrow">FLIGHT CONDITION</span>
+        <div class="field-vital"><div><span>HULL</span><strong>{{hull}}<small>%</small></strong></div><progress value="{{hull}}" max="100"></progress></div>
+        <div class="field-vital"><div><span>ENERGY</span><strong>{{energy}}<small>%</small></strong></div><progress class="energy" value="{{energy}}" max="100"></progress></div>
+        <div class="field-vital danger"><div><span>RADIATION</span><strong>{{radiation}}<small>%</small></strong></div><progress class="radiation" value="{{radiation}}" max="100"></progress></div>
+        <div class="field-cargo"><div><span class="eyebrow">CARGO</span><strong>{{cargo}} / 24 CU</strong></div><progress class="cargo" value="{{cargo}}" max="24"></progress></div>
+      </aside>
+
+      <aside id="field-target" class="field-target glass">
+        <div class="field-number">07</div>
+        <div class="field-target-copy">
+          <span class="eyebrow">TARGET / CRYSTAL ASTEROID</span>
+          <strong>Prism Vein</strong>
+          <div class="field-tags"><span>312 GU</span><span>IN RANGE</span><span>RES. 14</span></div>
+        </div>
+        <div class="field-integrity"><span>Material remaining</span><strong>{{asteroid_hp}}%</strong><progress value="{{asteroid_hp}}" max="100"></progress></div>
+        <button class="primary" data-action="toggle-mining">{{mining_action}}</button>
+      </aside>
+
+      <aside class="field-journal glass">
+        <div class="journal-head"><div><span class="eyebrow">FIELD NOTES</span><strong>Crystal Reach</strong></div><button>•••</button></div>
+        <div class="journal-entry"><span class="journal-time">14:31</span><div><strong>Prismite discovered</strong><span>Collection 18 / 24 · est. value 480 cr</span></div><span class="journal-glyph">✦</span></div>
+        <div class="journal-entry"><span class="journal-time">14:26</span><div><strong>Biome boundary crossed</strong><span>Personal map permanently expanded</span></div><span class="journal-glyph quiet">◇</span></div>
+        <label class="effects-setting"><input id="effects" type="checkbox" checked><span>Environmental effects</span></label>
+      </aside>
+
+      <div class="field-comms glass">
+        <div><strong>mira.codes</strong><span class="muted">That Wayfarer still treating you well?</span></div>
+        <input id="chat-c" type="text" placeholder="Reply to global comms…" data-submit="send-chat">
+        <button class="send" data-action="send-chat">SEND</button>
+      </div>
+    </section>
+
+    <div id="settings-modal" class="modal hidden">
+      <div class="modal-backdrop" data-action="close-settings"></div>
+      <section class="settings-card glass">
+        <header><div><span class="eyebrow">PRESENTATION</span><strong>Interface settings</strong></div><button data-action="close-settings">×</button></header>
+        <label><span><strong>Interface scale</strong><small>Scales layout and controls together</small></span><input type="range" min="75" max="150" step="5" value="100"></label>
+        <label><span><strong>Text size</strong><small>Independent readable type scale</small></span><select value="comfortable"><option value="compact">Compact</option><option value="comfortable" selected>Comfortable</option><option value="large">Large</option></select></label>
+        <label><span><strong>Reduced effects</strong><small>Quieter backgrounds and transitions</small></span><input type="checkbox"></label>
+        <footer><button data-action="close-settings">Cancel</button><button class="primary" data-action="close-settings">Apply changes</button></footer>
+      </section>
+    </div>
+
+    <nav class="prototype-switcher glass">
+      <span class="prototype-label">HTML/CSS UI</span>
+      <button id="variant-a" class="variant-choice" data-action="variant-a"><strong>A</strong><span>Edge instruments</span></button>
+      <button id="variant-b" class="variant-choice" data-action="variant-b"><strong>B</strong><span>Command deck</span></button>
+      <button id="variant-c" class="variant-choice" data-action="variant-c"><strong>C</strong><span>Field notes</span></button>
+      <span class="prototype-status">F2 bounds · F5 reload · {{engine_status}}</span>
+    </nav>
+  </main>
+</body>
+</html>

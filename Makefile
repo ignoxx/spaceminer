@@ -1,9 +1,10 @@
-.PHONY: download build format test vet validate run-server run-client run-two-clients run-two-clients-macos run-showcase run-sim run-bot load-test performance-gate release-server release-smoke run-test
+.PHONY: download build format test vet validate run-server run-client run-two-clients run-two-clients-macos run-showcase run-html-ui run-sim run-bot load-test performance-gate release-server release-smoke run-test
 
 SERVER_ARGS ?=
 CLIENT_ARGS ?=
 CLIENT_ASSETS ?= ./assets
 SHOWCASE_ARGS ?= -assets ./assets
+HTML_UI_ARGS ?=
 BOT_ARGS ?=
 LOAD_LISTEN ?= 127.0.0.1:18080
 LOAD_METRICS_LISTEN ?= 127.0.0.1:18081
@@ -45,6 +46,9 @@ run-two-clients-macos:
 
 run-showcase:
 	@go run ./cmd/showcase $(SHOWCASE_ARGS)
+
+run-html-ui:
+	@go run ./cmd/htmluiprototype $(HTML_UI_ARGS)
 
 run-sim:
 	@go run ./cmd/sim $(SIM_ARGS)
