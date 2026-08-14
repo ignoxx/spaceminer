@@ -58,7 +58,7 @@ func TestAuthoredPlaceholderTrancheExercisesHorizontalProgression(t *testing.T) 
 	if scout.Speed <= starter.Speed || scout.CargoCapacity >= starter.CargoCapacity {
 		t.Fatalf("scout tradeoff is not visible: starter=%+v scout=%+v", starter, scout)
 	}
-	if hauler.CargoCapacity <= starter.CargoCapacity || hauler.Speed >= starter.Speed {
+	if hauler.CargoCapacity <= starter.CargoCapacity || hauler.MiningRange >= starter.MiningRange || hauler.EnergyRegeneration >= starter.EnergyRegeneration {
 		t.Fatalf("hauler tradeoff is not visible: starter=%+v hauler=%+v", starter, hauler)
 	}
 	if deepMiner.DrillStrength <= starter.DrillStrength || deepMiner.RadiationResistance <= starter.RadiationResistance || deepMiner.CargoCapacity >= hauler.CargoCapacity {
@@ -79,6 +79,19 @@ func TestAuthoredPlaceholderTrancheExercisesHorizontalProgression(t *testing.T) 
 	}
 	if minResistance >= starter.DrillStrength || maxResistance <= starter.DrillStrength || maxResistance > deepMiner.DrillStrength {
 		t.Fatalf("asteroid resistance does not exercise both starter inefficiency and deep-miner specialization: min=%g max=%g", minResistance, maxResistance)
+	}
+}
+
+func TestAuthoredShipsMeetPlaytestedMovementComfortFloors(t *testing.T) {
+	snapshot := loadAuthoredContent(t)
+	const minimumSpeed, minimumMiningRange = 120.0, 250.0
+	for _, ship := range snapshot.Public().Ships {
+		if ship.Speed < minimumSpeed {
+			t.Errorf("ship %q speed = %g, below owner-playtested comfort floor %g", ship.ID, ship.Speed, minimumSpeed)
+		}
+		if ship.MiningRange < minimumMiningRange {
+			t.Errorf("ship %q mining range = %g, below owner-playtested comfort floor %g", ship.ID, ship.MiningRange, minimumMiningRange)
+		}
 	}
 }
 

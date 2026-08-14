@@ -44,8 +44,8 @@ make run-sim SIM_ARGS="-mode contention -runs 200"
 ```
 
 Run paired one-axis perturbations around the exact current baseline. This
-tests speed and mining at ±10%, cargo and both energy axes at ±20%, and
-radiation at ±15% with the same scenarios and seeds:
+tests speed and mining at ±10%, mining range, cargo, and both energy axes at
+±20%, and radiation at ±15% with the same scenarios and seeds:
 
 ```sh
 make run-sim SIM_ARGS="-mode sensitivity -runs 30 -format json"
@@ -70,7 +70,11 @@ separately count the asteroid HP left behind when a hold fills so capacity
 pressure is visible without falsely labeling persistent shared-world value as
 destroyed cargo. Target decisions also report visible option count, options at
 least 75% efficient against resistance, selections with an alternative, and
-nearest-alternative distance. The 75% “well matched” threshold is a declared
+nearest-alternative distance. They also report target distance at selection,
+the share selected while already in mining range, and the number, duration,
+and distance of subsequent approach legs. These fields make short-range
+friction visible even when a policy's perfect automatic steering hides its
+human input burden. The 75% “well matched” threshold is a declared
 triage band, not an authored gate; every ship can still mine every asteroid.
 
 Lab mode removes procedural travel, radiation, and policy contamination. Its
@@ -96,9 +100,10 @@ inequality, zero-reward and full-hold rates, and each ship's observed share
 beside the share implied by its resistance-adjusted mining rate. This is an
 isolated fairness/capacity experiment, not a complete multiplayer expedition.
 
-Sensitivity mode runs the baseline and twelve one-axis variants over identical
+Sensitivity mode runs the baseline and fourteen one-axis variants over identical
 ship/biome/policy seeds. It reports global deltas, ship/biome/policy slices,
-the twenty most changed scenario cells, and ship niche/dominance warnings.
+the twenty most changed scenario cells, ship niche/dominance warnings, and
+range effects on target-approach time and initially-in-range selections.
 These variants do not modify authored files. A large delta identifies fragile
 tuning that needs focused simulation and play; it is not itself a tuning
 recommendation.
@@ -109,9 +114,9 @@ a radiation-margin turn. Return quality is a compact evidence label:
 `too_early` (returned empty), `destroyed`, or `timed_out`. These labels describe
 the simulated outcome; they do not prescribe how a human pilot should play.
 
-Use `-radiation-scale` and `-mining-speed-scale` for explicit balance
-hypotheses without editing authored content. Both default to `1`, which always
-means the exact current game values; reports used as a baseline must retain
+Use `-radiation-scale`, `-mining-speed-scale`, and `-mining-range-scale` for
+explicit balance hypotheses without editing authored content. All default to
+`1`, which always means the exact current game values; reports used as a baseline must retain
 those defaults.
 
 Additional hypothesis controls are `-ship-speed-scale`, `-cargo-scale`,
@@ -161,6 +166,16 @@ productive-return rate, survival, biome reach, arrival time, and first-reward
 performance in every selected biome/policy cell with a material advantage
 somewhere. This is a triage warning, not proof that the ship lacks qualitative
 human value.
+
+Matrix and sensitivity reports also include a human-calibrated experience
+audit. The current owner playtest establishes 120 GU/s as the minimum
+comfortable authored speed and 250 GU as the minimum comfortable mining
+range; 175 is labeled advanced, 210 fast, and 250 endgame-fast. Reports show
+seconds per 1,000 GU, seconds to cross a 1,280-GU reference viewport, and
+mining range as a share of a 720-GU reference viewport. These are explicit
+guardrails from direct play, not values inferred from income. A warning means
+an authored or scaled hypothesis crossed a known comfort floor even if its
+economy remains competitive.
 
 Independent matrix and career runs execute in parallel with `-workers`
 (logical CPU count by default) while deterministic output order is preserved.
@@ -218,6 +233,12 @@ and their cost is explicit.
 
 The simulator does not model UI quality, social behavior, rendering, audio,
 network delay, or mistakes beyond policy and selected pilot timing. The
+reference viewport audit is only a unit conversion: it cannot see parallax,
+screen-edge motion, engine trails, camera lookahead, scale, or other cues that
+create perceived speed. Target approaches are perfectly steered by the bot;
+the live client requires the player to judge range and issue movement and
+mining commands. Approach time and leg counts therefore expose possible
+friction but remain a lower bound on human effort. The
 contention lab measures simultaneous extraction from one deposit, but does not
 yet place several full expedition policies in one persistent field; it cannot
 predict crowd-driven search or social coordination. Simulation time remains a

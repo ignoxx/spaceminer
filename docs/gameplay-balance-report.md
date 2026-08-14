@@ -1,6 +1,6 @@
 # MVP gameplay balance report
 
-Status: tuning implementation and simulator evidence, 2026-08-12. The final
+Status: tuning implementation and simulator evidence, updated 2026-08-14. The final
 second-pass evidence is 16,800 expeditions (every ship, biome, and policy over
 30 deterministic seeds), 210 independent 40-expedition careers, 200 samples
 per isolated ship/asteroid case, and 1,000 seeds per shared-asteroid matchup,
@@ -12,6 +12,124 @@ design. Baseline raw results used the unmodified `main` content at commit
 and seven 50-expedition careers. The tuned comparison repeats the same 2,800
 expeditions and career seeds. Five seeds expose structural failures but do not
 estimate rare-event tails; release candidates should still run at least 30.
+
+## Immediate movement and range playtest correction
+
+Direct owner play established a comfort scale the economic simulation had not
+encoded: speeds below 120 GU/s feel unacceptably slow, 120 is a useful starting
+floor, 175 feels advanced, 210 feels fast, and 250 feels appropriately
+endgame-fast. It also established 250 GU as the minimum comfortable mining
+range. These judgments override a favorable income result: extra cargo or
+hull cannot compensate for a ship that feels bad to fly or requires awkwardly
+close mining.
+
+The authored roster now uses these bands:
+
+| Ship | Speed before → now | Range before → now | Preserved identity |
+|---|---:|---:|---|
+| Prospector | 120 → 120 | 350 → 350 | forgiving long-range starter |
+| Citadel Barge | 95 → 130 | 190 → 300 | slowest purchasable bulwark, immense hull |
+| Freight Mule | 100 → 135 | 205 → 300 | largest armored hold |
+| Foundry Hauler | 105 → 145 | 180 → 275 | early large-hold ship |
+| Ember Bore | 115 → 150 | 150 → 250 | accessible resistant-rock specialist |
+| Void Lance | 110 → 165 | 220 → 325 | strongest drill and outer-ring protection |
+| Ember Cutter | 145 → 175 | 175 → 250 | advanced high-risk extraction |
+| Horizon Surveyor | 175 → 175 | 260 → 400 | advanced long-range survey comfort |
+| Kestrel Scout | 210 → 210 | 170 → 275 | fast early explorer |
+| Ion Runner | 250 → 250 | 210 → 300 | endgame-fast fragile courier |
+
+This deliberately bends the earlier numeric ordering while preserving the
+GDC's intent. The GDC describes collectible, horizontal ship progression and
+says there is no perfect ship. The suggestion that each newly unlocked ship
+must always be a little better would instead create a vertical upgrade ladder,
+so it is not adopted. The comfort floor applies to every ship; identities
+remain in cargo, drill/resistance matchup, range above the floor, energy,
+radiation reach, hull, insurance, and speed bands above the floor. In
+particular, “very slow but economically compensated” is no longer treated as a
+healthy horizontal niche.
+
+### Why the simulator missed the problem
+
+- It evaluated speed mainly through trip duration, radiation survival, and
+  credits per minute. A huge hold or hull could compensate mathematically for
+  an unpleasant second-to-second flight experience.
+- It had relative ship rankings but no absolute, human-calibrated comfort
+  floor. A ship could be the “slow hauler” even when its absolute speed was
+  already below what playtesting found acceptable.
+- It automatically steered to 75% of mining range with perfect timing. The
+  live client asks the player to judge range, move, stop, and issue mining, so
+  the bot hid the input and readability cost of short range.
+- It cannot render parallax, screen-edge motion, trails, camera response, or
+  audio. A speed value can be mechanically adequate and still look slow.
+
+The simulator now treats direct play as calibration rather than noise. Every
+matrix and sensitivity report audits the 120-speed and 250-range floors,
+converts speed into seconds per 1,000 GU and seconds per reference screen, and
+records target-selection distance, initially-in-range rate, and every target
+approach's count, time, and distance. Mining range also has a paired ±20%
+sensitivity experiment. These measurements cannot assign a numeric “fun”
+score, but they prevent an economy result from silently overruling known feel.
+
+### Matched simulation evidence
+
+The current and previous rosters were rerun through the newly instrumented
+simulator over the same 16,800 ship/biome/policy/seed cases. This isolates the
+speed and range edits while keeping mining, energy, cargo, radiation, world
+generation, and policy decisions unchanged:
+
+| Measure | Previous roster | Current roster | Change |
+|---|---:|---:|---:|
+| Average expedition | 379.2s | 313.7s | −17.3% |
+| Average travel | 350.5s | 284.8s | −18.8% |
+| Average mining | 12.9s | 13.1s | +1.7% |
+| Average target-approach time | 9.38s | 7.06s | −24.7% |
+| Average approach legs | 1.93 | 1.71 | −11.4% |
+| Target selected while already in range | 2.92% | 3.99% | +1.07 points |
+| Productive returns | 11,135 | 11,241 | +106 |
+| Deaths | 899 | 872 | −27 |
+| Average real-time income | 74.2 cr/min | 91.9 cr/min | +23.9% |
+
+The range result is intentionally interpreted as feel evidence, not only an
+income buff. In a separate paired ±20% sensitivity run, range moved global
+income by less than half a percent while moving approach time by roughly 3.6%.
+An economy-only optimizer would therefore keep undervaluing range. The larger
+24.7% previous-to-current approach improvement comes from combining the
+authored range increases with faster closing speeds. Citadel falls from 23.65
+to 17.18 seconds of approach per expedition, Freight from 11.59 to 8.42, Ember
+Bore from 12.90 to 9.52, and Void Lance from 14.20 to 8.85.
+
+The income rise is large but does not create a single purchasable winner in
+the simulator's dominance audit. Citadel wins 28 of 56 biome/policy income
+cells, Freight 20, and Void Lance 8; no purchasable ship is dominated across
+income, productive returns, survival, reach, arrival, and first reward. The
+starter is mechanically dominated in that audit by several purchased ships,
+but retains its unique unlimited recovery and forgiving 350-GU range. That is
+an expected beginner-safety value which the economic audit does not score.
+
+Thirty-seed, 40-expedition careers show the main pacing tradeoff. Cautious
+median expeditions move from 8.35 to 6.60 minutes and selective from 5.04 to
+4.20, both inside or near the first-hour hypotheses. Greedy, opportunist, and
+progression careers remain shorter at 2.87, 3.15, and 2.12 minutes; faster
+travel raises their station trips per hour. Those policies intentionally favor
+nearby turnover, but the earlier playtest concern that cargo fills too quickly
+remains valid. It should be addressed through cargo/expedition progression,
+not by restoring ships that feel bad to fly.
+
+### Presentation handoff (no presentation code changed here)
+
+At the default 1 pixel/GU scale, 120 crosses a 1,280-GU screen in 10.67 seconds;
+175 takes 7.31 seconds, 210 takes 6.10 seconds, and 250 takes 5.12 seconds. The
+current 0.05-second camera lookahead moves framing by only 6 pixels at speed
+120 and 12.5 pixels at speed 250. The background has parallax layers, but the
+playtest shows they do not provide enough stable near-field optic flow.
+
+Recommended presentation work for the separate UI session is: add sparse,
+high-contrast near-field motes or debris concentrated near screen edges; scale
+trail length, thrust bloom, and engine audio through the 120–250 speed band;
+use smooth camera lookahead around 0.12–0.18 seconds; and retain clear motion
+cues in reduced-effects mode. Avoid camera shake so the relaxed shared-world
+identity remains intact. Mining range and station service range should be
+visible in the world, but that presentation belongs to the UI overhaul.
 
 ## Current authoritative behavior
 
@@ -176,23 +294,26 @@ distinct expedition rhythms.
 - Kestrel Scout price: 250 to 100 credits. Progression, selective, greedy, and
   opportunist careers now unlock, afford, and purchase it on expedition 3;
   cautious does so on expedition 4. The baseline purchase was expedition 7–9.
-- Foundry Hauler: speed 80 to 90 and mining drain 5 to 3.
-- Freight Mule: speed 68 to 85 and mining drain 5 to 3.
-- Citadel Barge: speed 52→95, cargo 185→130, mining speed 3.6→3.2, and drain
-  6→4. At 52 it could not complete an Eventide round trip inside the 30-minute
-  limit. The first 95-speed/185-hold hypothesis then won median income in 48 of
-  56 biome/policy cells. The final bulwark keeps the immense 290 hull and
-  radiation-3 reach, but Freight owns the larger/faster hauling case and
+- Foundry Hauler: speed 80 to 145 and mining drain 5 to 3.
+- Freight Mule: speed 68 to 135 and mining drain 5 to 3.
+- Citadel Barge: speed 52→95→130, cargo 185→130, mining speed 3.6→3.2, and
+  drain 6→4. At 52 it could not complete an Eventide round trip inside the
+  30-minute limit. The first 95-speed/185-hold hypothesis then won median
+  income in 48 of 56 biome/policy cells, but direct play found 95 unacceptably
+  slow regardless of that economy. The current bulwark keeps the immense 290
+  hull and radiation-3 reach, but Freight owns the larger hauling case and
   drilling specialists finish resistant bodies sooner.
 - Eventide Halo radiation: 3 to 4. This gives the Void Lance's resistance 4 a
   real purpose and turns Eventide into an adventurous, damaging destination
   for resistance-3 ships rather than another harmless outer ring.
-- All ship travel speeds increased by 9–19%, preserving role order: Prospector
-  105→120, Kestrel 190→210, Foundry 90→105, Horizon 155→175, Ion Runner
-  230→250, Freight 85→100, Citadel 80→95, Ember Bore 100→115, Ember Cutter
-  125→145, and Void Lance 92→110. A matched 5,600-expedition hypothesis cut
-  mean expedition time 414.7→366.9 seconds and raised real-time income
-  68.3→77.3 credits/minute without materially changing deaths (306→303).
+- The earlier global speed pass moved Prospector 105→120, Kestrel 190→210,
+  Foundry 90→105, Horizon 155→175, Ion Runner 230→250, Freight 85→100,
+  Citadel 80→95, Ember Bore 100→115, Ember Cutter 125→145, and Void Lance
+  92→110. A matched 5,600-expedition hypothesis cut mean expedition time
+  414.7→366.9 seconds and raised real-time income 68.3→77.3 credits/minute
+  without materially changing deaths (306→303), but the later direct playtest
+  proved the relative increase was not enough. The current absolute comfort
+  bands and per-ship values are recorded in the playtest correction above.
 - Harmful-biome damage now distinguishes route risk instead of every unsafe
   ring dealing the same 2.5 hull/second: Crystal 2.0, Ember 2.25, Iron 2.5,
   Ion 2.75, Ashfall 3.0, Verdigris 3.25, and Eventide 1.5. Eventide remains
@@ -295,7 +416,7 @@ and tune drain and expedition behavior. The current pass does that: travel and
 repositioning are recovery windows, while a pilot who insists on finishing a
 resistant large deposit can still trigger the 25% recovery cycle.
 
-The final 30-seed matrix separates stationary waiting from all time spent
+The previous 30-seed matrix separated stationary waiting from all time spent
 recovering while locked. Among 11,295 runs that mined, mean stationary wait is
 1.05 seconds, median and p90 are zero, 9.0% stall at least once, and mean total
 locked recovery is 1.56 seconds. Policies reposition on 46.7% of stalled runs
@@ -310,6 +431,12 @@ the Citadel identity correction, its 130-CU real hold takes 110.1 seconds with
 38.8 seconds waiting and leaves 50 HP; forcing full depletion takes 166.7
 seconds with 67.8 seconds recovery. Its safety now buys patience rather than
 best-in-roster income.
+
+The current speed/range matrix leaves this behavior effectively intact. Among
+11,452 runs that mine, mean stationary wait is 1.08 seconds, 9.6% stall at
+least once, and mean total locked recovery is 1.64 seconds. Faster flight does
+not implement regeneration during mining or erase the intended 25% recovery
+cycle.
 
 ## First-hour and expedition pacing
 
@@ -526,8 +653,9 @@ first reward in 55. No ship strictly dominated another once speed/reward/reach
 were included, but Citadel's economy concentration still violated the spirit
 of horizontal choice.
 
-The matched final Citadel hypothesis reduces its hold 185→130, mining speed
-3.6→3.2, and drain 3→4 while retaining speed 95, 290 hull, and resistance 3.
+At that earlier stage, the matched Citadel identity hypothesis reduced its
+hold 185→130, mining speed 3.6→3.2, and drain 3→4 while retaining speed 95,
+290 hull, and resistance 3.
 Across the same 1,680 Citadel scenarios, mean income falls 180.35→133.86
 credits/minute, productive returns hold at 94.3→94.4%, and deaths change 25→24.
 Income wins redistribute from Citadel/Freight/Void 48/5/3 to 29/24/3: Freight
@@ -535,7 +663,7 @@ owns Safe, Crystal, and Ember hauling; Citadel owns the patient outer-ring
 bulwark case; Void retains its fast Eventide cases. This is an identity
 correction, not a generic nerf to every expedition.
 
-The final full 16,800-outcome matrix confirms that containment: mean duration
+That pass's full 16,800-outcome matrix confirmed the containment: mean duration
 moves only 365.98→364.18 seconds, productive returns 11,133→11,135, and deaths
 900→899. Mean income falls 78.86→74.21 credits/minute because the previous
 Citadel was genuinely overpaying, not because more runs fail. Among runs that

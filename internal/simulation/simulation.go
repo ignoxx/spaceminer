@@ -43,6 +43,7 @@ type Config struct {
 	MaxExpeditionDuration   time.Duration
 	RadiationDamageScale    float64
 	MiningSpeedScale        float64
+	MiningRangeScale        float64
 	ShipSpeedScale          float64
 	CargoCapacityScale      float64
 	EnergyDrainScale        float64
@@ -69,7 +70,7 @@ func DefaultConfig() Config {
 	return Config{
 		ContentRoot: "content/src", AssetRoot: "content/assets",
 		Seed: 0x53504143454d494e, Step: 100 * time.Millisecond,
-		MaxExpeditionDuration: 30 * time.Minute, RadiationDamageScale: 1, MiningSpeedScale: 1,
+		MaxExpeditionDuration: 30 * time.Minute, RadiationDamageScale: 1, MiningSpeedScale: 1, MiningRangeScale: 1,
 		ShipSpeedScale: 1, CargoCapacityScale: 1, EnergyDrainScale: 1, EnergyRegenerationScale: 1,
 		StationServiceDuration: 15 * time.Second, PilotProfile: MechanicalPilot,
 	}
@@ -85,7 +86,7 @@ type Engine struct {
 }
 
 func Load(config Config) (*Engine, error) {
-	if config.Step <= 0 || config.MaxExpeditionDuration <= 0 || config.RadiationDamageScale <= 0 || config.MiningSpeedScale <= 0 ||
+	if config.Step <= 0 || config.MaxExpeditionDuration <= 0 || config.RadiationDamageScale <= 0 || config.MiningSpeedScale <= 0 || config.MiningRangeScale <= 0 ||
 		config.ShipSpeedScale <= 0 || config.CargoCapacityScale <= 0 || config.EnergyDrainScale <= 0 || config.EnergyRegenerationScale <= 0 {
 		return nil, fmt.Errorf("simulation step, maximum expedition duration, and hypothesis scales must be positive")
 	}
@@ -189,6 +190,14 @@ type Outcome struct {
 	DecisionSeconds            float64           `json:"decision_seconds"`
 	TargetDecisions            int               `json:"target_decisions"`
 	CourseDecisions            int               `json:"course_decisions"`
+	TargetSelectionDistance    float64           `json:"target_selection_distance"`
+	AverageSelectionDistance   float64           `json:"average_target_selection_distance"`
+	InRangeTargetSelections    int               `json:"in_range_target_selections"`
+	InRangeTargetSelectionRate float64           `json:"in_range_target_selection_rate"`
+	TargetApproachLegs         int               `json:"target_approach_legs"`
+	TargetApproachSeconds      float64           `json:"target_approach_seconds"`
+	TargetApproachDistance     float64           `json:"target_approach_distance"`
+	AverageApproachSeconds     float64           `json:"average_target_approach_seconds"`
 	VisibleTargetOptions       uint32            `json:"visible_target_options_across_choices"`
 	WellMatchedTargetOptions   uint32            `json:"well_matched_target_options_across_choices"`
 	ChoicesWithAlternatives    int               `json:"target_choices_with_alternatives"`
@@ -368,6 +377,11 @@ func (e *Engine) runExpedition(scenario Scenario, campaign *campaignWorld) (Outc
 		}
 		state.outcome.TargetDecisions++
 		state.outcome.DecisionCount++
+		selectionDistance := distance(state.movement.Position, asteroid.PositionAt(state.now))
+		state.outcome.TargetSelectionDistance += selectionDistance
+		if selectionDistance <= state.ship.MiningRange {
+			state.outcome.InRangeTargetSelections++
+		}
 		e.decisionPause(state, pilotTimings[e.config.PilotProfile].Target)
 		state.outcome.AsteroidsVisited++
 		if !e.approach(state, asteroid) {
@@ -529,6 +543,7 @@ func scaledShip(ship gamecontent.Ship, config Config) gamecontent.Ship {
 	ship.Speed *= config.ShipSpeedScale
 	ship.CargoCapacity = max(1, uint32(math.Round(float64(ship.CargoCapacity)*config.CargoCapacityScale)))
 	ship.MiningSpeed *= config.MiningSpeedScale
+	ship.MiningRange *= config.MiningRangeScale
 	ship.MiningEnergyPerSecond *= config.EnergyDrainScale
 	ship.EnergyRegeneration *= config.EnergyRegenerationScale
 	return ship
@@ -634,9 +649,16 @@ func (e *Engine) approach(state *runState, asteroid *mining.Asteroid) bool {
 		X: state.movement.Position.X + (position.X-state.movement.Position.X)*ratio,
 		Y: state.movement.Position.Y + (position.Y-state.movement.Position.Y)*ratio,
 	}
+	startedTravel, startedDistance := state.outcome.TravelSeconds, state.outcome.Distance
 	if !e.travel(state, destination) {
+		state.outcome.TargetApproachLegs++
+		state.outcome.TargetApproachSeconds += state.outcome.TravelSeconds - startedTravel
+		state.outcome.TargetApproachDistance += state.outcome.Distance - startedDistance
 		return false
 	}
+	state.outcome.TargetApproachLegs++
+	state.outcome.TargetApproachSeconds += state.outcome.TravelSeconds - startedTravel
+	state.outcome.TargetApproachDistance += state.outcome.Distance - startedDistance
 	// Orbital targets can move away during an approach. The mining loop will
 	// recalculate and continue that chase; only a policy-requested turn aborts
 	// the asteroid visit here.
@@ -933,9 +955,14 @@ func (e *Engine) finishOutcome(state *runState) Outcome {
 	outcome.HullAtEnd = state.miner.Hull
 	outcome.HullLost = outcome.StartingHull - state.miner.Hull
 	if outcome.TargetDecisions > 0 {
+		outcome.AverageSelectionDistance = outcome.TargetSelectionDistance / float64(outcome.TargetDecisions)
+		outcome.InRangeTargetSelectionRate = float64(outcome.InRangeTargetSelections) / float64(outcome.TargetDecisions)
 		outcome.AverageVisibleOptions = float64(outcome.VisibleTargetOptions) / float64(outcome.TargetDecisions)
 		outcome.AverageWellMatchedOptions = float64(outcome.WellMatchedTargetOptions) / float64(outcome.TargetDecisions)
 		outcome.ChoiceWithAlternativesRate = float64(outcome.ChoicesWithAlternatives) / float64(outcome.TargetDecisions)
+	}
+	if outcome.TargetApproachLegs > 0 {
+		outcome.AverageApproachSeconds = outcome.TargetApproachSeconds / float64(outcome.TargetApproachLegs)
 	}
 	if state.alternativeDistanceCount > 0 {
 		outcome.MeanNearestAlternative = state.alternativeDistanceTotal / float64(state.alternativeDistanceCount)

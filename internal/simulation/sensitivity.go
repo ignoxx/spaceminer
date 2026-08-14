@@ -11,6 +11,7 @@ import (
 // radiation, and world-generation rules through Engine.RunExpedition.
 type SensitivityReport struct {
 	BaselineParameters ReportParameters           `json:"baseline_parameters"`
+	BaselineExperience ExperienceAudit            `json:"baseline_experience_audit"`
 	RunsPerScenario    int                        `json:"runs_per_scenario"`
 	ScenarioCount      int                        `json:"scenario_count"`
 	Baseline           SensitivityEvidence        `json:"baseline"`
@@ -29,54 +30,63 @@ type SensitivityVariantReport struct {
 	ByPolicy   []SensitivitySlice     `json:"by_policy"`
 	Hotspots   []SensitivityHotspot   `json:"largest_scenario_changes"`
 	Ships      []ShipPerformanceAudit `json:"ship_performance"`
+	Experience ExperienceAudit        `json:"experience_audit"`
 }
 
 type SensitivityEvidence struct {
-	Runs                         int     `json:"runs"`
-	CompletionRate               float64 `json:"completion_rate"`
-	ProductiveReturnRate         float64 `json:"productive_return_rate"`
-	TargetBiomeReachRate         float64 `json:"target_biome_reach_rate"`
-	DeathRate                    float64 `json:"death_rate"`
-	MeanCreditsPerMinute         float64 `json:"mean_credits_per_real_minute"`
-	MedianCreditsPerMinute       float64 `json:"median_credits_per_real_minute"`
-	P10CreditsPerMinute          float64 `json:"p10_credits_per_real_minute"`
-	P90CreditsPerMinute          float64 `json:"p90_credits_per_real_minute"`
-	MeanExpeditionSeconds        float64 `json:"mean_total_expedition_seconds"`
-	MedianExpeditionSeconds      float64 `json:"median_total_expedition_seconds"`
-	P10ExpeditionSeconds         float64 `json:"p10_total_expedition_seconds"`
-	P90ExpeditionSeconds         float64 `json:"p90_total_expedition_seconds"`
-	MeanCredits                  float64 `json:"mean_credits"`
-	MeanCargoFillPercent         float64 `json:"mean_cargo_fill_percent"`
-	MeanTravelSeconds            float64 `json:"mean_travel_seconds"`
-	MeanMiningSeconds            float64 `json:"mean_mining_seconds"`
-	MeanStationaryEnergyWait     float64 `json:"mean_stationary_energy_wait_seconds"`
-	MeanTotalEnergyRecovery      float64 `json:"mean_total_energy_recovery_seconds"`
-	MeanEnergyStalls             float64 `json:"mean_energy_stalls"`
-	MeanHullLost                 float64 `json:"mean_hull_lost"`
-	MeanCargoUnitsLost           float64 `json:"mean_cargo_units_lost"`
-	MeanCargoUnitsWastedFullHold float64 `json:"mean_cargo_units_wasted_full_hold"`
-	MeanAsteroidHPLeftFullHold   float64 `json:"mean_asteroid_hp_left_when_hold_filled"`
+	Runs                           int     `json:"runs"`
+	CompletionRate                 float64 `json:"completion_rate"`
+	ProductiveReturnRate           float64 `json:"productive_return_rate"`
+	TargetBiomeReachRate           float64 `json:"target_biome_reach_rate"`
+	DeathRate                      float64 `json:"death_rate"`
+	MeanCreditsPerMinute           float64 `json:"mean_credits_per_real_minute"`
+	MedianCreditsPerMinute         float64 `json:"median_credits_per_real_minute"`
+	P10CreditsPerMinute            float64 `json:"p10_credits_per_real_minute"`
+	P90CreditsPerMinute            float64 `json:"p90_credits_per_real_minute"`
+	MeanExpeditionSeconds          float64 `json:"mean_total_expedition_seconds"`
+	MedianExpeditionSeconds        float64 `json:"median_total_expedition_seconds"`
+	P10ExpeditionSeconds           float64 `json:"p10_total_expedition_seconds"`
+	P90ExpeditionSeconds           float64 `json:"p90_total_expedition_seconds"`
+	MeanCredits                    float64 `json:"mean_credits"`
+	MeanCargoFillPercent           float64 `json:"mean_cargo_fill_percent"`
+	MeanTravelSeconds              float64 `json:"mean_travel_seconds"`
+	MeanMiningSeconds              float64 `json:"mean_mining_seconds"`
+	MeanStationaryEnergyWait       float64 `json:"mean_stationary_energy_wait_seconds"`
+	MeanTotalEnergyRecovery        float64 `json:"mean_total_energy_recovery_seconds"`
+	MeanEnergyStalls               float64 `json:"mean_energy_stalls"`
+	MeanHullLost                   float64 `json:"mean_hull_lost"`
+	MeanCargoUnitsLost             float64 `json:"mean_cargo_units_lost"`
+	MeanCargoUnitsWastedFullHold   float64 `json:"mean_cargo_units_wasted_full_hold"`
+	MeanAsteroidHPLeftFullHold     float64 `json:"mean_asteroid_hp_left_when_hold_filled"`
+	MeanTargetSelectionDistance    float64 `json:"mean_target_selection_distance"`
+	MeanInRangeTargetSelectionRate float64 `json:"mean_in_range_target_selection_rate"`
+	MeanTargetApproachLegs         float64 `json:"mean_target_approach_legs"`
+	MeanTargetApproachSeconds      float64 `json:"mean_target_approach_seconds"`
 }
 
 type SensitivityDelta struct {
-	CompletionRatePoints          float64 `json:"completion_rate_points"`
-	ProductiveReturnRatePoints    float64 `json:"productive_return_rate_points"`
-	TargetBiomeReachRatePoints    float64 `json:"target_biome_reach_rate_points"`
-	DeathRatePoints               float64 `json:"death_rate_points"`
-	MeanCreditsPerMinutePercent   float64 `json:"mean_credits_per_minute_percent"`
-	MedianCreditsPerMinutePercent float64 `json:"median_credits_per_minute_percent"`
-	MeanExpeditionSecondsPercent  float64 `json:"mean_expedition_seconds_percent"`
-	MeanCreditsPercent            float64 `json:"mean_credits_percent"`
-	MeanCargoFillPercentPoints    float64 `json:"mean_cargo_fill_percent_points"`
-	MeanTravelSecondsPercent      float64 `json:"mean_travel_seconds_percent"`
-	MeanMiningSecondsPercent      float64 `json:"mean_mining_seconds_percent"`
-	StationaryEnergyWaitSeconds   float64 `json:"stationary_energy_wait_seconds"`
-	TotalEnergyRecoverySeconds    float64 `json:"total_energy_recovery_seconds"`
-	MeanEnergyStalls              float64 `json:"mean_energy_stalls"`
-	MeanHullLost                  float64 `json:"mean_hull_lost"`
-	MeanCargoUnitsLost            float64 `json:"mean_cargo_units_lost"`
-	MeanCargoUnitsWastedFullHold  float64 `json:"mean_cargo_units_wasted_full_hold"`
-	MeanAsteroidHPLeftFullHold    float64 `json:"mean_asteroid_hp_left_when_hold_filled"`
+	CompletionRatePoints               float64 `json:"completion_rate_points"`
+	ProductiveReturnRatePoints         float64 `json:"productive_return_rate_points"`
+	TargetBiomeReachRatePoints         float64 `json:"target_biome_reach_rate_points"`
+	DeathRatePoints                    float64 `json:"death_rate_points"`
+	MeanCreditsPerMinutePercent        float64 `json:"mean_credits_per_minute_percent"`
+	MedianCreditsPerMinutePercent      float64 `json:"median_credits_per_minute_percent"`
+	MeanExpeditionSecondsPercent       float64 `json:"mean_expedition_seconds_percent"`
+	MeanCreditsPercent                 float64 `json:"mean_credits_percent"`
+	MeanCargoFillPercentPoints         float64 `json:"mean_cargo_fill_percent_points"`
+	MeanTravelSecondsPercent           float64 `json:"mean_travel_seconds_percent"`
+	MeanMiningSecondsPercent           float64 `json:"mean_mining_seconds_percent"`
+	StationaryEnergyWaitSeconds        float64 `json:"stationary_energy_wait_seconds"`
+	TotalEnergyRecoverySeconds         float64 `json:"total_energy_recovery_seconds"`
+	MeanEnergyStalls                   float64 `json:"mean_energy_stalls"`
+	MeanHullLost                       float64 `json:"mean_hull_lost"`
+	MeanCargoUnitsLost                 float64 `json:"mean_cargo_units_lost"`
+	MeanCargoUnitsWastedFullHold       float64 `json:"mean_cargo_units_wasted_full_hold"`
+	MeanAsteroidHPLeftFullHold         float64 `json:"mean_asteroid_hp_left_when_hold_filled"`
+	MeanTargetSelectionDistancePercent float64 `json:"mean_target_selection_distance_percent"`
+	MeanInRangeTargetSelectionPoints   float64 `json:"mean_in_range_target_selection_rate_points"`
+	MeanTargetApproachLegs             float64 `json:"mean_target_approach_legs"`
+	MeanTargetApproachSecondsPercent   float64 `json:"mean_target_approach_seconds_percent"`
 }
 
 type SensitivitySlice struct {
@@ -140,6 +150,7 @@ func summarizeSensitivityEvidence(outcomes []Outcome) SensitivityEvidence {
 	creditsPerMinute := make([]float64, 0, len(outcomes))
 	expeditionSeconds := make([]float64, 0, len(outcomes))
 	var credits, cargoFill, travel, mined, wait, recovery, stalls, hullLost, cargoLost, cargoWasted, hpLeftFull []float64
+	var selectionDistance, inRangeSelection, approachLegs, approachSeconds []float64
 	for _, outcome := range outcomes {
 		if outcome.Completed {
 			completed++
@@ -162,6 +173,12 @@ func summarizeSensitivityEvidence(outcomes []Outcome) SensitivityEvidence {
 		stalls, hullLost = append(stalls, float64(outcome.EnergyStalls)), append(hullLost, outcome.HullLost)
 		cargoLost, cargoWasted = append(cargoLost, float64(outcome.CargoUnitsLost)), append(cargoWasted, float64(outcome.CargoUnitsWasted))
 		hpLeftFull = append(hpLeftFull, float64(outcome.AsteroidHPLeftAtFullHold))
+		if outcome.TargetDecisions > 0 {
+			selectionDistance = append(selectionDistance, outcome.AverageSelectionDistance)
+			inRangeSelection = append(inRangeSelection, outcome.InRangeTargetSelectionRate)
+		}
+		approachLegs = append(approachLegs, float64(outcome.TargetApproachLegs))
+		approachSeconds = append(approachSeconds, outcome.TargetApproachSeconds)
 	}
 	runs := float64(len(outcomes))
 	evidence.CompletionRate, evidence.ProductiveReturnRate = float64(completed)/runs, float64(productive)/runs
@@ -176,29 +193,37 @@ func summarizeSensitivityEvidence(outcomes []Outcome) SensitivityEvidence {
 	evidence.MeanEnergyStalls, evidence.MeanHullLost = mean(stalls), mean(hullLost)
 	evidence.MeanCargoUnitsLost, evidence.MeanCargoUnitsWastedFullHold = mean(cargoLost), mean(cargoWasted)
 	evidence.MeanAsteroidHPLeftFullHold = mean(hpLeftFull)
+	evidence.MeanTargetSelectionDistance = mean(selectionDistance)
+	evidence.MeanInRangeTargetSelectionRate = mean(inRangeSelection)
+	evidence.MeanTargetApproachLegs = mean(approachLegs)
+	evidence.MeanTargetApproachSeconds = mean(approachSeconds)
 	return evidence
 }
 
 func sensitivityDelta(baseline, variant SensitivityEvidence) SensitivityDelta {
 	return SensitivityDelta{
-		CompletionRatePoints:          baselinePoints(variant.CompletionRate, baseline.CompletionRate),
-		ProductiveReturnRatePoints:    baselinePoints(variant.ProductiveReturnRate, baseline.ProductiveReturnRate),
-		TargetBiomeReachRatePoints:    baselinePoints(variant.TargetBiomeReachRate, baseline.TargetBiomeReachRate),
-		DeathRatePoints:               baselinePoints(variant.DeathRate, baseline.DeathRate),
-		MeanCreditsPerMinutePercent:   relativePercent(variant.MeanCreditsPerMinute, baseline.MeanCreditsPerMinute),
-		MedianCreditsPerMinutePercent: relativePercent(variant.MedianCreditsPerMinute, baseline.MedianCreditsPerMinute),
-		MeanExpeditionSecondsPercent:  relativePercent(variant.MeanExpeditionSeconds, baseline.MeanExpeditionSeconds),
-		MeanCreditsPercent:            relativePercent(variant.MeanCredits, baseline.MeanCredits),
-		MeanCargoFillPercentPoints:    variant.MeanCargoFillPercent - baseline.MeanCargoFillPercent,
-		MeanTravelSecondsPercent:      relativePercent(variant.MeanTravelSeconds, baseline.MeanTravelSeconds),
-		MeanMiningSecondsPercent:      relativePercent(variant.MeanMiningSeconds, baseline.MeanMiningSeconds),
-		StationaryEnergyWaitSeconds:   variant.MeanStationaryEnergyWait - baseline.MeanStationaryEnergyWait,
-		TotalEnergyRecoverySeconds:    variant.MeanTotalEnergyRecovery - baseline.MeanTotalEnergyRecovery,
-		MeanEnergyStalls:              variant.MeanEnergyStalls - baseline.MeanEnergyStalls,
-		MeanHullLost:                  variant.MeanHullLost - baseline.MeanHullLost,
-		MeanCargoUnitsLost:            variant.MeanCargoUnitsLost - baseline.MeanCargoUnitsLost,
-		MeanCargoUnitsWastedFullHold:  variant.MeanCargoUnitsWastedFullHold - baseline.MeanCargoUnitsWastedFullHold,
-		MeanAsteroidHPLeftFullHold:    variant.MeanAsteroidHPLeftFullHold - baseline.MeanAsteroidHPLeftFullHold,
+		CompletionRatePoints:               baselinePoints(variant.CompletionRate, baseline.CompletionRate),
+		ProductiveReturnRatePoints:         baselinePoints(variant.ProductiveReturnRate, baseline.ProductiveReturnRate),
+		TargetBiomeReachRatePoints:         baselinePoints(variant.TargetBiomeReachRate, baseline.TargetBiomeReachRate),
+		DeathRatePoints:                    baselinePoints(variant.DeathRate, baseline.DeathRate),
+		MeanCreditsPerMinutePercent:        relativePercent(variant.MeanCreditsPerMinute, baseline.MeanCreditsPerMinute),
+		MedianCreditsPerMinutePercent:      relativePercent(variant.MedianCreditsPerMinute, baseline.MedianCreditsPerMinute),
+		MeanExpeditionSecondsPercent:       relativePercent(variant.MeanExpeditionSeconds, baseline.MeanExpeditionSeconds),
+		MeanCreditsPercent:                 relativePercent(variant.MeanCredits, baseline.MeanCredits),
+		MeanCargoFillPercentPoints:         variant.MeanCargoFillPercent - baseline.MeanCargoFillPercent,
+		MeanTravelSecondsPercent:           relativePercent(variant.MeanTravelSeconds, baseline.MeanTravelSeconds),
+		MeanMiningSecondsPercent:           relativePercent(variant.MeanMiningSeconds, baseline.MeanMiningSeconds),
+		StationaryEnergyWaitSeconds:        variant.MeanStationaryEnergyWait - baseline.MeanStationaryEnergyWait,
+		TotalEnergyRecoverySeconds:         variant.MeanTotalEnergyRecovery - baseline.MeanTotalEnergyRecovery,
+		MeanEnergyStalls:                   variant.MeanEnergyStalls - baseline.MeanEnergyStalls,
+		MeanHullLost:                       variant.MeanHullLost - baseline.MeanHullLost,
+		MeanCargoUnitsLost:                 variant.MeanCargoUnitsLost - baseline.MeanCargoUnitsLost,
+		MeanCargoUnitsWastedFullHold:       variant.MeanCargoUnitsWastedFullHold - baseline.MeanCargoUnitsWastedFullHold,
+		MeanAsteroidHPLeftFullHold:         variant.MeanAsteroidHPLeftFullHold - baseline.MeanAsteroidHPLeftFullHold,
+		MeanTargetSelectionDistancePercent: relativePercent(variant.MeanTargetSelectionDistance, baseline.MeanTargetSelectionDistance),
+		MeanInRangeTargetSelectionPoints:   baselinePoints(variant.MeanInRangeTargetSelectionRate, baseline.MeanInRangeTargetSelectionRate),
+		MeanTargetApproachLegs:             variant.MeanTargetApproachLegs - baseline.MeanTargetApproachLegs,
+		MeanTargetApproachSecondsPercent:   relativePercent(variant.MeanTargetApproachSeconds, baseline.MeanTargetApproachSeconds),
 	}
 }
 

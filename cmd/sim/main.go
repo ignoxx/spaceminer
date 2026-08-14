@@ -32,6 +32,7 @@ func main() {
 	flag.DurationVar(&config.StationServiceDuration, "station-service", config.StationServiceDuration, "modeled station turnaround per career expedition")
 	flag.Float64Var(&config.RadiationDamageScale, "radiation-scale", config.RadiationDamageScale, "hypothesis multiplier for authored radiation damage")
 	flag.Float64Var(&config.MiningSpeedScale, "mining-speed-scale", config.MiningSpeedScale, "hypothesis multiplier for authored ship mining speed")
+	flag.Float64Var(&config.MiningRangeScale, "mining-range-scale", config.MiningRangeScale, "hypothesis multiplier for authored ship mining range")
 	flag.Float64Var(&config.ShipSpeedScale, "ship-speed-scale", config.ShipSpeedScale, "hypothesis multiplier for authored travel speed")
 	flag.Float64Var(&config.CargoCapacityScale, "cargo-scale", config.CargoCapacityScale, "hypothesis multiplier for authored cargo capacity")
 	flag.Float64Var(&config.EnergyDrainScale, "energy-drain-scale", config.EnergyDrainScale, "hypothesis multiplier for authored mining energy drain")
@@ -137,7 +138,8 @@ func runMatrix(engine *simulation.Engine, config simulation.Config, shipFilter, 
 	summaries := simulation.Summarize(outcomes)
 	report := simulation.MatrixReport{
 		Parameters: engine.ReportParameters(), Summaries: summaries,
-		Asteroids: simulation.SummarizeAsteroids(outcomes), Ships: engine.ShipAudits(),
+		Experience: engine.ExperienceAudit(),
+		Asteroids:  simulation.SummarizeAsteroids(outcomes), Ships: engine.ShipAudits(),
 		ShipPerformance: simulation.SummarizeShipPerformance(summaries),
 	}
 	if format == "json" {
@@ -148,14 +150,26 @@ func runMatrix(engine *simulation.Engine, config simulation.Config, shipFilter, 
 	if format != "text" {
 		fatalf("unsupported format %q", format)
 	}
-	fmt.Printf("seed=%d step=%s pilot=%s radiation-scale=%g mining-speed-scale=%g ship-speed-scale=%g cargo-scale=%g energy-drain-scale=%g energy-regen-scale=%g\n",
+	fmt.Printf("seed=%d step=%s pilot=%s radiation-scale=%g mining-speed-scale=%g mining-range-scale=%g ship-speed-scale=%g cargo-scale=%g energy-drain-scale=%g energy-regen-scale=%g\n",
 		config.Seed, config.Step, config.PilotProfile, config.RadiationDamageScale, config.MiningSpeedScale,
-		config.ShipSpeedScale, config.CargoCapacityScale, config.EnergyDrainScale, config.EnergyRegenerationScale)
-	fmt.Printf("%-23s %-16s %-13s %5s %7s %7s %7s %8s %8s %8s %7s %7s %7s %7s %7s %7s %8s %7s %12s  %s\n", "SHIP", "BIOME", "POLICY", "RUNS", "DEATH", "DONE", "PRODUCT", "TOTAL", "TRAVEL", "MINING", "SEARCH", "RECOV", "STALL", "FIRST", "GAP90", "FILL", "CREDITS", "CPM", "RETURN S/N/E", "RADIATION")
+		config.MiningRangeScale, config.ShipSpeedScale, config.CargoCapacityScale, config.EnergyDrainScale, config.EnergyRegenerationScale)
+	fmt.Println("\nHuman-calibrated movement and mining comfort (presentation motion and human approach input are not simulated):")
+	fmt.Printf("%-23s %6s %-13s %9s %7s %-12s %9s\n", "SHIP", "SPEED", "SPEED FEEL", "SCREEN", "RANGE", "RANGE FEEL", "RANGE/VIEW")
+	for _, value := range report.Experience.Ships {
+		fmt.Printf("%-23s %6.0f %-13s %8.2fs %7.0f %-12s %8.1f%%\n",
+			value.ShipID, value.Speed, value.SpeedBand, value.ReferenceScreenCrossingSeconds,
+			value.MiningRange, value.RangeBand, value.RangeShareOfScreenHeight*100)
+	}
+	for _, warning := range report.Experience.Warnings {
+		fmt.Printf("WARNING: %s\n", warning)
+	}
+	fmt.Println()
+	fmt.Printf("%-23s %-16s %-13s %5s %7s %7s %7s %8s %8s %8s %7s %7s %7s %7s %7s %7s %7s %7s %8s %7s %12s  %s\n", "SHIP", "BIOME", "POLICY", "RUNS", "DEATH", "DONE", "PRODUCT", "TOTAL", "TRAVEL", "MINING", "SEARCH", "APPR", "IN RNG", "RECOV", "STALL", "FIRST", "GAP90", "FILL", "CREDITS", "CPM", "RETURN S/N/E", "RADIATION")
 	for _, value := range report.Summaries {
-		fmt.Printf("%-23s %-16s %-13s %5d %6.1f%% %6.1f%% %6.1f%% %7.1fs %7.1fs %7.1fs %6.1fs %6.1fs %7.1f %6.1fs %6.1fs %6.1f%% %8.1f %7.1f %3.0f/%3.0f/%3.0f%%  %s\n",
+		fmt.Printf("%-23s %-16s %-13s %5d %6.1f%% %6.1f%% %6.1f%% %7.1fs %7.1fs %7.1fs %6.1fs %6.1fs %6.1f%% %6.1fs %7.1f %6.1fs %6.1fs %6.1f%% %8.1f %7.1f %3.0f/%3.0f/%3.0f%%  %s\n",
 			value.ShipID, value.BiomeID, value.Policy, value.Runs, value.DeathRate*100, value.CompletionRate*100, value.ProductiveReturnRate*100,
-			value.MedianGameSeconds, value.MedianTravelSeconds, value.MedianMiningSeconds, value.MedianSearchSeconds, value.MedianEnergyRecovery, value.MedianEnergyStalls,
+			value.MedianGameSeconds, value.MedianTravelSeconds, value.MedianMiningSeconds, value.MedianSearchSeconds,
+			value.MedianApproachSeconds, value.MedianInRangeSelectionRate*100, value.MedianEnergyRecovery, value.MedianEnergyStalls,
 			value.MedianTimeToFirstResource, value.P90LongestRewardGap, value.MedianCargoFillPercent, value.MedianCredits, value.MedianCreditsPerRealMin,
 			value.SafeReturnRate*100, value.NarrowReturnRate*100, value.EarlyReturnRate*100, value.RadiationAssessment)
 	}
@@ -324,6 +338,7 @@ func runSensitivity(engine *simulation.Engine, config simulation.Config, shipFil
 		fatalf("run sensitivity baseline: %v", err)
 	}
 	report := simulation.NewSensitivityReport(engine.ReportParameters(), runs, baseline)
+	report.BaselineExperience = engine.ExperienceAudit()
 	for _, experiment := range sensitivityVariants(config) {
 		variantEngine, loadErr := simulation.Load(experiment.config)
 		if loadErr != nil {
@@ -333,9 +348,11 @@ func runSensitivity(engine *simulation.Engine, config simulation.Config, shipFil
 		if runErr != nil {
 			fatalf("run sensitivity variant %s: %v", experiment.name, runErr)
 		}
-		report.Variants = append(report.Variants, simulation.CompareSensitivityVariant(
+		comparison := simulation.CompareSensitivityVariant(
 			experiment.name, experiment.hypothesis, variantEngine.ReportParameters(), baseline, outcomes,
-		))
+		)
+		comparison.Experience = variantEngine.ExperienceAudit()
+		report.Variants = append(report.Variants, comparison)
 	}
 	if format == "json" {
 		writeJSON(report)
@@ -345,17 +362,22 @@ func runSensitivity(engine *simulation.Engine, config simulation.Config, shipFil
 		fatalf("unsupported format %q", format)
 	}
 	fmt.Printf("Paired sensitivity: %d cells × %d seeds = %d baseline outcomes\n", report.ScenarioCount, report.RunsPerScenario, report.Baseline.Runs)
-	fmt.Printf("baseline mean/median income %.1f/%.1f cr/min, productive %.1f%%, death %.1f%%, expedition %.1fs, stationary energy wait %.2fs\n\n",
+	fmt.Printf("baseline mean/median income %.1f/%.1f cr/min, productive %.1f%%, death %.1f%%, expedition %.1fs, stationary energy wait %.2fs, target approach %.1fs, initially in range %.1f%%\n\n",
 		report.Baseline.MeanCreditsPerMinute, report.Baseline.MedianCreditsPerMinute,
 		report.Baseline.ProductiveReturnRate*100, report.Baseline.DeathRate*100,
-		report.Baseline.MeanExpeditionSeconds, report.Baseline.MeanStationaryEnergyWait)
-	fmt.Printf("%-22s %9s %9s %10s %9s %9s %9s %9s\n", "VARIANT", "CPM", "CPM DELTA", "PRODUCT", "DEATH", "DURATION", "TRAVEL", "WAIT")
+		report.Baseline.MeanExpeditionSeconds, report.Baseline.MeanStationaryEnergyWait,
+		report.Baseline.MeanTargetApproachSeconds, report.Baseline.MeanInRangeTargetSelectionRate*100)
+	fmt.Printf("%-22s %9s %9s %10s %9s %9s %9s %9s %9s %9s\n", "VARIANT", "CPM", "CPM DELTA", "PRODUCT", "DEATH", "DURATION", "TRAVEL", "APPROACH", "IN RANGE", "WAIT")
 	for _, value := range report.Variants {
-		fmt.Printf("%-22s %9.1f %+8.1f%% %+9.1fpp %+8.1fpp %+8.1f%% %+8.1f%% %+8.2fs\n",
+		fmt.Printf("%-22s %9.1f %+8.1f%% %+9.1fpp %+8.1fpp %+8.1f%% %+8.1f%% %+8.1f%% %+8.1fpp %+8.2fs\n",
 			value.Name, value.Evidence.MeanCreditsPerMinute, value.Delta.MeanCreditsPerMinutePercent,
 			value.Delta.ProductiveReturnRatePoints, value.Delta.DeathRatePoints,
 			value.Delta.MeanExpeditionSecondsPercent, value.Delta.MeanTravelSecondsPercent,
+			value.Delta.MeanTargetApproachSecondsPercent, value.Delta.MeanInRangeTargetSelectionPoints,
 			value.Delta.StationaryEnergyWaitSeconds)
+		if len(value.Experience.Warnings) > 0 {
+			fmt.Printf("  comfort warnings: %s\n", strings.Join(value.Experience.Warnings, "; "))
+		}
 		for index, hotspot := range value.Hotspots {
 			if index == 3 {
 				break
@@ -376,6 +398,8 @@ func sensitivityVariants(base simulation.Config) []sensitivityVariant {
 	return []sensitivityVariant{
 		variant("speed_-10pct", "Slower flight tests travel and radiation fragility.", func(c *simulation.Config) { c.ShipSpeedScale *= .9 }),
 		variant("speed_+10pct", "Faster flight tests whether travel suppresses the core mining loop.", func(c *simulation.Config) { c.ShipSpeedScale *= 1.1 }),
+		variant("range_-20pct", "Shorter mining range tests close-approach friction and lost mining convenience.", func(c *simulation.Config) { c.MiningRangeScale *= .8 }),
+		variant("range_+20pct", "Longer mining range tests whether stand-off convenience removes meaningful approach time.", func(c *simulation.Config) { c.MiningRangeScale *= 1.2 }),
 		variant("cargo_-20pct", "Smaller holds expose station-trip and large-asteroid pressure.", func(c *simulation.Config) { c.CargoCapacityScale *= .8 }),
 		variant("cargo_+20pct", "Larger holds test expedition extension and income response.", func(c *simulation.Config) { c.CargoCapacityScale *= 1.2 }),
 		variant("mining_-10pct", "Lower extraction speed tests resistance and energy compounding.", func(c *simulation.Config) { c.MiningSpeedScale *= .9 }),

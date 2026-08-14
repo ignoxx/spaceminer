@@ -80,6 +80,12 @@ type Summary struct {
 	P90MiningDrySpell            float64 `json:"p90_longest_mining_dry_seconds"`
 	MedianDecisionSeconds        float64 `json:"median_decision_seconds"`
 	MedianDecisionCount          float64 `json:"median_decision_count"`
+	MedianSelectionDistance      float64 `json:"median_target_selection_distance"`
+	MedianInRangeSelectionRate   float64 `json:"median_in_range_target_selection_rate"`
+	MedianApproachLegs           float64 `json:"median_target_approach_legs"`
+	MedianApproachSeconds        float64 `json:"median_target_approach_seconds"`
+	MedianApproachDistance       float64 `json:"median_target_approach_distance"`
+	MedianApproachSecondsPerLeg  float64 `json:"median_target_approach_seconds_per_leg"`
 	MedianVisibleTargetOptions   float64 `json:"median_visible_target_options"`
 	MedianWellMatchedOptions     float64 `json:"median_well_matched_target_options"`
 	MedianAlternativeChoiceRate  float64 `json:"median_target_choice_with_alternatives_rate"`
@@ -97,6 +103,7 @@ type Summary struct {
 
 type MatrixReport struct {
 	Parameters      ReportParameters       `json:"parameters"`
+	Experience      ExperienceAudit        `json:"experience_audit"`
 	Outcomes        []Outcome              `json:"outcomes,omitempty"`
 	Summaries       []Summary              `json:"summaries"`
 	Asteroids       []AsteroidSummary      `json:"asteroid_summaries"`
@@ -232,6 +239,7 @@ type ReportParameters struct {
 	StationServiceSeconds   float64      `json:"station_service_seconds"`
 	RadiationDamageScale    float64      `json:"radiation_damage_scale"`
 	MiningSpeedScale        float64      `json:"mining_speed_scale"`
+	MiningRangeScale        float64      `json:"mining_range_scale"`
 	ShipSpeedScale          float64      `json:"ship_speed_scale"`
 	CargoCapacityScale      float64      `json:"cargo_capacity_scale"`
 	EnergyDrainScale        float64      `json:"energy_drain_scale"`
@@ -243,7 +251,8 @@ func (e *Engine) ReportParameters() ReportParameters {
 	return ReportParameters{
 		Seed: e.config.Seed, StepMilliseconds: e.config.Step.Milliseconds(), MaxExpeditionSeconds: e.config.MaxExpeditionDuration.Seconds(),
 		StationServiceSeconds: e.config.StationServiceDuration.Seconds(), RadiationDamageScale: e.config.RadiationDamageScale,
-		MiningSpeedScale: e.config.MiningSpeedScale, ShipSpeedScale: e.config.ShipSpeedScale, CargoCapacityScale: e.config.CargoCapacityScale,
+		MiningSpeedScale: e.config.MiningSpeedScale, MiningRangeScale: e.config.MiningRangeScale,
+		ShipSpeedScale: e.config.ShipSpeedScale, CargoCapacityScale: e.config.CargoCapacityScale,
 		EnergyDrainScale: e.config.EnergyDrainScale, EnergyRegenerationScale: e.config.EnergyRegenerationScale, PilotProfile: e.config.PilotProfile,
 	}
 }
@@ -282,6 +291,7 @@ func Summarize(outcomes []Outcome) []Summary {
 		firstVisible, attempts, hitRates, missStreaks, cargoExtracted, cargoLost, grossValue, hpLeftFull := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		rewardEvents, rewardIntervals, rewardGaps, miningDry := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		decisionSeconds, decisionCount, searchSeconds, searchLegs, travelMining, nonProductive := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
+		selectionDistance, inRangeSelection, approachLegs, approachSeconds, approachDistance, approachSecondsPerLeg := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		visibleOptions, matchedOptions, alternativeRates, alternativeDistances := make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values)), make([]float64, 0, len(values))
 		for _, value := range values {
 			if value.Completed {
@@ -355,9 +365,17 @@ func Summarize(outcomes []Outcome) []Summary {
 			decisionSeconds = append(decisionSeconds, value.DecisionSeconds)
 			decisionCount = append(decisionCount, float64(value.DecisionCount))
 			if value.TargetDecisions > 0 {
+				selectionDistance = append(selectionDistance, value.AverageSelectionDistance)
+				inRangeSelection = append(inRangeSelection, value.InRangeTargetSelectionRate)
 				visibleOptions = append(visibleOptions, value.AverageVisibleOptions)
 				matchedOptions = append(matchedOptions, value.AverageWellMatchedOptions)
 				alternativeRates = append(alternativeRates, value.ChoiceWithAlternativesRate)
+			}
+			approachLegs = append(approachLegs, float64(value.TargetApproachLegs))
+			approachSeconds = append(approachSeconds, value.TargetApproachSeconds)
+			approachDistance = append(approachDistance, value.TargetApproachDistance)
+			if value.TargetApproachLegs > 0 {
+				approachSecondsPerLeg = append(approachSecondsPerLeg, value.AverageApproachSeconds)
 			}
 			if value.MeanNearestAlternative > 0 {
 				alternativeDistances = append(alternativeDistances, value.MeanNearestAlternative)
@@ -408,6 +426,9 @@ func Summarize(outcomes []Outcome) []Summary {
 		summary.MedianRewardEvents, summary.MedianRewardInterval = quantile(rewardEvents, .5), quantile(rewardIntervals, .5)
 		summary.P90LongestRewardGap, summary.P90MiningDrySpell = quantile(rewardGaps, .9), quantile(miningDry, .9)
 		summary.MedianDecisionSeconds, summary.MedianDecisionCount = quantile(decisionSeconds, .5), quantile(decisionCount, .5)
+		summary.MedianSelectionDistance, summary.MedianInRangeSelectionRate = quantile(selectionDistance, .5), quantile(inRangeSelection, .5)
+		summary.MedianApproachLegs, summary.MedianApproachSeconds = quantile(approachLegs, .5), quantile(approachSeconds, .5)
+		summary.MedianApproachDistance, summary.MedianApproachSecondsPerLeg = quantile(approachDistance, .5), quantile(approachSecondsPerLeg, .5)
 		summary.MedianVisibleTargetOptions, summary.MedianWellMatchedOptions = quantile(visibleOptions, .5), quantile(matchedOptions, .5)
 		summary.MedianAlternativeChoiceRate, summary.MedianNearestAlternative = quantile(alternativeRates, .5), quantile(alternativeDistances, .5)
 		summary.MedianSearchSeconds, summary.MedianSearchLegs = quantile(searchSeconds, .5), quantile(searchLegs, .5)

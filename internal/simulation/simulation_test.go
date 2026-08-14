@@ -108,6 +108,9 @@ func TestExpeditionReportsAuthoritativeMiningEvidence(t *testing.T) {
 	if outcome.TargetDecisions == 0 || outcome.AverageVisibleOptions < 1 || outcome.AverageWellMatchedOptions < 1 {
 		t.Fatalf("target-choice richness evidence missing: %+v", outcome)
 	}
+	if outcome.AverageSelectionDistance <= 0 || outcome.TargetApproachLegs == 0 || outcome.TargetApproachSeconds <= 0 || outcome.TargetApproachDistance <= 0 {
+		t.Fatalf("target-approach friction evidence missing: %+v", outcome)
+	}
 }
 
 func TestCareerReportsUnlockAffordabilityAndExpeditionRhythm(t *testing.T) {
@@ -164,8 +167,47 @@ func TestReportParametersDeclareTimeBoundaries(t *testing.T) {
 	engine := testEngine(t)
 	parameters := engine.ReportParameters()
 	if parameters.MaxExpeditionSeconds != engine.config.MaxExpeditionDuration.Seconds() ||
-		parameters.StationServiceSeconds != engine.config.StationServiceDuration.Seconds() {
+		parameters.StationServiceSeconds != engine.config.StationServiceDuration.Seconds() ||
+		parameters.MiningRangeScale != engine.config.MiningRangeScale {
 		t.Fatalf("report omitted simulation time boundaries: %+v", parameters)
+	}
+}
+
+func TestExperienceAuditUsesOwnerPlaytestCalibration(t *testing.T) {
+	engine := testEngine(t)
+	audit := engine.ExperienceAudit()
+	if audit.PresentationMotionSimulated || !audit.AutomaticTargetApproach || audit.HumanApproachInputSimulated || len(audit.Warnings) != 0 {
+		t.Fatalf("authored ships failed the static experience audit: %+v", audit)
+	}
+	if audit.MinimumComfortableSpeed != 120 || audit.MinimumComfortableRange != 250 {
+		t.Fatalf("owner calibration was not declared: %+v", audit)
+	}
+	for _, ship := range audit.Ships {
+		if ship.SecondsPer1000GU <= 0 || ship.ReferenceScreenCrossingSeconds <= 0 || ship.RangeShareOfScreenHeight <= 0 {
+			t.Errorf("ship %q is missing understandable feel proxies: %+v", ship.ShipID, ship)
+		}
+	}
+}
+
+func TestMiningRangeSensitivityMeasuresApproachFriction(t *testing.T) {
+	engine := testEngine(t)
+	config := engine.config
+	config.MiningRangeScale = .5
+	shortRange, err := Load(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenario := Scenario{ShipID: "starter", BiomeID: "safe_belt", Policy: Opportunist, Seed: 42}
+	baseline, err := engine.RunExpedition(scenario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, err := shortRange.RunExpedition(scenario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if short.TargetApproachSeconds <= baseline.TargetApproachSeconds || short.InRangeTargetSelectionRate > baseline.InRangeTargetSelectionRate {
+		t.Fatalf("shorter range did not expose greater approach friction: baseline=%+v short=%+v", baseline, short)
 	}
 }
 
@@ -272,12 +314,12 @@ func TestContentionLabUsesSharedAuthoritativeAsteroid(t *testing.T) {
 
 func TestSensitivityComparisonUsesPairedOutcomeEvidence(t *testing.T) {
 	baseline := []Outcome{
-		{Scenario: Scenario{ShipID: "a", BiomeID: "belt", Policy: Cautious, Seed: 1}, Completed: true, ReachedTargetBiome: true, CreditsReturned: 10, CreditsPerRealMinute: 10, TotalExpeditionSeconds: 60},
-		{Scenario: Scenario{ShipID: "a", BiomeID: "belt", Policy: Cautious, Seed: 2}, Died: true, CreditsPerRealMinute: 0, TotalExpeditionSeconds: 60},
+		{Scenario: Scenario{ShipID: "a", BiomeID: "belt", Policy: Cautious, Seed: 1}, Completed: true, ReachedTargetBiome: true, CreditsReturned: 10, CreditsPerRealMinute: 10, TotalExpeditionSeconds: 60, TargetDecisions: 1, AverageSelectionDistance: 100, TargetApproachLegs: 1, TargetApproachSeconds: 10},
+		{Scenario: Scenario{ShipID: "a", BiomeID: "belt", Policy: Cautious, Seed: 2}, Died: true, CreditsPerRealMinute: 0, TotalExpeditionSeconds: 60, TargetDecisions: 1, AverageSelectionDistance: 100, TargetApproachLegs: 1, TargetApproachSeconds: 10},
 	}
 	variant := []Outcome{
-		{Scenario: baseline[0].Scenario, Completed: true, ReachedTargetBiome: true, CreditsReturned: 20, CreditsPerRealMinute: 20, TotalExpeditionSeconds: 54},
-		{Scenario: baseline[1].Scenario, Completed: true, ReachedTargetBiome: true, CreditsReturned: 20, CreditsPerRealMinute: 20, TotalExpeditionSeconds: 54},
+		{Scenario: baseline[0].Scenario, Completed: true, ReachedTargetBiome: true, CreditsReturned: 20, CreditsPerRealMinute: 20, TotalExpeditionSeconds: 54, TargetDecisions: 1, AverageSelectionDistance: 80, InRangeTargetSelectionRate: 1, TargetApproachSeconds: 5},
+		{Scenario: baseline[1].Scenario, Completed: true, ReachedTargetBiome: true, CreditsReturned: 20, CreditsPerRealMinute: 20, TotalExpeditionSeconds: 54, TargetDecisions: 1, AverageSelectionDistance: 80, InRangeTargetSelectionRate: 1, TargetApproachSeconds: 5},
 	}
 	report := CompareSensitivityVariant("test", "paired", ReportParameters{}, baseline, variant)
 	if report.Evidence.MeanCreditsPerMinute != 20 || report.Delta.MeanCreditsPerMinutePercent != 300 || report.Delta.DeathRatePoints != -50 || report.Delta.ProductiveReturnRatePoints != 50 {
@@ -285,6 +327,9 @@ func TestSensitivityComparisonUsesPairedOutcomeEvidence(t *testing.T) {
 	}
 	if len(report.Hotspots) != 1 || report.Hotspots[0].ProductiveRatePoints != 50 {
 		t.Fatalf("scenario hotspot missing: %+v", report.Hotspots)
+	}
+	if math.Abs(report.Delta.MeanTargetSelectionDistancePercent+20) > 1e-9 || report.Delta.MeanInRangeTargetSelectionPoints != 100 || report.Delta.MeanTargetApproachSecondsPercent != -50 {
+		t.Fatalf("paired approach-friction deltas are incorrect: %+v", report.Delta)
 	}
 }
 
