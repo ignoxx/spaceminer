@@ -31,6 +31,14 @@ type confirmationModalLayout struct {
 	Panel, Cancel, Confirm, Close rect
 }
 
+type navigationTrailLayout struct {
+	Steps, Connectors []rect
+}
+
+type viewHeaderLayout struct {
+	Bar, Back, Title, Close rect
+}
+
 func (a *App) pointerState(bounds rect, selected, disabled bool) controlState {
 	x, y := a.cursorPosition()
 	hovered := !disabled && bounds.contains(x, y)
@@ -205,6 +213,109 @@ func (a *App) drawNavigationStep(screen *ebiten.Image, bounds rect, label string
 	}
 	a.drawSurface(screen, bounds, controlSurface(fill, border))
 	a.labelRoleCentered(screen, label, bounds, typeLabel, choose(selected, theme.Text, theme.TextMuted))
+}
+
+func navigationTrailGeometry(bounds rect, count int) navigationTrailLayout {
+	if count <= 0 {
+		return navigationTrailLayout{}
+	}
+	const connectorWidth = float32(28)
+	available := bounds.w - connectorWidth*float32(max(0, count-1))
+	stepWidth := min(float32(100), available/float32(count))
+	height := min(bounds.h, theme.Components.ControlHeight)
+	layout := navigationTrailLayout{
+		Steps:      make([]rect, count),
+		Connectors: make([]rect, max(0, count-1)),
+	}
+	x := bounds.x
+	for i := range layout.Steps {
+		layout.Steps[i] = rect{x, bounds.y, stepWidth, height}
+		x += stepWidth
+		if i < len(layout.Connectors) {
+			layout.Connectors[i] = rect{x, bounds.y, connectorWidth, height}
+			x += connectorWidth
+		}
+	}
+	return layout
+}
+
+func (a *App) drawNavigationTrail(screen *ebiten.Image, bounds rect, labels []string, selected int, onSelect func(int)) {
+	layout := navigationTrailGeometry(bounds, len(labels))
+	for i, label := range labels {
+		step := layout.Steps[i]
+		a.drawNavigationStep(screen, step, label, i == selected)
+		if onSelect != nil {
+			index := i
+			a.click(step, func() { onSelect(index) })
+		}
+		if i < len(layout.Connectors) {
+			connector := layout.Connectors[i]
+			// The connector owns the complete gap and shares the row's exact
+			// vertical center, so its chevron cannot drift toward either step.
+			a.drawIcon(screen, connector, iconChevronRight, mixColor(theme.Border, theme.TextMuted, .4))
+		}
+	}
+}
+
+func (a *App) breadcrumbGeometry(bounds rect, labels []string) navigationTrailLayout {
+	const connectorWidth = float32(28)
+	layout := navigationTrailLayout{
+		Steps:      make([]rect, len(labels)),
+		Connectors: make([]rect, max(0, len(labels)-1)),
+	}
+	x := bounds.x
+	for i, label := range labels {
+		width, _ := a.labelRoleMeasure(label, typeLabel)
+		// A breadcrumb advances by the measured label width instead of a fixed
+		// column. This keeps every separator visually equidistant from its two
+		// neighbouring labels, regardless of word length.
+		itemWidth := float32(width) + 12
+		layout.Steps[i] = rect{x, bounds.y, itemWidth, bounds.h}
+		x += itemWidth
+		if i < len(layout.Connectors) {
+			layout.Connectors[i] = rect{x, bounds.y, connectorWidth, bounds.h}
+			x += connectorWidth
+		}
+	}
+	return layout
+}
+
+func (a *App) drawBreadcrumbsControl(screen *ebiten.Image, bounds rect, labels []string, selected int, onSelect func(int)) {
+	layout := a.breadcrumbGeometry(bounds, labels)
+	for i, label := range labels {
+		item := layout.Steps[i]
+		state := a.pointerState(item, i == selected, false)
+		if state.Hovered && !state.Selected {
+			a.drawSurface(screen, rect{item.x, item.y + 4, item.w, item.h - 8}, surfaceStyle{Fill: theme.SurfaceHover, Radius: theme.RadiusSmall})
+		}
+		a.labelRoleCentered(screen, label, item, typeLabel, choose(i == selected, theme.Text, theme.TextMuted))
+		if onSelect != nil {
+			index := i
+			a.click(item, func() { onSelect(index) })
+		}
+		if i < len(layout.Connectors) {
+			a.drawIcon(screen, layout.Connectors[i], iconChevronRight, theme.Border)
+		}
+	}
+}
+
+func viewHeaderGeometry(bounds rect) viewHeaderLayout {
+	bar := rect{bounds.x, bounds.y, min(bounds.w, 372), theme.Components.ControlHeight + 8}
+	back := rect{bar.x + 4, bar.y + 4, 104, bar.h - 8}
+	close := rect{bar.x + bar.w - 44, bar.y + 4, 40, bar.h - 8}
+	title := rect{back.x + back.w + 8, bar.y, close.x - (back.x + back.w) - 16, bar.h}
+	return viewHeaderLayout{Bar: bar, Back: back, Title: title, Close: close}
+}
+
+func (a *App) drawViewHeaderActions(screen *ebiten.Image, bounds rect, title string) viewHeaderLayout {
+	layout := viewHeaderGeometry(bounds)
+	a.drawSurface(screen, layout.Bar, surfaceStyle{Fill: theme.CanvasRaised, Border: theme.BorderQuiet, Radius: theme.RadiusControl})
+	a.drawNavigationAction(screen, layout.Back, "Back", iconBack, buttonQuiet, false)
+	a.labelRoleCentered(screen, title, layout.Title, typeLabel, theme.TextMuted)
+	// Closing a view is neutral, not destructive. An icon-only trailing action
+	// also mirrors where the control will live in real window title bars.
+	a.drawIconButton(screen, layout.Close, iconClose, false, false)
+	return layout
 }
 
 func (a *App) drawPaginationControl(screen *ebiten.Image, bounds rect, page, minimum, maximum int, onPage func(int)) {

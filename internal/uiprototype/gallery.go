@@ -239,37 +239,21 @@ func (a *App) drawSpecimen(screen *ebiten.Image, r rect, name string, index int)
 		a.labelRole(screen, "Active section · "+labels[a.tab], r.x, r.y+53, typeCaption, theme.TextMuted)
 	case "Side navigation":
 		steps := []string{"Station", "Hangar", "Depart"}
-		for i, step := range steps {
-			stepBounds := rect{r.x + float32(i)*112, r.y, 92, theme.Components.ControlHeight}
-			a.drawNavigationStep(screen, stepBounds, step, i == a.navStep)
-			idx := i
-			a.click(stepBounds, func() { a.navStep = idx })
-			if i < len(steps)-1 {
-				a.drawIcon(screen, rect{stepBounds.x + 96, stepBounds.y + 7, 24, 24}, iconChevronRight, theme.TextMuted)
-			}
-		}
+		a.drawNavigationTrail(screen, rect{r.x, r.y, min(r.w, 356), theme.Components.ControlHeight}, steps, a.navStep, func(index int) { a.navStep = index })
 	case "Breadcrumbs":
-		for i, step := range []string{"Station", "Hangar", "Wayfarer"} {
-			x := r.x + float32(i)*112
-			crumb := rect{x, r.y, 92, 32}
-			a.labelRoleVerticallyCentered(screen, step, crumb, typeLabel, choose(i == a.navStep, theme.Text, theme.TextMuted))
-			idx := i
-			a.click(crumb, func() { a.navStep = idx; a.feedback = "Opened " + step })
-			if i < 2 {
-				a.drawIcon(screen, rect{x + 82, r.y + 4, 24, 24}, iconChevronRight, theme.Border)
-			}
-		}
+		steps := []string{"Station", "Hangar", "Wayfarer"}
+		a.drawBreadcrumbsControl(screen, rect{r.x, r.y, r.w, 32}, steps, a.navStep, func(index int) {
+			a.navStep = index
+			a.feedback = "Opened " + steps[index]
+		})
 	case "Pagination":
 		a.drawPaginationControl(screen, rect{r.x, r.y, r.w, theme.Components.ControlHeight}, a.page, 1, 3, func(page int) { a.page = page })
 	case "Back and close":
-		for i, value := range []string{"Back", "Close"} {
-			button := rect{r.x + float32(i)*124, r.y, 112, theme.Components.ControlHeight}
-			a.drawNavigationAction(screen, button, value, choose(i == 0, iconBack, iconClose), choose(i == 0, buttonQuiet, buttonDanger), false)
-			message := choose(i == 0, "Back: returned to previous view", "Close: dismissed current view")
-			a.click(button, func() { a.navigationFeedback = message })
-		}
+		layout := a.drawViewHeaderActions(screen, r, "Ship details")
+		a.click(layout.Back, func() { a.navigationFeedback = "Back: returned to previous view" })
+		a.click(layout.Close, func() { a.navigationFeedback = "Close: dismissed current view" })
 		if a.navigationFeedback != "" {
-			a.labelRole(screen, a.navigationFeedback, r.x, r.y+53, typeCaption, theme.Accent)
+			a.labelRole(screen, a.navigationFeedback, r.x, r.y+60, typeCaption, theme.Accent)
 		}
 	case "Shortcut hints":
 		for i, item := range []struct{ key, label string }{{"M", "World map"}, {"Esc", "Close"}} {

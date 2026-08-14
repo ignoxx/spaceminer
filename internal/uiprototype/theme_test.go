@@ -100,3 +100,32 @@ func TestChoiceIndexNormalizationIsSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestNavigationTrailGeometryCentersConnectorsInTheSharedRow(t *testing.T) {
+	layout := navigationTrailGeometry(rect{x: 20, y: 30, w: 356, h: 40}, 3)
+	if len(layout.Steps) != 3 || len(layout.Connectors) != 2 {
+		t.Fatalf("navigation geometry counts = %d steps, %d connectors", len(layout.Steps), len(layout.Connectors))
+	}
+	for i, connector := range layout.Connectors {
+		if connector.y != layout.Steps[i].y || connector.h != layout.Steps[i].h {
+			t.Fatalf("connector %d is not centered in the shared row: %+v step=%+v", i, connector, layout.Steps[i])
+		}
+		if connector.x != layout.Steps[i].x+layout.Steps[i].w || layout.Steps[i+1].x != connector.x+connector.w {
+			t.Fatalf("connector %d does not own the exact inter-step gap: %+v", i, connector)
+		}
+	}
+}
+
+func TestViewHeaderActionsStaySeparatedAndContained(t *testing.T) {
+	layout := viewHeaderGeometry(rect{x: 12, y: 18, w: 420, h: 90})
+	inside := func(child rect) bool {
+		return child.x >= layout.Bar.x && child.y >= layout.Bar.y &&
+			child.x+child.w <= layout.Bar.x+layout.Bar.w && child.y+child.h <= layout.Bar.y+layout.Bar.h
+	}
+	if !inside(layout.Back) || !inside(layout.Title) || !inside(layout.Close) {
+		t.Fatalf("view-header actions escape their bar: %+v", layout)
+	}
+	if layout.Back.x+layout.Back.w > layout.Title.x || layout.Title.x+layout.Title.w > layout.Close.x {
+		t.Fatalf("view-header regions overlap: %+v", layout)
+	}
+}
