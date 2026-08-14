@@ -41,7 +41,8 @@ type viewHeaderLayout struct {
 
 func (a *App) pointerState(bounds rect, selected, disabled bool) controlState {
 	x, y := a.cursorPosition()
-	hovered := !disabled && bounds.contains(x, y)
+	worldDragCrossing := a.pointerDown && a.gestureOwner == pointerOwnerWorld
+	hovered := !disabled && !worldDragCrossing && bounds.contains(x, y)
 	return controlState{
 		Hovered: hovered, Pressed: hovered && a.pointerDown,
 		Selected: selected, Disabled: disabled,
@@ -139,17 +140,29 @@ func (a *App) drawSliderControl(screen *ebiten.Image, content, row rect, index i
 }
 
 func (a *App) drawStepperControl(screen *ebiten.Image, bounds rect, label string, value int, suffix string, minimum, maximum int) {
-	a.labelRoleVerticallyCentered(screen, label, rect{bounds.x, bounds.y, bounds.w - 158, bounds.h}, typeLabel, theme.Text)
-	group := rect{bounds.x + bounds.w - 148, bounds.y, 148, bounds.h}
+	s := max(float32(.75), a.presentationScale)
+	group, minus, valueBounds, plus := a.stepperControlParts(bounds)
+	a.labelRoleVerticallyCentered(screen, label, rect{bounds.x, bounds.y, bounds.w - 158*s, bounds.h}, typeLabel, theme.Text)
 	a.drawSurface(screen, group, controlSurface(theme.CanvasRaised, theme.BorderQuiet))
-	minus, valueBounds, plus := rect{group.x, group.y, 36, group.h}, rect{group.x + 36, group.y, 76, group.h}, rect{group.x + 112, group.y, 36, group.h}
 	for _, divider := range []float32{valueBounds.x, plus.x} {
-		a.strokeLine(screen, divider, group.y+7, divider, group.y+group.h-7, 1, theme.BorderQuiet, false)
+		a.strokeLine(screen, divider, group.y+7*s, divider, group.y+group.h-7*s, 1, theme.BorderQuiet, false)
 	}
 	// A short pill is calmer and optically steadier than a font minus.
-	a.fillPill(screen, rect{minus.x + 11, minus.y + minus.h/2 - 1, 14, 2}, choose(value <= minimum, theme.TextDisabled, theme.Accent))
+	a.fillPill(screen, rect{minus.x + 11*s, minus.y + minus.h/2 - s, 14 * s, 2 * s}, choose(value <= minimum, theme.TextDisabled, theme.Accent))
 	a.drawIcon(screen, plus, iconAdd, choose(value >= maximum, theme.TextDisabled, theme.Accent))
 	a.labelRoleCentered(screen, fmt.Sprintf("%d%s", value, suffix), valueBounds, typeCaption, theme.Text)
+}
+
+func (a *App) stepperControlParts(bounds rect) (group, minus, valueBounds, plus rect) {
+	s := max(float32(.75), a.presentationScale)
+	groupWidth := 148 * s
+	minusWidth := 36 * s
+	valueWidth := 76 * s
+	group = rect{bounds.x + bounds.w - groupWidth, bounds.y, groupWidth, bounds.h}
+	minus = rect{group.x, group.y, minusWidth, group.h}
+	valueBounds = rect{group.x + minusWidth, group.y, valueWidth, group.h}
+	plus = rect{valueBounds.x + valueBounds.w, group.y, minusWidth, group.h}
+	return group, minus, valueBounds, plus
 }
 
 func (a *App) drawListRow(screen *ebiten.Image, bounds rect, label, value string, selected bool, marker color.RGBA) {

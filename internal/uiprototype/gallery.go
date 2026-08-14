@@ -42,6 +42,14 @@ func (a *App) drawGallery(screen *ebiten.Image, area rect, scale float32) {
 			rowStep = 210
 		}
 	}
+	if a.category == 6 {
+		cardHeight = 200
+		rowStep = 218
+		if scale < .7 {
+			cardHeight = 156
+			rowStep = 164
+		}
+	}
 	gap := 18 * scale
 	column := (available - float32(columnCount-1)*gap) / float32(columnCount)
 	for i, name := range categories[a.category].examples {
@@ -393,6 +401,38 @@ func (a *App) drawSpecimen(screen *ebiten.Image, r rect, name string, index int)
 			a.drawButton(screen, restore, "Restore notices", false)
 			a.click(restore, func() { a.notices = [2]bool{true, true} })
 		}
+	case "HUD meter":
+		a.drawVitalIndicator(screen, rect{r.x, r.y, min(r.w, 250), 42}, vitalIndicatorSpec{
+			Icon: iconEnergy, Label: "ENERGY", Value: "78%", Amount: .78, Tone: theme.Accent,
+		})
+		a.drawVitalIndicator(screen, rect{r.x, r.y + 52, min(r.w, 250), 42}, vitalIndicatorSpec{
+			Icon: iconHull, Label: "HULL", Value: "18%", Amount: .18, Tone: theme.Danger, Emphasized: true,
+		})
+	case "World action":
+		mine := rect{r.x, r.y, min(r.w, 190), 48}
+		dock := rect{r.x, r.y + 60, min(r.w, 220), 48}
+		a.drawWorldAction(screen, mine, iconMine, "MINE", worldActionPrimary, false)
+		a.drawWorldAction(screen, dock, iconStation, "ENTER STATION", worldActionQuiet, false)
+		a.click(mine, func() { a.feedback = "Mining requested" })
+		a.click(dock, func() { a.feedback = "Station entry requested" })
+	case "Target marker":
+		marker := rect{r.x + max(0, (r.w-132)/2), r.y + 34, min(r.w, 132), 64}
+		a.drawAsteroid(screen, expeditionObject{
+			Target: ExpeditionTarget{ID: "gallery-crystal", Name: "Crystal shard"},
+			X:      marker.x + marker.w/2, Y: marker.y + marker.h/2, Radius: 24,
+			Tint: color.RGBA{R: 46, G: 104, B: 126, A: 255},
+		}, true)
+		a.drawTargetMarker(screen, marker, targetMarkerSpec{Name: "Crystal shard", Detail: "ASTEROID · 61%", HP: 184, MaximumHP: 300, Tone: theme.Accent})
+	case "Destination chip":
+		chip := rect{r.x, r.y, min(r.w, 330), 46}
+		close := a.drawDestinationChip(screen, chip, "STATION", "4.2K GU")
+		a.click(close, func() { a.feedback = "Route cancelled" })
+	case "Legacy radar":
+		a.drawLegacyRadar(screen, rect{r.x, r.y, 112, 112})
+		a.labelRole(screen, "Optional local navigation", r.x+130, r.y+40, typeCaption, theme.TextMuted)
+	case "Transient gain":
+		a.drawTransientGain(screen, rect{r.x, r.y, 126, 30}, "+1 ASTERITE", true)
+		a.labelRole(screen, "Fades without blocking play", r.x, r.y+47, typeCaption, theme.TextMuted)
 	default:
 		a.labelRole(screen, fmt.Sprintf("Missing specimen: %s (%d)", name, index), r.x, r.y, typeBody, theme.Danger)
 	}
@@ -441,12 +481,25 @@ const (
 	iconChevronLeft
 	iconChevronRight
 	iconChevronDown
+	iconEnergy
+	iconCargo
+	iconHull
+	iconRadiation
+	iconMine
+	iconStop
+	iconStation
+	iconMap
+	iconChat
+	iconSettings
+	iconRadar
+	iconTarget
 )
 
 var foundationIconKinds = [...]iconKind{iconBack, iconAdd, iconHelp, iconClose, iconMenu}
 
 func (a *App) drawIcon(screen *ebiten.Image, bounds rect, kind iconKind, clr color.RGBA) {
-	size := min(theme.Components.IconSize, min(bounds.w, bounds.h)-4)
+	scale := max(float32(.75), a.presentationScale)
+	size := min(theme.Components.IconSize*scale, min(bounds.w, bounds.h)-4*scale)
 	left, top := bounds.x+(bounds.w-size)/2, bounds.y+(bounds.h-size)/2
 	point := func(x, y float32) (float32, float32) { return left + x*size/24, top + y*size/24 }
 	var path vector.Path
@@ -516,6 +569,122 @@ func (a *App) drawIcon(screen *ebiten.Image, bounds rect, kind iconKind, clr col
 		move(5, 9)
 		line(12, 16)
 		line(19, 9)
+	case iconEnergy:
+		move(13.5, 2.5)
+		line(6.5, 13)
+		line(11.5, 13)
+		line(9.8, 21.5)
+		line(18, 10)
+		line(12.8, 10)
+		line(13.5, 2.5)
+	case iconCargo:
+		move(4, 8)
+		line(12, 3.5)
+		line(20, 8)
+		line(20, 18)
+		line(12, 21)
+		line(4, 18)
+		line(4, 8)
+		move(4, 8)
+		line(12, 12)
+		line(20, 8)
+		move(12, 12)
+		line(12, 21)
+	case iconHull:
+		move(12, 3)
+		line(19, 6)
+		line(18, 14)
+		quad(16, 19, 12, 21)
+		quad(8, 19, 6, 14)
+		line(5, 6)
+		line(12, 3)
+	case iconRadiation:
+		a.strokeCircle(screen, bounds.x+bounds.w/2, bounds.y+bounds.h/2, size*2/24, theme.IconStroke, clr, true)
+		for _, angle := range []float64{-math.Pi / 2, math.Pi / 6, math.Pi * 5 / 6} {
+			x1 := bounds.x + bounds.w/2 + float32(math.Cos(angle))*size*4/24
+			y1 := bounds.y + bounds.h/2 + float32(math.Sin(angle))*size*4/24
+			x2 := bounds.x + bounds.w/2 + float32(math.Cos(angle))*size*9/24
+			y2 := bounds.y + bounds.h/2 + float32(math.Sin(angle))*size*9/24
+			a.strokeLine(screen, x1, y1, x2, y2, size*4/24, clr, true)
+		}
+	case iconMine:
+		move(4, 19)
+		line(16, 7)
+		move(12, 5)
+		line(19, 12)
+		move(5, 15)
+		line(9, 19)
+		move(17, 4)
+		line(20, 1)
+		move(20, 7)
+		line(23, 7)
+	case iconStop:
+		drawRoundedFill(screen, rect{left + size*5/24, top + size*5/24, size * 14 / 24, size * 14 / 24}, size*2/24, clr, float32(a.renderScale))
+		return
+	case iconStation:
+		move(12, 2.5)
+		line(21.5, 12)
+		line(12, 21.5)
+		line(2.5, 12)
+		line(12, 2.5)
+		move(12, 7)
+		line(17, 12)
+		line(12, 17)
+		line(7, 12)
+		line(12, 7)
+	case iconMap:
+		move(3, 6)
+		line(9, 3.5)
+		line(15, 6)
+		line(21, 3.5)
+		line(21, 18)
+		line(15, 20.5)
+		line(9, 18)
+		line(3, 20.5)
+		line(3, 6)
+		move(9, 3.5)
+		line(9, 18)
+		move(15, 6)
+		line(15, 20.5)
+	case iconChat:
+		move(4, 5)
+		line(20, 5)
+		line(20, 16)
+		line(11, 16)
+		line(6, 20)
+		line(7, 16)
+		line(4, 16)
+		line(4, 5)
+	case iconSettings:
+		a.strokeCircle(screen, bounds.x+bounds.w/2, bounds.y+bounds.h/2, size*4/24, theme.IconStroke, clr, true)
+		a.strokeCircle(screen, bounds.x+bounds.w/2, bounds.y+bounds.h/2, size*8.5/24, theme.IconStroke, clr, true)
+		for _, angle := range []float64{0, math.Pi / 2, math.Pi, math.Pi * 3 / 2} {
+			x1 := bounds.x + bounds.w/2 + float32(math.Cos(angle))*size*8.5/24
+			y1 := bounds.y + bounds.h/2 + float32(math.Sin(angle))*size*8.5/24
+			x2 := bounds.x + bounds.w/2 + float32(math.Cos(angle))*size*11/24
+			y2 := bounds.y + bounds.h/2 + float32(math.Sin(angle))*size*11/24
+			a.strokeLine(screen, x1, y1, x2, y2, theme.IconStroke, clr, true)
+		}
+	case iconRadar:
+		a.strokeCircle(screen, bounds.x+bounds.w/2, bounds.y+bounds.h/2, size/2-1, theme.IconStroke, clr, true)
+		move(12, 12)
+		line(19, 7)
+		move(12, 12)
+		line(12, 4)
+		a.fillCircle(screen, bounds.x+bounds.w/2, bounds.y+bounds.h/2, 1.5, clr, true)
+	case iconTarget:
+		move(9, 4)
+		line(4, 4)
+		line(4, 9)
+		move(15, 4)
+		line(20, 4)
+		line(20, 9)
+		move(4, 15)
+		line(4, 20)
+		line(9, 20)
+		move(20, 15)
+		line(20, 20)
+		line(15, 20)
 	}
 	op := &vector.DrawPathOptions{AntiAlias: true}
 	op.ColorScale.ScaleWithColor(clr)

@@ -30,73 +30,86 @@ func (r rect) contains(x, y int) bool {
 }
 
 type App struct {
-	width, height      int
-	outsideWidth       int
-	outsideHeight      int
-	renderScale        float64
-	screen             *ebiten.Image
-	renderSurface      *ebiten.Image
-	backdropSurface    *ebiten.Image
-	backdropReduced    bool
-	category           int
-	preset             int
-	uiScale            float64
-	textScale          float64
-	showBounds         bool
-	buttons            []hit
-	modalButtons       []hit
-	tooltips           []tooltipOverlay
-	sliders            []sliderHit
-	textFields         []textFieldHit
-	scrollBounds       rect
-	scrollTrack        rect
-	sliderDrag         int
-	scrollDrag         bool
-	scrollGrabY        float32
-	textPointerDrag    bool
-	textPointerField   int
-	pointerX           int
-	pointerY           int
-	pointerDown        bool
-	pointerValid       bool
-	lastTextClick      time.Time
-	lastTextClickField int
-	lastTextClickX     int
-	lastTextClickY     int
-	focusedField       int
-	cursorRune         int
-	selectionAnchor    int
-	caretBlinkStarted  time.Time
-	fieldValues        [3]string
-	chatValue          string
-	queuedPaste        string // deterministic bridge seam; empty in normal runtime
-	toggles            [2]bool
-	checks             [2]bool
-	radio              int
-	segment            int
-	sliderValues       [2]float32
-	stepperValues      [2]int
-	tab                int
-	navStep            int
-	page               int
-	selectedCard       int
-	selectedRow        int
-	scrollOffset       int
-	collapsed          bool
-	popoverOpen        bool
-	popoverBounds      rect
-	popoverChoice      int
-	modalOpen          bool
-	notices            [2]bool
-	feedback           string
-	navigationFeedback string
-	shortcutFeedback   string
-	loadingFrame       int
-	frame              uint64
-	motion             map[uint64]motionValue
-	hoverTarget        string
-	hoverStarted       time.Time
-	textCaretLayouts   [fieldChat + 1]textCaretLayout
+	width, height       int
+	outsideWidth        int
+	outsideHeight       int
+	renderScale         float64
+	screen              *ebiten.Image
+	renderSurface       *ebiten.Image
+	backdropSurface     *ebiten.Image
+	backdropReduced     bool
+	category            int
+	preset              int
+	uiScale             float64
+	textScale           float64
+	presentationScale   float32
+	showBounds          bool
+	buttons             []hit
+	modalButtons        []hit
+	tooltips            []tooltipOverlay
+	sliders             []sliderHit
+	textFields          []textFieldHit
+	scrollBounds        rect
+	scrollTrack         rect
+	sliderDrag          int
+	scrollDrag          bool
+	scrollGrabY         float32
+	textPointerDrag     bool
+	textPointerField    int
+	pointerX            int
+	pointerY            int
+	pointerDown         bool
+	pointerValid        bool
+	lastTextClick       time.Time
+	lastTextClickField  int
+	lastTextClickX      int
+	lastTextClickY      int
+	focusedField        int
+	cursorRune          int
+	selectionAnchor     int
+	caretBlinkStarted   time.Time
+	fieldValues         [3]string
+	chatValue           string
+	queuedPaste         string // deterministic bridge seam; empty in normal runtime
+	toggles             [2]bool
+	checks              [2]bool
+	radio               int
+	segment             int
+	sliderValues        [2]float32
+	stepperValues       [2]int
+	tab                 int
+	navStep             int
+	page                int
+	selectedCard        int
+	selectedRow         int
+	scrollOffset        int
+	collapsed           bool
+	popoverOpen         bool
+	popoverBounds       rect
+	popoverChoice       int
+	modalOpen           bool
+	notices             [2]bool
+	feedback            string
+	navigationFeedback  string
+	shortcutFeedback    string
+	loadingFrame        int
+	frame               uint64
+	motion              map[uint64]motionValue
+	hoverTarget         string
+	hoverStarted        time.Time
+	textCaretLayouts    [fieldChat + 1]textCaretLayout
+	view                prototypeView
+	showLabControls     bool
+	expeditionScenario  ExpeditionScenario
+	expedition          ExpeditionState
+	expeditionOverlay   expeditionOverlay
+	legacyMinimap       bool
+	chatExpanded        bool
+	uiRegions           []rect
+	worldHits           []hit
+	gestureOwner        pointerGestureOwner
+	worldDestination    [2]float32
+	hasWorldDestination bool
 }
 
 type hit struct {
@@ -135,6 +148,7 @@ func New(width, height, categoryIndex, presetIndex int) *App {
 		preset:             max(0, min(presetIndex, len(presets)-1)),
 		uiScale:            1,
 		textScale:          1,
+		presentationScale:  1,
 		sliderDrag:         -1,
 		textPointerField:   -1,
 		lastTextClickField: -1,
@@ -147,6 +161,10 @@ func New(width, height, categoryIndex, presetIndex int) *App {
 		stepperValues:      [2]int{100, 16},
 		page:               2,
 		notices:            [2]bool{true, true},
+		view:               prototypeViewGallery,
+		showLabControls:    true,
+		expeditionScenario: ExpeditionNormal,
+		expedition:         NewExpeditionState(ExpeditionNormal),
 	}
 }
 
@@ -197,7 +215,11 @@ func (a *App) Update() error {
 	a.pointerDown, a.pointerValid = pointerDown, true
 	textPointerReleased := false
 	if pointerJustPressed {
-		a.handlePointerPress(x, y)
+		if a.view == prototypeViewExpedition {
+			a.handleExpeditionPointerPress(x, y)
+		} else {
+			a.handlePointerPress(x, y)
+		}
 	}
 	if pointerDown && a.sliderDrag >= 0 {
 		for _, slider := range a.sliders {
@@ -217,11 +239,18 @@ func (a *App) Update() error {
 			}
 		}
 	}
+	if a.view == prototypeViewExpedition && a.gestureOwner == pointerOwnerWorld && pointerDown {
+		a.setWorldDestination(x, y)
+	}
 	if pointerReleased {
 		a.sliderDrag = -1
 		a.scrollDrag = false
 		textPointerReleased = a.textPointerDrag
 		a.textPointerDrag = false
+		if a.view == prototypeViewExpedition && a.gestureOwner == pointerOwnerWorld {
+			a.setWorldDestination(x, y)
+		}
+		a.gestureOwner = pointerOwnerNone
 	}
 	if a.scrollBounds.contains(x, y) {
 		_, wheelY := ebiten.Wheel()
@@ -304,21 +333,33 @@ func (a *App) Update() error {
 			a.focusedField = -1
 		}
 	}
-	if !a.modalOpen && a.focusedField < 0 && inpututil.IsKeyJustPressed(ebiten.KeyLeft) {
+	if a.view == prototypeViewGallery && !a.modalOpen && a.focusedField < 0 && inpututil.IsKeyJustPressed(ebiten.KeyLeft) {
 		a.category = (a.category - 1 + len(categories)) % len(categories)
 	}
-	if !a.modalOpen && a.focusedField < 0 && inpututil.IsKeyJustPressed(ebiten.KeyRight) {
+	if a.view == prototypeViewGallery && !a.modalOpen && a.focusedField < 0 && inpututil.IsKeyJustPressed(ebiten.KeyRight) {
 		a.category = (a.category + 1) % len(categories)
 	}
 	if !a.modalOpen && a.focusedField < 0 && inpututil.IsKeyJustPressed(ebiten.KeyM) {
-		a.shortcutFeedback = "M · World map shortcut pressed"
+		if a.view == prototypeViewExpedition {
+			a.expeditionOverlay = expeditionOverlayMap
+			a.chatExpanded = false
+		} else {
+			a.shortcutFeedback = "M · World map shortcut pressed"
+		}
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		if a.view == prototypeViewExpedition {
+			a.expeditionOverlay = expeditionOverlayNone
+			a.expedition.CloseWorkspace()
+			a.chatExpanded = false
+		}
 		wasModal := a.modalOpen
 		a.modalOpen = false
 		a.popoverOpen = false
 		a.focusedField = -1
-		if wasModal {
+		if a.view == prototypeViewExpedition {
+			a.shortcutFeedback = ""
+		} else if wasModal {
 			a.shortcutFeedback = "Esc · Modal dismissed"
 		} else {
 			a.shortcutFeedback = "Esc · Close shortcut pressed"
@@ -331,7 +372,7 @@ func (a *App) Update() error {
 	return nil
 }
 
-func (a *App) handlePointerPress(x, y int) {
+func (a *App) handlePointerPress(x, y int) bool {
 	if a.modalOpen {
 		for i := len(a.modalButtons) - 1; i >= 0; i-- {
 			if a.modalButtons[i].bounds.contains(x, y) {
@@ -339,7 +380,7 @@ func (a *App) handlePointerPress(x, y int) {
 				break
 			}
 		}
-		return
+		return true
 	}
 	// A field explicitly restores focus through its hit action below. Any
 	// other click behaves like a conventional desktop field and blurs it.
@@ -365,7 +406,7 @@ func (a *App) handlePointerPress(x, y int) {
 		}
 		a.lastTextClick, a.lastTextClickField = time.Now(), field.fieldID
 		a.lastTextClickX, a.lastTextClickY = x, y
-		break
+		return true
 	}
 	if a.scrollTrack.contains(x, y) {
 		thumb := a.scrollThumb()
@@ -375,22 +416,22 @@ func (a *App) handlePointerPress(x, y int) {
 		} else {
 			a.scrollOffset = scrollPageOffset(a.scrollOffset, float32(y), thumb, 2)
 		}
+		return true
 	}
 	for _, slider := range a.sliders {
 		if slider.bounds.contains(x, y) {
 			a.sliderDrag = slider.index
 			a.setSlider(slider, x)
-			break
+			return true
 		}
 	}
-	if a.sliderDrag < 0 && !a.scrollDrag {
-		for i := len(a.buttons) - 1; i >= 0; i-- {
-			if a.buttons[i].bounds.contains(x, y) {
-				a.buttons[i].action()
-				break
-			}
+	for i := len(a.buttons) - 1; i >= 0; i-- {
+		if a.buttons[i].bounds.contains(x, y) {
+			a.buttons[i].action()
+			return true
 		}
 	}
+	return false
 }
 
 func (a *App) applyBrowserSelectionSnapshot(anchor, cursor int, canvasOwnsSelection, browserMutation bool) {
@@ -673,9 +714,16 @@ func (a *App) Draw(screen *ebiten.Image) {
 	a.tooltips = a.tooltips[:0]
 	a.sliders = a.sliders[:0]
 	a.textFields = a.textFields[:0]
+	a.uiRegions = a.uiRegions[:0]
+	a.worldHits = a.worldHits[:0]
 	a.scrollBounds = rect{}
 	a.scrollTrack = rect{}
 	a.popoverBounds = rect{}
+	if a.view == prototypeViewExpedition {
+		a.drawExpeditionScreen(screen)
+		a.drawTooltipOverlays(screen)
+		return
+	}
 	s := float32(math.Min(float64(a.outsideWidth)/referenceWidth, float64(a.outsideHeight)/referenceHeight) * a.uiScale)
 	s = max(.52, s)
 	// Keep the navigation rail wide enough for its actual contents when the
@@ -731,6 +779,7 @@ func (a *App) Draw(screen *ebiten.Image) {
 	placeControl(92, "Bounds", func() { a.showBounds = !a.showBounds })
 	placeControl(72, "UI +", func() { a.uiScale = min(1.5, a.uiScale+.1) })
 	placeControl(72, "UI −", func() { a.uiScale = max(.75, a.uiScale-.1) })
+	placeControl(126, "Expedition", func() { a.view = prototypeViewExpedition })
 
 	a.drawSurface(screen, content, surfaceStyle{Fill: theme.CanvasRaised, Border: theme.BorderQuiet, Radius: theme.RadiusPanel})
 	a.drawGallery(screen, content, s)

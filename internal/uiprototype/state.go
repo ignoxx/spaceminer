@@ -12,6 +12,7 @@ var categories = []category{
 	{"Navigation", []string{"Tabs", "Side navigation", "Breadcrumbs", "Pagination", "Back and close", "Shortcut hints"}},
 	{"Containers & lists", []string{"Panels", "Cards", "List rows", "Scroll container", "Collapsible section", "Comparison rows"}},
 	{"Inputs & overlays", []string{"Text field", "Chat input", "Tooltip", "Popover", "Modal", "Notifications"}},
+	{"World & HUD", []string{"HUD meter", "World action", "Target marker", "Destination chip", "Legacy radar", "Transient gain"}},
 }
 
 type preset struct {

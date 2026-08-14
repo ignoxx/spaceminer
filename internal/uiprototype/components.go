@@ -52,10 +52,13 @@ func toggleGeometryProgress(bounds rect, progress float32) (track, knob rect) {
 	// State never participates in sizing: only the inner pill's horizontal
 	// position and colours change. Keeping this helper pure makes that invariant
 	// testable and prevents the on state from appearing larger.
-	track = rect{bounds.x, bounds.y, 46, 18}
+	track = rect{bounds.x, bounds.y, bounds.w, bounds.h}
 	progress = max(float32(0), min(float32(1), progress))
-	knobX := track.x + 4 + (track.w-20-8)*progress
-	knob = rect{knobX, track.y + 5, 20, 8}
+	knobWidth := track.w * 20 / 46
+	knobHeight := track.h * 8 / 18
+	horizontalInset := track.w * 4 / 46
+	knobX := track.x + horizontalInset + (track.w-knobWidth-2*horizontalInset)*progress
+	knob = rect{knobX, track.y + (track.h-knobHeight)/2, knobWidth, knobHeight}
 	return track, knob
 }
 
