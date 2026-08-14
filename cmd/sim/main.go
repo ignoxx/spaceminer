@@ -15,13 +15,14 @@ import (
 
 func main() {
 	config := simulation.DefaultConfig()
-	var mode, format, shipFilter, biomeFilter, policyFilter, pilotProfile string
+	var mode, format, shipFilter, biomeFilter, policyFilter, sensitivityFilter, pilotProfile string
 	var runs, expeditions, workers int
 	flag.StringVar(&mode, "mode", "matrix", "simulation mode: matrix, career, lab, contention, or sensitivity")
 	flag.StringVar(&format, "format", "text", "report format: text or json")
 	flag.StringVar(&shipFilter, "ship", "all", "ship ID or all")
 	flag.StringVar(&biomeFilter, "biome", "all", "biome ID or all")
 	flag.StringVar(&policyFilter, "policy", "all", "policy name or all")
+	flag.StringVar(&sensitivityFilter, "sensitivity-variant", "all", "sensitivity variant name, comma-separated names, or all")
 	flag.IntVar(&runs, "runs", 30, "deterministic runs per matrix scenario, career policy, or lab matchup")
 	flag.IntVar(&expeditions, "expeditions", 12, "expeditions per career")
 	flag.IntVar(&workers, "workers", runtime.NumCPU(), "parallel simulation workers")
@@ -62,7 +63,7 @@ func main() {
 	case "contention":
 		runContentionLab(engine, config, runs, format)
 	case "sensitivity":
-		runSensitivity(engine, config, shipFilter, biomeFilter, policies, runs, workers, format)
+		runSensitivity(engine, config, shipFilter, biomeFilter, policies, sensitivityFilter, runs, workers, format)
 	default:
 		fatalf("unsupported mode %q", mode)
 	}
@@ -328,7 +329,7 @@ type sensitivityVariant struct {
 	config           simulation.Config
 }
 
-func runSensitivity(engine *simulation.Engine, config simulation.Config, shipFilter, biomeFilter string, policies []simulation.Policy, runs, workers int, format string) {
+func runSensitivity(engine *simulation.Engine, config simulation.Config, shipFilter, biomeFilter string, policies []simulation.Policy, sensitivityFilter string, runs, workers int, format string) {
 	scenarios := matrixScenarios(engine, config, shipFilter, biomeFilter, policies, runs)
 	if len(scenarios) == 0 {
 		fatalf("filters selected no sensitivity scenarios")
@@ -339,7 +340,11 @@ func runSensitivity(engine *simulation.Engine, config simulation.Config, shipFil
 	}
 	report := simulation.NewSensitivityReport(engine.ReportParameters(), runs, baseline)
 	report.BaselineExperience = engine.ExperienceAudit()
-	for _, experiment := range sensitivityVariants(config) {
+	experiments, err := selectedSensitivityVariants(config, sensitivityFilter)
+	if err != nil {
+		fatalf("%v", err)
+	}
+	for _, experiment := range experiments {
 		variantEngine, loadErr := simulation.Load(experiment.config)
 		if loadErr != nil {
 			fatalf("load sensitivity variant %s: %v", experiment.name, loadErr)
@@ -387,6 +392,33 @@ func runSensitivity(engine *simulation.Engine, config simulation.Config, shipFil
 				hotspot.ProductiveRatePoints, hotspot.DeathRatePoints, hotspot.ExpeditionSecondsPercent)
 		}
 	}
+}
+
+func selectedSensitivityVariants(base simulation.Config, filter string) ([]sensitivityVariant, error) {
+	variants := sensitivityVariants(base)
+	if filter == "all" {
+		return variants, nil
+	}
+	wanted := make(map[string]bool)
+	for _, name := range strings.Split(filter, ",") {
+		wanted[strings.TrimSpace(name)] = true
+	}
+	selected := make([]sensitivityVariant, 0, len(wanted))
+	for _, variant := range variants {
+		if wanted[variant.name] {
+			selected = append(selected, variant)
+			delete(wanted, variant.name)
+		}
+	}
+	if len(wanted) > 0 {
+		unknown := make([]string, 0, len(wanted))
+		for name := range wanted {
+			unknown = append(unknown, name)
+		}
+		sort.Strings(unknown)
+		return nil, fmt.Errorf("unknown sensitivity variant %q", strings.Join(unknown, ","))
+	}
+	return selected, nil
 }
 
 func sensitivityVariants(base simulation.Config) []sensitivityVariant {

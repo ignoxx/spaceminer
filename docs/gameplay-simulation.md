@@ -51,6 +51,13 @@ tests speed and mining at ±10%, mining range, cargo, and both energy axes at
 make run-sim SIM_ARGS="-mode sensitivity -runs 30 -format json"
 ```
 
+Run only the hypotheses relevant to the current decision when a high-seed
+full sweep would waste iteration time:
+
+```sh
+make run-sim SIM_ARGS="-mode sensitivity -runs 30 -sensitivity-variant range_-20pct,range_+20pct -format json"
+```
+
 Use `-format json` for complete per-expedition evidence suitable for later
 comparison. Runs are deterministic for the same content, seed, virtual step,
 and flags.

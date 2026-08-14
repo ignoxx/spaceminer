@@ -90,8 +90,10 @@ generation, and policy decisions unchanged:
 | Average real-time income | 74.2 cr/min | 91.9 cr/min | +23.9% |
 
 The range result is intentionally interpreted as feel evidence, not only an
-income buff. In a separate paired ±20% sensitivity run, range moved global
-income by less than half a percent while moving approach time by roughly 3.6%.
+income buff. In a separate 30-seed, 50,400-outcome paired sensitivity run,
+−20%/+20% range moved global income by −0.40%/+0.32%, approach time by
++3.62%/−3.68%, and the initially-in-range rate by −0.43/+0.41 percentage
+points.
 An economy-only optimizer would therefore keep undervaluing range. The larger
 24.7% previous-to-current approach improvement comes from combining the
 authored range increases with faster closing speeds. Citadel falls from 23.65
