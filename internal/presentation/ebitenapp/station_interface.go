@@ -44,7 +44,8 @@ func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
 	drawText(screen, g.content.world.StationName, float64(r.x+28*u), float64(headerY), 1.35*s, p.text)
 	drawText(screen, state, float64(r.x+28*u), float64(headerY+30*u), .82*s, stateColor)
 	if docked {
-		drawTextRight(screen, fmt.Sprintf("%d CR", g.credits), float64(r.x+r.width-28*u), float64(headerY+4*u), .9*s, p.cargo)
+		close := stationCloseRect(r)
+		drawTextRight(screen, fmt.Sprintf("%d CR", g.credits), float64(close.x-18*u), float64(headerY+4*u), .9*s, p.cargo)
 	}
 	button(screen, stationCloseRect(r), "CLOSE", true, p, .78*s)
 	drawUITabs(screen, uiTabs{
@@ -71,7 +72,7 @@ func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
 }
 
 func (g *game) drawReturnSummary(screen *ebiten.Image, r rectangle, p uiPalette) {
-		drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.stationSurface, func(surface *ebiten.Image, reference rectangle) {
+	drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.stationSurface, func(surface *ebiten.Image, reference rectangle) {
 		fillPanel(surface, reference, stationWorkspaceFill(p.panel), p.amber)
 		u := min(reference.width/980, reference.height/690)
 		s := g.settings.TextScale * float64(u)

@@ -40,7 +40,7 @@ func DefaultSettings() Settings {
 		MasterVolume: 0.8, UIScale: 1, TextScale: 1,
 		SpaceBackground: true, BackgroundQuality: backgroundQualityMedium,
 		ShowOwnShipLabel: false,
-		Panels:           map[string]bool{"chat": true, "status": true},
+		Panels:           map[string]bool{"chat": true},
 		Bindings:         map[string]string{"controls": "F4", "station": "H", "world_map": "Tab", "diagnostics": "F3", "mine": "Space", "lock_heading": "Shift", "cancel_autopilot": "Escape", "settings": "F10"},
 	}
 }
@@ -78,6 +78,8 @@ func (s *Settings) normalize() {
 			s.Panels[panel] = expanded
 		}
 	}
+	delete(s.Panels, "status")
+	delete(s.Panels, "minimap")
 	if s.Bindings == nil {
 		s.Bindings = map[string]string{}
 	}

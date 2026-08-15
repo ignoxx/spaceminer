@@ -21,7 +21,7 @@ import (
 
 const (
 	showcaseSampleRate = 48000
-	UIFontAssetPath    = "fonts/Go-Regular.ttf"
+	UIFontAssetPath    = "fonts/InterVariable.ttf"
 	baseUIFontSize     = 14
 )
 

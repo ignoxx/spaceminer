@@ -352,14 +352,15 @@ func TestWorldOwnedHeldGestureDoesNotActivateCrossedPresentationHandlers(t *test
 	}
 
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
+	g.debugLegacyRadar = true
 	for _, crossed := range []struct {
 		name string
 		x, y int
 	}{
-		{"flight console", int(layout.FlightConsole.Bounds.x + 2), int(layout.FlightConsole.Bounds.y + 2)},
-		{"map button", int(layout.MapButton.x + 2), int(layout.MapButton.y + 2)},
-		{"chat", int(layout.Chat.x + 2), int(layout.Chat.y + 50)},
-		{"minimap", int(layout.FlightConsole.Minimap.x + 2), int(layout.FlightConsole.Minimap.y + 2)},
+		{"adaptive dock", int(layout.Flight.Dock.x + 2), int(layout.Flight.Dock.y + 2)},
+		{"map button", int(layout.Flight.MapButton.x + 2), int(layout.Flight.MapButton.y + 2)},
+		{"chat", int(layout.Flight.ChatCollapsed.x + 2), int(layout.Flight.ChatCollapsed.y + 50)},
+		{"debug radar", int(layout.Flight.DebugRadar.x + 2), int(layout.Flight.DebugRadar.y + 2)},
 	} {
 		t.Run(crossed.name, func(t *testing.T) {
 			if err := g.updatePointer(now.Add(50*time.Millisecond), crossed.x, crossed.y, false, true); err != nil {
@@ -372,15 +373,10 @@ func TestWorldOwnedHeldGestureDoesNotActivateCrossedPresentationHandlers(t *test
 		})
 	}
 
-	g.settings.Diagnostics = true
-	if err := g.updatePointer(now.Add(50*time.Millisecond), int(layout.Diagnostics.x+2), int(layout.Diagnostics.y+2), false, true); err != nil {
-		t.Fatalf("crossing diagnostics handler: %v", err)
-	}
-
 	g.stationOpen = true
 	u := min(layout.Station.width/1120, layout.Station.height/780)
 	tabBounds := rectangle{x: layout.Station.x + 28*u, y: layout.Station.y + 74*u, width: layout.Station.width - 56*u, height: 34 * u}
-			pills := uiTabs{Bounds: tabBounds, Labels: stationTabs}.Rects()
+	pills := uiTabs{Bounds: tabBounds, Labels: stationTabs}.Rects()
 	stationTabX := pills[1].x + pills[1].width/2
 	stationTabY := pills[1].y + pills[1].height/2
 	if err := g.updatePointer(now.Add(50*time.Millisecond), int(stationTabX), int(stationTabY), false, true); err != nil {
@@ -574,16 +570,19 @@ func TestStationWorkspaceOwnsInputAndUsesProgressiveTabs(t *testing.T) {
 	}
 }
 
-func TestChatPanelOwnsPointerWhenExpanded(t *testing.T) {
+func TestAdaptiveChatOwnsOnlyItsVisibleBounds(t *testing.T) {
 	g := &game{settings: DefaultSettings(), width: 1280, height: 720}
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
-	setPanelExpanded(&g.settings, "chat", false)
-	if g.uiAt(layout.Chat.x+10, layout.Chat.y+10, layout) {
-		t.Fatal("collapsed chat body owned pointer input")
+	if !g.uiAt(layout.Flight.ChatCollapsed.x+10, layout.Flight.ChatCollapsed.y+10, layout) {
+		t.Fatal("visible collapsed chat affordance did not own pointer input")
 	}
-	setPanelExpanded(&g.settings, "chat", true)
-	if !g.uiAt(layout.Chat.x+10, layout.Chat.y+10, layout) {
+	g.chatExpanded = true
+	if !g.uiAt(layout.Flight.ChatExpanded.x+10, layout.Flight.ChatExpanded.y+10, layout) {
 		t.Fatal("expanded chat body did not own pointer input")
+	}
+	setPanelExpanded(&g.settings, "chat", false)
+	if g.uiAt(layout.Flight.ChatExpanded.x+10, layout.Flight.ChatExpanded.y+10, layout) {
+		t.Fatal("hidden chat retained its input surface")
 	}
 }
 
@@ -845,13 +844,8 @@ func TestStationAccessClosesReopensAndPreservesPlayerChoice(t *testing.T) {
 }
 
 func TestRenderedStationHasWorldHitAreaWithoutHUDAffordance(t *testing.T) {
-	g := &game{settings: DefaultSettings(), station: &spaceminerpb.StationState{Docked: true}}
-	layout := layoutFor(2560, 1440, 1)
 	if stationHitRadius >= stationPresentationSize*.25 {
 		t.Fatalf("station interaction radius %v grew with monumental visual size %v", stationHitRadius, stationPresentationSize)
-	}
-	if !g.uiAt(layout.FlightConsole.Minimap.x+1, layout.FlightConsole.Minimap.y+1, layout) {
-		t.Fatal("minimap leaked its input surface")
 	}
 	if !screenPointAt(
 		presentation.Point{X: 100, Y: 100},
@@ -1040,8 +1034,8 @@ func TestDisabledHangarActionsShareDrawAndInputPredicate(t *testing.T) {
 func TestUIOwnsPanelAndModalInput(t *testing.T) {
 	g := &game{settings: DefaultSettings()}
 	layout := layoutFor(2560, 1440, 1)
-	if !g.uiAt(layout.FlightConsole.Minimap.x+1, layout.FlightConsole.Minimap.y+1, layout) {
-		t.Fatal("minimap click leaked to world")
+	if !g.uiAt(layout.Flight.Dock.x+1, layout.Flight.Dock.y+1, layout) {
+		t.Fatal("adaptive dock click leaked to world")
 	}
 	if g.uiAt(1200, 700, layout) {
 		t.Fatal("uncovered world point treated as UI")
@@ -1061,27 +1055,18 @@ func TestHiddenPanelsAndClosedOverlaysDoNotOwnInput(t *testing.T) {
 		hide func()
 		x, y float32
 	}{
-		{name: "chat", hide: func() { g.settings.Panels["chat"] = false }, x: layout.Chat.x + 1, y: layout.Chat.y + 1},
-		{name: "diagnostics", hide: func() { g.settings.Diagnostics = false }, x: layout.Diagnostics.x + 1, y: layout.Diagnostics.y + 1},
+		{name: "chat", hide: func() { g.settings.Panels["chat"] = false }, x: layout.Flight.ChatCollapsed.x + 1, y: layout.Flight.ChatCollapsed.y + 1},
+		{name: "debug radar", hide: func() { g.debugLegacyRadar = false }, x: layout.Flight.DebugRadar.x + 1, y: layout.Flight.DebugRadar.y + 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			g.settings = DefaultSettings()
-			g.settings.Diagnostics = true
+			g.debugLegacyRadar = true
 			test.hide()
 			if g.uiAt(test.x, test.y, layout) {
 				t.Fatalf("hidden %s panel retained its input surface", test.name)
 			}
 		})
 	}
-	g.settings.Panels["status"] = false
-	if !g.uiAt(layout.FlightConsole.Minimap.x+1, layout.FlightConsole.Minimap.y+1, layout) {
-		t.Fatal("legacy status=false hid the non-collapsible essential minimap input")
-	}
-	g.settings.Panels["minimap"] = false
-	if !g.uiAt(layout.FlightConsole.Minimap.x+1, layout.FlightConsole.Minimap.y+1, layout) {
-		t.Fatal("collapsed radar punched an input hole through the visible console")
-	}
-
 	g.settings = DefaultSettings()
 	g.stationOpen = false
 	g.profileOpen = false
@@ -1113,7 +1098,7 @@ func TestHiddenChatRowsCannotOpenPublicProfile(t *testing.T) {
 	}
 	g.settings.Panels["chat"] = false
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
-	if err := g.updatePointer(time.Unix(1, 0), int(layout.Chat.x+24), int(layout.Chat.y+52), true, false); err != nil {
+	if err := g.updatePointer(time.Unix(1, 0), int(layout.Flight.ChatExpanded.x+24), int(layout.Flight.ChatExpanded.y+52), true, false); err != nil {
 		t.Fatal(err)
 	}
 	if g.profileOpen || g.profileAccountID != "" || g.profileRequestID != 0 {
@@ -1302,7 +1287,7 @@ func TestStationClickTargetsAtMultipleScales(t *testing.T) {
 			r := layout.Station
 			u := min(r.width/1120, r.height/780)
 			tabBounds := rectangle{x: r.x + 28*u, y: r.y + 74*u, width: r.width - 56*u, height: 34 * u}
-	pills := uiTabs{Bounds: tabBounds, Labels: stationTabs}.Rects()
+			pills := uiTabs{Bounds: tabBounds, Labels: stationTabs}.Rects()
 			for _, tab := range testTabs {
 				g.stationTab = 99
 				tabCenterX := pills[tab].x + pills[tab].width/2
@@ -1333,8 +1318,8 @@ func TestJournalTitleHitTestMatchesDrawnRowsAfterScroll(t *testing.T) {
 	// different row. This guards the scroll-offset/scale mismatch that used to
 	// make the equip button unreachable after scrolling.
 	g := &game{
-		settings:  DefaultSettings(),
-		station:   &spaceminerpb.StationState{Docked: true},
+		settings:   DefaultSettings(),
+		station:    &spaceminerpb.StationState{Docked: true},
 		stationTab: 2,
 	}
 	for i := 0; i < 12; i++ {
@@ -1376,9 +1361,9 @@ func TestLeaderboardCategoryHitTestUsesRanksRectScale(t *testing.T) {
 	// drawLeaderboard scales the category row from the ranks rect; the click
 	// handler must use the same rect and scale or the category is unreachable.
 	g := &game{
-		settings:   DefaultSettings(),
-		station:    &spaceminerpb.StationState{Docked: true},
-		stationTab: 2,
+		settings:    DefaultSettings(),
+		station:     &spaceminerpb.StationState{Docked: true},
+		stationTab:  2,
 		stationOpen: true,
 	}
 	for _, size := range [][2]int{{1280, 720}, {2560, 1440}} {
@@ -1568,29 +1553,5 @@ func TestEnergyEmptyFlashTriggersOnDrainTransition(t *testing.T) {
 	g2.applyMiningState(&spaceminerpb.PlayerMiningState{Energy: 0, MaxEnergy: 100}, now)
 	if !g2.energyAlertAt.IsZero() {
 		t.Fatal("recovery-reported empty battery flashed the meter")
-	}
-}
-
-func TestFlightMetricAlertFrameDecaysAndBlinks(t *testing.T) {
-	start := time.Unix(10, 0)
-	swell := computeFlightMetricAlertFrame(start, start.Add(300*time.Millisecond), true)
-	if swell.burst <= .9 || swell.steady <= 0 || swell.pulse == 0 {
-		t.Fatalf("swelling alert frame = %+v", swell)
-	}
-	if swell.phase < 0 || swell.phase > 1 {
-		t.Fatalf("spark phase out of range: %+v", swell)
-	}
-	settled := computeFlightMetricAlertFrame(start, start.Add(2*time.Second), false)
-	if settled.burst != 0 || settled.steady != 0 || settled.pulse != 0 || settled.phase < 0 || settled.phase > 1 {
-		t.Fatalf("settled alert frame = %+v", settled)
-	}
-	persistent := computeFlightMetricAlertFrame(start, start.Add(10*time.Second), true)
-	if persistent.steady != 1 || persistent.burst != 0 {
-		t.Fatalf("persistent alert frame = %+v", persistent)
-	}
-	// The attack ramp means the flash swells in from zero instead of popping.
-	instant := computeFlightMetricAlertFrame(start, start, false)
-	if instant.burst != 0 {
-		t.Fatalf("flash started at full strength: %+v", instant)
 	}
 }

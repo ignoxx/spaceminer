@@ -2,14 +2,12 @@ package ebitenapp
 
 import (
 	"context"
-	"fmt"
 	"image/color"
 	"math"
 	"strings"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
 	"github.com/ignoxx/spaceminer/internal/movement"
@@ -201,90 +199,15 @@ func (g *game) drawWorldPopups(screen *ebiten.Image, camera presentation.Camera,
 	}
 }
 
-// targetLockColor maps the locked asteroid's remaining HP to a colour so the
-// lock itself communicates the rock's state: cyan while healthy, amber once
-// worn, red when nearly depleted. Depleted rocks keep the amber bracket so a
-// drained node never looks targetable.
-func targetLockColor(state *spaceminerpb.AsteroidState, p uiPalette) color.RGBA {
-	if state == nil || state.MaxHp == 0 {
-		return p.amber
-	}
-	fraction := float64(state.RemainingHp) / float64(state.MaxHp)
-	switch {
-	case fraction > 0.5:
-		return p.cyan
-	case fraction > 0.2:
-		return p.amber
-	default:
-		return color.RGBA{R: 255, G: 76, B: 67, A: 255}
-	}
-}
-
 // targetUnlockDistance is how far the ship may fly from its selected asteroid
 // before the target is released. Beyond it the asteroid is off the radar and
 // the chevrons would point at empty space, so the client asks the server to
 // unlock the target.
 const targetUnlockDistance = 1000.0
 
-// drawTargetRangeIndicator shows the out-of-range cue for the current target.
-// It deliberately draws nothing in range and nothing for a depleted rock: only
-// a pulsing chevron stack near the ship pointing at the target, plus an
-// approach distance. The chevrons ripple outward so the motion is unmistakable,
-// and the envelope drives a clear fade in and out instead of popping.
-func (g *game) drawTargetRangeIndicator(screen *ebiten.Image, camera presentation.Camera, now time.Time) {
-	if !g.miningFeedback {
-		return
-	}
-	env := g.rangeCueEnvelope
-	if env < 0.02 || (g.rangeCueDirX == 0 && g.rangeCueDirY == 0) {
-		return
-	}
-	ship := movement.Point{}
-	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
-		ship = flight.PresentedAt(now).Position
-	}
-	shipAt := camera.WorldToScreen(ship)
-	dirX, dirY := g.rangeCueDirX, g.rangeCueDirY
-	// Refresh the direction while the target is still mineable so the chevrons
-	// track the rock; the stored direction carries the fade-out.
-	if g.mining != nil && g.mining.TargetAsteroidId != "" {
-		if asteroid, ok := g.asteroids[g.mining.TargetAsteroidId]; ok && asteroid.state != nil && !asteroidIsDepleted(asteroid.state) {
-			position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
-			dx, dy := position.X-ship.X, position.Y-ship.Y
-			if d := math.Hypot(dx, dy); d > 0 {
-				dirX, dirY = float32(dx)/float32(d), float32(dy)/float32(d)
-			}
-		}
-	}
-	angle := math.Atan2(float64(dirY), float64(dirX))
-	baseX := shipAt.X + dirX*72
-	baseY := shipAt.Y + dirY*72
-	// The envelope drives both size and alpha so the chevrons visibly grow in
-	// and shrink out instead of fading imperceptibly.
-	scale := float32(worldPopupScale) * float32(responsiveTextScale(g.settings.TextScale, float32(g.width), 900)) * float32(0.5+0.5*env)
-	for i := 0; i < 3; i++ {
-		at := presentation.Point{X: baseX + dirX*float32(i)*17, Y: baseY + dirY*float32(i)*17}
-		// Each chevron ripples with its own phase so the stack visibly marches
-		// toward the target instead of sitting still.
-		ripple := 0.5 + 0.5*math.Sin(g.effectTime*7-float64(i)*1.3)
-		alpha := float32(env) * float32(.3+.7*ripple)
-		size := (7 + float32(i)*1.5) * scale * float32(1+.22*ripple)
-		drawChevron(screen, at, float32(angle), size, worldPopupAmber, alpha)
-	}
-	label := fmt.Sprintf("APPROACH  %.0f GU", g.rangeCueDistance)
-	labelScale := worldPopupScale * responsiveTextScale(g.settings.TextScale, float32(g.width), 900)
-	labelColor := worldPopupAmber
-	labelColor.A = uint8(255 * env)
-	drawTextCentered(screen, label, float64(shipAt.X), float64(shipAt.Y+60), labelScale, labelColor)
-}
-
-// updateRangeCue drives the chevron fade envelope from purely local state, so
-// the cue never depends on a server round trip. The chevrons are visible only
-// while the target is selected, not depleted, and farther than mining range but
-// still within targetUnlockDistance. Crossing the unlock distance fades the
-// cue out immediately and asks the server to release the target as cleanup.
-func (g *game) updateRangeCue(now time.Time) {
-	visible := 0.0
+// updateTargetUnlock keeps the existing target-cleanup behavior without the
+// superseded chevron HUD. Range guidance now lives in the shared target marker.
+func (g *game) updateTargetUnlock(now time.Time) {
 	if g.mining != nil && g.mining.TargetAsteroidId != "" {
 		if asteroid, ok := g.asteroids[g.mining.TargetAsteroidId]; ok && asteroid.state != nil && !asteroidIsDepleted(asteroid.state) {
 			ship := movement.Point{}
@@ -292,22 +215,11 @@ func (g *game) updateRangeCue(now time.Time) {
 				ship = flight.PresentedAt(now).Position
 			}
 			position := gameclient.PredictedAsteroidPosition(asteroid.state, asteroid.receivedAt, now)
-			dx, dy := position.X-ship.X, position.Y-ship.Y
-			distance := math.Hypot(dx, dy)
-			g.rangeCueDistance = distance
-			if distance > 0 {
-				g.rangeCueDirX, g.rangeCueDirY = float32(dx)/float32(distance), float32(dy)/float32(distance)
-			}
-			switch {
-			case distance > targetUnlockDistance:
-				// Too far: fade out locally now; the server unlock follows.
+			if math.Hypot(position.X-ship.X, position.Y-ship.Y) > targetUnlockDistance {
 				g.unlockMiningTarget(now)
-			case distance > g.localMiningRange():
-				visible = 1
 			}
 		}
 	}
-	g.rangeCueEnvelope = float64(approachRate(float32(g.rangeCueEnvelope), float32(visible), now, &g.lastRangeCueUpdate, 2))
 }
 
 // unlockMiningTarget asks the server to release the selected asteroid once the
@@ -320,19 +232,4 @@ func (g *game) unlockMiningTarget(now time.Time) {
 	if g.mining != nil && g.mining.TargetAsteroidId != "" && g.sendUnlockTarget != nil {
 		_ = g.sendUnlockTarget(context.Background(), "")
 	}
-}
-
-// drawChevron draws an open arrowhead (a chevron without a stem) pointing in
-// the given direction.
-func drawChevron(screen *ebiten.Image, at presentation.Point, angle float32, size float32, clr color.RGBA, alpha float32) {
-	dirX, dirY := float32(math.Cos(float64(angle))), float32(math.Sin(float64(angle)))
-	px, py := -dirY, dirX
-	arm := size * .55
-	base1 := presentation.Point{X: at.X - dirX*size + px*arm, Y: at.Y - dirY*size + py*arm}
-	base2 := presentation.Point{X: at.X - dirX*size - px*arm, Y: at.Y - dirY*size - py*arm}
-	stroke := clr
-	stroke.A = uint8(float32(clr.A) * alpha)
-	width := float32(2.4)
-	vector.StrokeLine(screen, base1.X, base1.Y, at.X, at.Y, width, stroke, true)
-	vector.StrokeLine(screen, base2.X, base2.Y, at.X, at.Y, width, stroke, true)
 }

@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	biomeIntroRise     = 350 * time.Millisecond
-	biomeIntroHold     = 3 * time.Second
-	biomeIntroFade     = 850 * time.Millisecond
-	biomeIntroCooldown = 12 * time.Second
+	biomeIntroRise         = 350 * time.Millisecond
+	biomeIntroHold         = 3 * time.Second
+	biomeIntroFade         = 850 * time.Millisecond
+	biomeIntroCooldown     = 12 * time.Second
+	defaultCameraLookahead = 0.05
 )
 
 type biomeIntroState struct {
@@ -41,45 +42,6 @@ func (s biomeIntroState) alpha(now time.Time) float32 {
 func smoothUnit(value float32) float32 {
 	value = min(1, max(0, value))
 	return value * value * (3 - 2*value)
-}
-
-type hullCrisisState struct {
-	Stage       int
-	FailedAt    time.Time
-	FailureSeen bool
-}
-
-func hullWarningStage(hull, maximum float64) int {
-	if maximum <= 0 {
-		return 0
-	}
-	ratio := hull / maximum
-	switch {
-	case ratio <= 0:
-		return 4
-	case ratio <= .08:
-		return 3
-	case ratio <= .20:
-		return 2
-	case ratio <= .40:
-		return 1
-	default:
-		return 0
-	}
-}
-
-func (s hullCrisisState) failureAlpha(now time.Time) float32 {
-	if s.FailedAt.IsZero() {
-		return 0
-	}
-	elapsed := now.Sub(s.FailedAt)
-	if elapsed < 0 || elapsed >= 4*time.Second {
-		return 0
-	}
-	if elapsed < 300*time.Millisecond {
-		return smoothUnit(float32(elapsed) / float32(300*time.Millisecond))
-	}
-	return 1 - smoothUnit(float32(elapsed-300*time.Millisecond)/float32(3700*time.Millisecond))
 }
 
 type backgroundMotionState struct {

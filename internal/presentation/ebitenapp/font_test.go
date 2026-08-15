@@ -70,7 +70,7 @@ func TestUIFontMissingOrInvalidUsesReportedSizeAwareFallback(t *testing.T) {
 }
 
 func TestMissingUIFontMessageNamesActualRecovery(t *testing.T) {
-	const want = `missing asset "fonts/Go-Regular.ttf"; using built-in Go Regular recovery face`
+	const want = `missing asset "fonts/InterVariable.ttf"; using built-in recovery face`
 	if got := MissingAssetMessage(UIFontAssetPath); got != want {
 		t.Fatalf("message = %q, want %q", got, want)
 	}

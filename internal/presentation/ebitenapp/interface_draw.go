@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	text "github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
@@ -19,22 +18,8 @@ import (
 
 func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, position movement.Point, biome session.BiomeDefinition) {
 	l := layoutFor(g.width, g.height, g.settings.UIScale)
-	docked := g.station != nil && g.station.Docked
-
 	if !g.hasFocusedUI() {
-		g.drawExpeditionContext(screen, p, biome, docked)
-		g.drawKeyHints(screen, p, l)
-	}
-	g.drawBottomFlightConsole(screen, l.FlightConsole, p, now, position, biome)
-	g.drawHUDControls(screen, l, p)
-
-	if label, available := g.stationAccess(); available && !g.stationOpen && !g.worldMapOpen && !g.returnSummaryOpen {
-		drawTextCentered(screen, label, float64(l.FlightConsole.Bounds.x+l.FlightConsole.Bounds.width/2), float64(l.FlightConsole.Bounds.y-28), .56*responsiveTextScale(g.settings.TextScale, l.FlightConsole.Bounds.width, 900), p.cyan)
-	}
-	if panelExpanded(g.settings, "chat") && !g.hasFocusedUI() {
-		g.drawChatPanel(screen, l.Chat, p)
-	}
-	if !g.hasFocusedUI() {
+		g.drawAdaptiveFlightHUD(screen, l, p, now, position)
 		g.drawNotifications(screen, l.Notifications, p, now)
 	}
 	if g.worldMapOpen {
@@ -61,55 +46,6 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	}
 	if g.controlsOpen {
 		g.drawControls(screen, l.Controls, p)
-	}
-}
-
-func radiationStatus(position movement.Point, world session.WorldDefinition, exposure, resistance float64) string {
-	distance := math.Hypot(position.X-world.StationX, position.Y-world.StationY)
-	if distance <= world.SafeZoneRadius {
-		return fmt.Sprintf("RADIATION SAFE  ·  %.0f GU TO HAZARD", max(0, world.SafeZoneRadius-distance))
-	}
-	if exposure <= resistance {
-		return fmt.Sprintf("RADIATION SHIELDED  %.1f / %.1f", exposure, resistance)
-	}
-	return fmt.Sprintf("RADIATION HULL DAMAGE  %.1f / %.1f", exposure, resistance)
-}
-
-func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
-	drawSlimChatPanel(screen, r, p)
-	textScale := responsiveTextScale(g.settings.TextScale, r.width, 480)
-	drawText(screen, "Comms", float64(r.x+10), float64(r.y+6), .82*textScale, p.cyan)
-	muteRows := 0
-	if g.chatAdministrator {
-		muteRows = min(2, len(g.activeMutes))
-	}
-	muteHeight := muteRows * 18
-	if muteRows > 0 {
-		muteHeight += 18
-	}
-	count := int((r.height - 52 - float32(muteHeight)) / 18)
-	start, end, clamped := chatWindow(len(g.chat), count, g.chatScroll)
-	g.chatScroll = clamped
-	for i, m := range g.chat[start:end] {
-		marker := g.chatIdentityMarker(m.AccountId)
-		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+10), float64(r.y+26+float32(i)*18), .78*textScale, p.text)
-	}
-	if maxOffset := max(0, len(g.chat)-count); maxOffset > 0 {
-		trackY := r.y + 24
-		trackHeight := max(16, r.height-50-float32(muteHeight))
-		thumbHeight := max(14, trackHeight*float32(count)/float32(len(g.chat)))
-		progress := float32(g.chatScroll) / float32(maxOffset)
-		thumbY := trackY + (trackHeight-thumbHeight)*(1-progress)
-		vector.FillRect(screen, r.x+r.width-5, trackY, 1.5, trackHeight, p.cyanSoft, false)
-		vector.FillRect(screen, r.x+r.width-6, thumbY, 3, thumbHeight, p.cyan, false)
-	}
-	composer := "Enter to chat"
-	if g.chatTyping {
-		composer = "> " + g.chatInput
-	}
-	drawText(screen, composer, float64(r.x+10), float64(r.y+r.height-18), .78*textScale, p.cyan)
-	if g.chatRejection != "" {
-		drawText(screen, elide("Blocked: "+g.chatRejection, 48), float64(r.x+10), float64(r.y+r.height-34), .7*textScale, p.amber)
 	}
 }
 
@@ -143,32 +79,6 @@ func (g *game) drawRecoveryOverlay(screen *ebiten.Image, p uiPalette) {
 	cx, cy := float64(g.width)/2, float64(g.height)/2
 	drawTextCentered(screen, "Synchronizing world state", cx, cy-20, 1.1*g.settings.TextScale, p.cyan)
 	drawTextCentered(screen, "Flight input paused · comms still work", cx, cy+10, .74*g.settings.TextScale, p.muted)
-}
-
-func minimapLegendLines(colorblind bool, availableWidth float32, scale float64) []string {
-	if !colorblind {
-		return []string{"NEARBY"}
-	}
-	candidates := [][]string{
-		{"SHAPES  □ asteroid  ● player  ◇ station/destination"},
-		{"SHAPES  □ asteroid  ● player", "◇ station / destination"},
-		{"SHAPES", "□ asteroid  ● player", "◇ station / destination"},
-	}
-	face := activeFontRuntime.face(scale)
-	for _, lines := range candidates {
-		fits := true
-		for _, line := range lines {
-			width, _ := text.Measure(line, face, 0)
-			if width > float64(availableWidth) {
-				fits = false
-				break
-			}
-		}
-		if fits {
-			return lines
-		}
-	}
-	return candidates[len(candidates)-1]
 }
 
 func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
@@ -329,25 +239,6 @@ func projectMapPoint(point, center movement.Point, radius float64, area rectangl
 	return x, y, math.Abs(dx) <= 1 && math.Abs(dy) <= 1
 }
 
-func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
-	fill := p.panel
-	fill.A = 230
-	drawQuietPanel(screen, r, fill, p.muted)
-	messages, bytes := g.session.InboundTraffic()
-	correction := "unavailable in production"
-	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
-		if value, available := flight.CorrectionDiagnostics(); available {
-			correction = fmt.Sprintf("#%d %s  error %.2f GU  applied %.2f GU", value.Count, value.Kind, value.ErrorDistance, value.AppliedDistance)
-		}
-	}
-	lines := diagnosticLines(g.frame.FPS, g.frame.Update, g.frame.Draw, g.session.RTT(), messages, bytes, len(g.flights)+len(g.asteroids), g.session.Initial.Content.Version, correction)
-	textScale := responsiveTextScale(g.settings.TextScale, r.width, 430)
-	step := diagnosticLineStep(r.height, len(lines))
-	for i, line := range lines {
-		drawText(screen, line, float64(r.x+14), float64(r.y+10+float32(i)*step), .9*textScale, p.text)
-	}
-}
-
 func (g *game) drawNotifications(screen *ebiten.Image, area rectangle, p uiPalette, now time.Time) {
 	rects := notificationRects(area, len(g.notifications))
 	visible := g.notifications[len(g.notifications)-len(rects):]
@@ -362,21 +253,6 @@ func drawNotificationCard(screen *ebiten.Image, r rectangle, kind notificationKi
 	drawFloatingCard(screen, r, fill, notificationAccent(kind, p))
 	drawText(screen, string(kind), float64(r.x+12), float64(r.y+6), .58*scale, notificationAccent(kind, p))
 	drawText(screen, elide(message, max(16, int(r.width/7))), float64(r.x+12), float64(r.y+22), .8*scale, p.text)
-}
-
-func notificationGlyph(kind notificationKind) string {
-	switch kind {
-	case notificationAchievement:
-		return "+"
-	case notificationTitle:
-		return "*"
-	case notificationShip:
-		return ">"
-	case notificationDiscovery, notificationCollection:
-		return "·"
-	default:
-		return "!"
-	}
 }
 
 func notificationAccent(kind notificationKind, p uiPalette) color.RGBA {
