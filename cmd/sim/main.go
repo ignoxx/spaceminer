@@ -15,14 +15,15 @@ import (
 
 func main() {
 	config := simulation.DefaultConfig()
-	var mode, format, shipFilter, biomeFilter, policyFilter, sensitivityFilter, pilotProfile string
+	var mode, format, shipFilter, biomeFilter, policyFilter, sensitivityFilter, pilotProfile, crowdSizes string
 	var runs, expeditions, workers int
-	flag.StringVar(&mode, "mode", "matrix", "simulation mode: matrix, career, lab, contention, or sensitivity")
+	flag.StringVar(&mode, "mode", "matrix", "simulation mode: matrix, career, lab, contention, crowd, or sensitivity")
 	flag.StringVar(&format, "format", "text", "report format: text or json")
 	flag.StringVar(&shipFilter, "ship", "all", "ship ID or all")
 	flag.StringVar(&biomeFilter, "biome", "all", "biome ID or all")
 	flag.StringVar(&policyFilter, "policy", "all", "policy name or all")
 	flag.StringVar(&sensitivityFilter, "sensitivity-variant", "all", "sensitivity variant name, comma-separated names, or all")
+	flag.StringVar(&crowdSizes, "pilots", "1,2,4,8", "comma-separated crowd group sizes (mode=crowd)")
 	flag.IntVar(&runs, "runs", 30, "deterministic runs per matrix scenario, career policy, or lab matchup")
 	flag.IntVar(&expeditions, "expeditions", 12, "expeditions per career")
 	flag.IntVar(&workers, "workers", runtime.NumCPU(), "parallel simulation workers")
@@ -58,6 +59,8 @@ func main() {
 		runMatrix(engine, config, shipFilter, biomeFilter, policies, runs, workers, format)
 	case "career":
 		runCareers(engine, config, policies, expeditions, runs, workers, format)
+	case "crowd":
+		runCrowd(engine, config, policies, crowdSizes, expeditions, runs, format)
 	case "lab":
 		runLab(engine, config, runs, format)
 	case "contention":
@@ -67,6 +70,70 @@ func main() {
 	default:
 		fatalf("unsupported mode %q", mode)
 	}
+}
+
+func runCrowd(engine *simulation.Engine, config simulation.Config, policies []simulation.Policy, sizes string, expeditions, runs int, format string) {
+	var groupSizes []int
+	for _, value := range strings.Split(sizes, ",") {
+		var size int
+		if _, err := fmt.Sscanf(strings.TrimSpace(value), "%d", &size); err != nil {
+			fatalf("parse crowd group size %q: %v", value, err)
+		}
+		groupSizes = append(groupSizes, size)
+	}
+	report, err := engine.RunCrowd(simulation.CrowdConfig{
+		Policies: policies, GroupSizes: groupSizes, Runs: runs, Expeditions: expeditions,
+		IncludeObservations: format == "json",
+	})
+	if err != nil {
+		fatalf("run crowd: %v", err)
+	}
+	if format == "json" {
+		writeJSON(report)
+		return
+	}
+	if format != "text" {
+		fatalf("unsupported format %q", format)
+	}
+	fmt.Printf("seed=%d step=%s runs=%d expeditions/pilot=%d policies=%s\n",
+		config.Seed, config.Step, report.RunsPerGroup, report.ExpeditionsPerPilot,
+		strings.Join(policyNames(report.Policies), ","))
+	fmt.Println("\nShared-universe crowding (pilots alternate expeditions in one persistent field):")
+	fmt.Printf("%6s %8s %9s %9s %9s %10s %10s %9s %8s %8s\n",
+		"PILOTS", "EXPEDS", "SEARCH s", "VISITED", "DEPLETED", "PREMINED%", "CR/MIN", "PRODUCT%", "DEATH%", "REACH%")
+	for _, group := range report.Groups {
+		fmt.Printf("%6d %8d %9.2f %9.2f %9.2f %10.1f %10.1f %9.1f %8.1f %8.1f\n",
+			group.Pilots, group.Expeditions, group.MeanSearchSeconds, group.MeanAsteroidsVisited,
+			group.MeanAsteroidsDepleted, group.PreMinedTargetShare*100, group.MeanCreditsPerRealMinute,
+			group.ProductiveReturnRate*100, group.DeathRate*100, group.BiomeReachRate*100)
+	}
+	largest := report.Groups[len(report.Groups)-1]
+	if len(largest.ByPolicy) > 0 {
+		fmt.Println("\nPer-policy slices inside the largest group:")
+		fmt.Printf("%-13s %8s %9s %9s %10s %10s\n", "POLICY", "EXPEDS", "SEARCH s", "DEPLETED", "PREMINED%", "CR/MIN")
+		for _, slice := range largest.ByPolicy {
+			fmt.Printf("%-13s %8d %9.2f %9.2f %10.1f %10.1f\n",
+				slice.Policy, slice.Expeditions, slice.MeanSearchSeconds, slice.MeanAsteroidsDepleted,
+				slice.PreMinedTargetShare*100, slice.MeanCreditsPerRealMinute)
+		}
+	}
+	if len(largest.BySlot) > 1 {
+		fmt.Println("\nDeparture-order effect inside the largest group (slot 0 departs first each round):")
+		fmt.Printf("%4s %8s %9s %10s %10s\n", "SLOT", "EXPEDS", "SEARCH s", "PREMINED%", "CR/MIN")
+		for _, slice := range largest.BySlot {
+			fmt.Printf("%4d %8d %9.2f %10.1f %10.1f\n",
+				slice.Slot, slice.Expeditions, slice.MeanSearchSeconds,
+				slice.PreMinedTargetShare*100, slice.MeanCreditsPerRealMinute)
+		}
+	}
+}
+
+func policyNames(policies []simulation.Policy) []string {
+	names := make([]string, 0, len(policies))
+	for _, policy := range policies {
+		names = append(names, string(policy))
+	}
+	return names
 }
 
 func runContentionLab(engine *simulation.Engine, config simulation.Config, runs int, format string) {

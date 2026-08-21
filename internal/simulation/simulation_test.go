@@ -483,3 +483,34 @@ func TestShipAuditExposesRouteAndInsuranceImplications(t *testing.T) {
 		t.Fatalf("route implications incorrect: starter=%+v lance=%+v", starterEventide, lanceEventide)
 	}
 }
+
+func TestCrowdCareersAreDeterministicAndShareDepletion(t *testing.T) {
+	engine := testEngine(t)
+	config := CrowdConfig{Policies: []Policy{Opportunist}, GroupSizes: []int{1, 3}, Runs: 2, Expeditions: 5}
+	first, err := engine.RunCrowd(config)
+	if err != nil {
+		t.Fatalf("run crowd: %v", err)
+	}
+	second, err := engine.RunCrowd(config)
+	if err != nil {
+		t.Fatalf("rerun crowd: %v", err)
+	}
+	if !reflect.DeepEqual(first, second) {
+		t.Fatal("crowd report is not deterministic for identical seeds")
+	}
+	if len(first.Groups) != 2 || first.Groups[0].Pilots != 1 || first.Groups[1].Pilots != 3 {
+		t.Fatalf("crowd groups = %+v", first.Groups)
+	}
+	solo, crowd := first.Groups[0], first.Groups[1]
+	if solo.PreMinedTargetShare != 0 {
+		t.Fatalf("solo world reports asteroids mined by others: %g", solo.PreMinedTargetShare)
+	}
+	if crowd.PreMinedTargetShare <= 0 {
+		t.Fatal("crowded world never observed another pilot's partial mining")
+	}
+	for _, group := range first.Groups {
+		if group.Expeditions != group.Pilots*config.Runs*config.Expeditions {
+			t.Fatalf("group %d recorded %d expeditions, want %d", group.Pilots, group.Expeditions, group.Pilots*config.Runs*config.Expeditions)
+		}
+	}
+}

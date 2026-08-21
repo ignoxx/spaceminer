@@ -1,6 +1,7 @@
 # MVP gameplay balance report
 
-Status: tuning implementation and simulator evidence, updated 2026-08-21. The final
+Status: tuning implementation and simulator evidence, updated 2026-08-21 (third
+pass plus crowded-universe evidence). The final
 second-pass evidence is 16,800 expeditions (every ship, biome, and policy over
 30 deterministic seeds), 210 independent 40-expedition careers, 200 samples
 per isolated ship/asteroid case, and 1,000 seeds per shared-asteroid matchup,
@@ -118,7 +119,41 @@ reckless remains the intentional total-loss probe.
 
 Deliberately untouched: ship prices (purchase timing healed without repricing),
 energy duty cycle, radiation thresholds and damage rates, asteroid templates,
-mining speeds, and the not-accepted mining-miss design question.
+mining speeds, respawn timers, and the not-accepted mining-miss design question.
+
+## Crowded shared-universe evidence
+
+The new `crowd` simulator mode places several pilots in one persistent world:
+they alternate expeditions against shared asteroid state and one clock, so
+depletion races, respawn windows, and search-cost inflation behave as they
+would on a populated server. Every group size replays identical deterministic
+worlds, so only the pilot count differs between comparisons.
+
+Thirty runs of 25 expeditions per pilot (homogeneous populations) give a clean
+pair of bounds. Turnover play pays a real but bounded competition tax; patient
+deep-ring play is essentially immune:
+
+| Opportunist pilots | Search s/exp | Income | Premined-by-others share |
+|---:|---:|---:|---:|
+| 1 (solo) | 81.0 s | 125.5 cr/min | 0% |
+| 2 | +36.9% | −18.2% | 17.7% |
+| 4 | +58.9% | −26.9% | 29.8% |
+| 8 | +63.8% | −30.6% | 34.6% |
+
+Cautious pilots under the same crowding moved income by at most ±1% and search
+by at most ±4%, despite seeing 16–36% premined deposits: their long deep-ring
+expeditions leave large shared-clock respawn windows between visits, and their
+large holds take partial bites of half-eaten dense rocks anyway. The two
+styles also interact: in mixed cautious/opportunist worlds the aggregate tax
+sits well below the homogeneous-opportunist bound because the styles deplete
+different rings at different rhythms.
+
+Reading for design: current authored field density and respawn timers
+(1,200–2,700 s) hold up to at least eight concurrent same-policy miners — no
+collapse, no death-rate or reach change, bounded income tax concentrated on
+nearest-target turnover play in shared inner belts. "Someone took my rock" is
+world texture the GDC wants; nothing here justifies a density or respawn
+change before live multiplayer observation.
 
 ## Immediate movement and range playtest correction
 

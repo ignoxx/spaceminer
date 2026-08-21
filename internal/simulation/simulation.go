@@ -124,6 +124,9 @@ type Scenario struct {
 	BiomeID string `json:"biome_id"`
 	Policy  Policy `json:"policy"`
 	Seed    uint64 `json:"seed"`
+	// Pilot selects one persistent hull slot inside a shared campaign world.
+	// Solo scenarios always use pilot zero.
+	Pilot int `json:"pilot,omitempty"`
 }
 
 type Outcome struct {
@@ -170,6 +173,7 @@ type Outcome struct {
 	AsteroidsVisited           int               `json:"asteroids_visited"`
 	AsteroidsDepleted          int               `json:"asteroids_depleted"`
 	AsteroidsAbandoned         int               `json:"asteroids_abandoned"`
+	AsteroidsMinedByOthers     int               `json:"asteroids_mined_by_others"`
 	ExtractionAttempts         uint32            `json:"extraction_attempts"`
 	ExtractionHits             uint32            `json:"extraction_hits"`
 	ExtractionMisses           uint32            `json:"extraction_misses"`
@@ -274,14 +278,41 @@ var pilotTimings = map[PilotProfile]pilotTiming{
 type campaignAsteroid struct {
 	HP        uint32
 	RespawnAt time.Time
+	// LastPilot records which pilot slot last extracted from this deposit so
+	// crowded careers can distinguish competition from a pilot's own returns.
+	LastPilot int
 }
 
+// campaignWorld is one persistent shared universe: asteroid damage and respawn
+// timers survive station visits, and the clock advances through every pilot's
+// expedition. Solo careers use a single pilot slot; crowd careers share one
+// world across several pilot slots so depletion races are observable.
 type campaignWorld struct {
-	seed            uint64
-	now             time.Time
-	asteroids       map[string]campaignAsteroid
+	seed      uint64
+	now       time.Time
+	asteroids map[string]campaignAsteroid
+	hulls     []campaignHull
+}
+
+type campaignHull struct {
 	hull            float64
 	hullInitialized bool
+}
+
+func newCampaignWorld(seed uint64, now time.Time, pilots int) *campaignWorld {
+	return &campaignWorld{seed: seed, now: now, asteroids: make(map[string]campaignAsteroid), hulls: make([]campaignHull, max(1, pilots))}
+}
+
+func (w *campaignWorld) hullOf(pilot int) (float64, bool) {
+	if w == nil || pilot < 0 || pilot >= len(w.hulls) {
+		return 0, false
+	}
+	hull := w.hulls[pilot]
+	return hull.hull, hull.hullInitialized
+}
+
+func (w *campaignWorld) setHull(pilot int, hull float64, initialized bool) {
+	w.hulls[pilot] = campaignHull{hull: hull, hullInitialized: initialized}
 }
 
 func (e *Engine) RunExpedition(scenario Scenario) (Outcome, error) {
@@ -320,11 +351,13 @@ func (e *Engine) runExpedition(scenario Scenario, campaign *campaignWorld) (Outc
 		start = campaign.now
 	}
 	startingHull := ship.MaxHull
-	if campaign != nil && campaign.hullInitialized {
-		// Production owns one physical miner entity per account. Selecting a
-		// different hangar definition changes its maximum hull and clamps the
-		// current absolute value; it does not conjure a fully repaired ship.
-		startingHull = min(campaign.hull, ship.MaxHull)
+	if campaign != nil {
+		if hull, initialized := campaign.hullOf(scenario.Pilot); initialized {
+			// Production owns one physical miner entity per account. Selecting a
+			// different hangar definition changes its maximum hull and clamps the
+			// current absolute value; it does not conjure a fully repaired ship.
+			startingHull = min(hull, ship.MaxHull)
+		}
 	}
 	state := &runState{
 		now: start, started: start, ship: ship, policy: scenario.Policy, world: world, biomes: biomes, cells: cells,
@@ -393,6 +426,12 @@ func (e *Engine) runExpedition(scenario Scenario, campaign *campaignWorld) (Outc
 			TemplateID: asteroid.TemplateID, FamilyID: asteroid.FamilyID, BiomeID: asteroid.BiomeID,
 			MaxHP: asteroid.MaxHP, StartingHP: asteroid.HP, Resistance: asteroid.Resistance,
 			EffectiveMiningSpeed: ship.MiningSpeed * min(1, ship.DrillStrength/asteroid.Resistance),
+		}
+		if state.campaign != nil {
+			if record, ok := state.campaign.asteroids[asteroid.ID]; ok &&
+				record.LastPilot >= 0 && record.LastPilot != state.outcome.Scenario.Pilot && record.HP < asteroid.MaxHP {
+				state.outcome.AsteroidsMinedByOthers++
+			}
 		}
 		stalling := false
 		repositioned := false
@@ -626,7 +665,7 @@ func (e *Engine) persistCampaignAsteroid(state *runState, asteroid *mining.Aster
 	if state.campaign == nil {
 		return
 	}
-	state.campaign.asteroids[asteroid.ID] = campaignAsteroid{HP: asteroid.HP, RespawnAt: asteroid.RespawnAt}
+	state.campaign.asteroids[asteroid.ID] = campaignAsteroid{HP: asteroid.HP, RespawnAt: asteroid.RespawnAt, LastPilot: state.outcome.Scenario.Pilot}
 }
 
 func (e *Engine) completeRun(state *runState) Outcome {
@@ -1066,6 +1105,11 @@ type CareerEvent struct {
 	HullOnArrival       float64  `json:"hull_on_arrival"`
 	HullOnReturn        float64  `json:"hull_on_return"`
 	HullAfterService    float64  `json:"hull_after_station_service"`
+	SearchSeconds       float64  `json:"search_seconds"`
+	AsteroidsVisited    int      `json:"asteroids_visited"`
+	AsteroidsDepleted   int      `json:"asteroids_depleted"`
+	AsteroidsAbandoned  int      `json:"asteroids_abandoned"`
+	PreMinedTargets     int      `json:"premined_targets"`
 }
 
 type CareerMilestone struct {
@@ -1090,6 +1134,11 @@ type Career struct {
 	WallSeconds              float64                    `json:"wall_seconds"`
 	StationTripsPerHour      float64                    `json:"station_trips_per_hour"`
 	AverageExpeditionMinutes float64                    `json:"average_expedition_minutes"`
+	SearchSeconds            float64                    `json:"search_seconds"`
+	AsteroidsVisited         int                        `json:"asteroids_visited"`
+	AsteroidsDepleted        int                        `json:"asteroids_depleted"`
+	AsteroidsAbandoned       int                        `json:"asteroids_abandoned"`
+	PreMinedTargets          int                        `json:"premined_targets"`
 	UnlockedAt               map[string]CareerMilestone `json:"unlocked_at"`
 	AffordableAt             map[string]CareerMilestone `json:"affordable_at"`
 	PurchasedAt              map[string]CareerMilestone `json:"purchased_at"`
@@ -1103,89 +1152,115 @@ func (e *Engine) RunCareer(policy Policy, seed uint64, expeditions int) (Career,
 		Discoveries: map[string]struct{}{}, Achievements: map[string]struct{}{}, Titles: map[string]struct{}{},
 	}
 	career := Career{Policy: policy, Seed: seed, UnlockedAt: make(map[string]CareerMilestone), AffordableAt: make(map[string]CareerMilestone), PurchasedAt: make(map[string]CareerMilestone)}
-	campaign := &campaignWorld{seed: seed, now: time.Unix(1_700_000_000, 0), asteroids: make(map[string]campaignAsteroid)}
+	campaign := newCampaignWorld(seed, time.Unix(1_700_000_000, 0), 1)
 	for expedition := 1; expedition <= expeditions; expedition++ {
-		shipID := e.chooseCareerShip(account, policy)
-		biomeID := e.chooseCareerBiome(account, e.ships[shipID], policy, expedition)
-		outcome, err := e.runExpedition(Scenario{ShipID: shipID, BiomeID: biomeID, Policy: policy, Seed: seed + uint64(expedition)*7919}, campaign)
-		if err != nil {
+		if err := e.runCareerExpedition(&account, policy, campaign, 0, seed, expedition, &career); err != nil {
 			return Career{}, err
 		}
-		recordCareerExpedition(&account, outcome)
-		// The authoritative server records discoveries from everything extracted
-		// when an expedition ends, even when destruction subsequently loses cargo.
-		var newDiscoveries []string
-		for id := range outcome.Extracted {
-			if _, known := account.Discoveries[id]; !known {
-				newDiscoveries = append(newDiscoveries, id)
-			}
-			account.Discoveries[id] = struct{}{}
-		}
-		sort.Strings(newDiscoveries)
-		newAchievements := progression.Evaluate(&account, e.public.Achievements)
-		shipRecovered, shipLost, wasInsured := false, false, false
-		if outcome.Died {
-			account.Statistics.Deaths++
-			owned := account.Ships[shipID]
-			wasInsured = owned.Insured
-			recovered, remainsInsured := server.SimulationInsuranceOutcome(e.ships[shipID].InsuranceMode, owned.Insured)
-			owned.Usable, owned.Insured = recovered, remainsInsured
-			account.Ships[shipID] = owned
-			shipRecovered, shipLost = recovered, !recovered
-			if recovered {
-				career.InsuranceRecoveries++
-			} else {
-				career.ShipsLost++
-			}
-		} else {
-			account.Credits += outcome.CreditsReturned
-			account.LifetimeScore += outcome.CreditsReturned
-			account.Statistics.CreditsEarned += outcome.CreditsReturned
-			newAchievements = append(newAchievements, progression.Evaluate(&account, e.public.Achievements)...)
-		}
-		elapsedWallMinutes := (career.WallSeconds + outcome.GameSeconds + e.config.StationServiceDuration.Seconds()) / 60
-		for _, candidate := range e.public.Ships {
-			if candidate.ID == "starter" {
-				continue
-			}
-			milestone := CareerMilestone{Expedition: expedition, WallMinutes: elapsedWallMinutes}
-			if _, exists := career.UnlockedAt[candidate.ID]; !exists && progression.Unlocked(account, candidate) {
-				career.UnlockedAt[candidate.ID] = milestone
-			}
-			if _, exists := career.AffordableAt[candidate.ID]; !exists && account.Credits >= candidate.CreditCost {
-				career.AffordableAt[candidate.ID] = milestone
-			}
-		}
-		purchased := e.purchaseAvailable(&account, policy)
-		for _, shipID := range purchased {
-			if _, recorded := career.PurchasedAt[shipID]; !recorded {
-				career.PurchasedAt[shipID] = CareerMilestone{Expedition: expedition, WallMinutes: elapsedWallMinutes}
-			}
-		}
-		nextShipID := e.chooseCareerShip(account, policy)
-		hullAfterService := e.settleCampaignHull(campaign, shipID, nextShipID, outcome, shipRecovered, shipLost)
-		newAchievements = append(newAchievements, progression.Evaluate(&account, e.public.Achievements)...)
-		career.GameSeconds += outcome.GameSeconds
-		career.WallSeconds += outcome.GameSeconds + e.config.StationServiceDuration.Seconds()
-		reachedBiome := ""
-		if outcome.ReachedTargetBiome {
-			reachedBiome = biomeID
-		}
-		career.Events = append(career.Events, CareerEvent{
-			Expedition: expedition, ShipID: shipID, BiomeID: biomeID, Died: outcome.Died,
-			ShipRecovered: shipRecovered, ShipLost: shipLost, WasInsured: wasInsured,
-			CreditsEarned: outcome.CreditsReturned, CreditBalance: account.Credits,
-			NewAchievements: uniqueSorted(newAchievements), PurchasedShips: purchased, GameSeconds: outcome.GameSeconds,
-			PreparedShipID: nextShipID,
-			NewDiscoveries: newDiscoveries, TotalDiscoveries: len(account.Discoveries),
-			StationSeconds: e.config.StationServiceDuration.Seconds(), CargoUnits: outcome.CargoUnits,
-			ExtractedCargoUnits: outcome.CargoUnitsExtracted,
-			CargoCapacity:       e.ships[shipID].CargoCapacity, CargoValue: outcome.CreditsReturned,
-			ReturnReason: outcome.ReturnReason, BiomeReached: reachedBiome,
-			ReachedTargetBiome: outcome.ReachedTargetBiome, StartingHull: outcome.StartingHull,
-			HullOnArrival: outcome.HullOnTargetBiomeArrival, HullOnReturn: outcome.HullOnReturn, HullAfterService: hullAfterService,
-		})
 	}
+	return e.finishCareer(account, career), nil
+}
+
+// runCareerExpedition performs one station-to-station career step for one
+// pilot slot inside a possibly shared campaign world. Solo careers pass a
+// single-account world and pilot zero; crowd careers call it round-robin for
+// every pilot sharing the same persistent asteroid state and clock.
+func (e *Engine) runCareerExpedition(account *persistence.Account, policy Policy, campaign *campaignWorld, pilot int, seedBase uint64, expedition int, career *Career) error {
+	shipID := e.chooseCareerShip(*account, policy)
+	biomeID := e.chooseCareerBiome(*account, e.ships[shipID], policy, expedition)
+	outcome, err := e.runExpedition(Scenario{ShipID: shipID, BiomeID: biomeID, Policy: policy, Seed: seedBase + uint64(expedition)*7919 + uint64(pilot)*104729, Pilot: pilot}, campaign)
+	if err != nil {
+		return err
+	}
+	recordCareerExpedition(account, outcome)
+	// The authoritative server records discoveries from everything extracted
+	// when an expedition ends, even when destruction subsequently loses cargo.
+	var newDiscoveries []string
+	for id := range outcome.Extracted {
+		if _, known := account.Discoveries[id]; !known {
+			newDiscoveries = append(newDiscoveries, id)
+		}
+		account.Discoveries[id] = struct{}{}
+	}
+	sort.Strings(newDiscoveries)
+	newAchievements := progression.Evaluate(account, e.public.Achievements)
+	shipRecovered, shipLost, wasInsured := false, false, false
+	if outcome.Died {
+		account.Statistics.Deaths++
+		owned := account.Ships[shipID]
+		wasInsured = owned.Insured
+		recovered, remainsInsured := server.SimulationInsuranceOutcome(e.ships[shipID].InsuranceMode, owned.Insured)
+		owned.Usable, owned.Insured = recovered, remainsInsured
+		account.Ships[shipID] = owned
+		shipRecovered, shipLost = recovered, !recovered
+		if recovered {
+			career.InsuranceRecoveries++
+		} else {
+			career.ShipsLost++
+		}
+	} else {
+		account.Credits += outcome.CreditsReturned
+		account.LifetimeScore += outcome.CreditsReturned
+		account.Statistics.CreditsEarned += outcome.CreditsReturned
+		newAchievements = append(newAchievements, progression.Evaluate(account, e.public.Achievements)...)
+	}
+	elapsedWallMinutes := (career.WallSeconds + outcome.GameSeconds + e.config.StationServiceDuration.Seconds()) / 60
+	for _, candidate := range e.public.Ships {
+		if candidate.ID == "starter" {
+			continue
+		}
+		milestone := CareerMilestone{Expedition: expedition, WallMinutes: elapsedWallMinutes}
+		if _, exists := career.UnlockedAt[candidate.ID]; !exists && progression.Unlocked(*account, candidate) {
+			career.UnlockedAt[candidate.ID] = milestone
+		}
+		if _, exists := career.AffordableAt[candidate.ID]; !exists && account.Credits >= candidate.CreditCost {
+			career.AffordableAt[candidate.ID] = milestone
+		}
+	}
+	purchased := e.purchaseAvailable(account, policy)
+	for _, shipID := range purchased {
+		if _, recorded := career.PurchasedAt[shipID]; !recorded {
+			career.PurchasedAt[shipID] = CareerMilestone{Expedition: expedition, WallMinutes: elapsedWallMinutes}
+		}
+	}
+	nextShipID := e.chooseCareerShip(*account, policy)
+	hullAfterService := e.settleCampaignHull(campaign, pilot, shipID, nextShipID, outcome, shipRecovered, shipLost)
+	newAchievements = append(newAchievements, progression.Evaluate(account, e.public.Achievements)...)
+	career.GameSeconds += outcome.GameSeconds
+	career.WallSeconds += outcome.GameSeconds + e.config.StationServiceDuration.Seconds()
+	reachedBiome := ""
+	if outcome.ReachedTargetBiome {
+		reachedBiome = biomeID
+	}
+	searchSeconds, asteroidsVisited, asteroidsDepleted, asteroidsAbandoned := outcome.SearchSeconds, outcome.AsteroidsVisited, outcome.AsteroidsDepleted, outcome.AsteroidsAbandoned
+	preMinedTargets := outcome.AsteroidsMinedByOthers
+	career.SearchSeconds += searchSeconds
+	career.AsteroidsVisited += asteroidsVisited
+	career.AsteroidsDepleted += asteroidsDepleted
+	career.AsteroidsAbandoned += asteroidsAbandoned
+	career.PreMinedTargets += preMinedTargets
+	career.Events = append(career.Events, CareerEvent{
+		Expedition: expedition, ShipID: shipID, BiomeID: biomeID, Died: outcome.Died,
+		ShipRecovered: shipRecovered, ShipLost: shipLost, WasInsured: wasInsured,
+		CreditsEarned: outcome.CreditsReturned, CreditBalance: account.Credits,
+		NewAchievements: uniqueSorted(newAchievements), PurchasedShips: purchased, GameSeconds: outcome.GameSeconds,
+		PreparedShipID: nextShipID,
+		NewDiscoveries: newDiscoveries, TotalDiscoveries: len(account.Discoveries),
+		StationSeconds: e.config.StationServiceDuration.Seconds(), CargoUnits: outcome.CargoUnits,
+		ExtractedCargoUnits: outcome.CargoUnitsExtracted,
+		CargoCapacity:       e.ships[shipID].CargoCapacity, CargoValue: outcome.CreditsReturned,
+		ReturnReason: outcome.ReturnReason, BiomeReached: reachedBiome,
+		ReachedTargetBiome: outcome.ReachedTargetBiome, StartingHull: outcome.StartingHull,
+		HullOnArrival: outcome.HullOnTargetBiomeArrival, HullOnReturn: outcome.HullOnReturn, HullAfterService: hullAfterService,
+		SearchSeconds: searchSeconds, AsteroidsVisited: asteroidsVisited,
+		AsteroidsDepleted: asteroidsDepleted, AsteroidsAbandoned: asteroidsAbandoned,
+		PreMinedTargets: preMinedTargets,
+	})
+	return nil
+}
+
+// finishCareer folds final account state into the career summary.
+func (e *Engine) finishCareer(account persistence.Account, career Career) Career {
 	career.Credits, career.Lifetime, career.Deaths = account.Credits, account.LifetimeScore, account.Statistics.Deaths
 	if career.WallSeconds > 0 {
 		career.StationTripsPerHour = float64(len(career.Events)) / career.WallSeconds * 3600
@@ -1219,19 +1294,19 @@ func (e *Engine) RunCareer(policy Policy, seed uint64, expeditions int) (Career,
 		career.Biomes = append(career.Biomes, id)
 	}
 	sort.Strings(career.Biomes)
-	return career, nil
+	return career
 }
 
 // settleCampaignHull mirrors the authoritative station rules: docking fills
 // energy immediately, while hull repair accrues over real docked time. The
 // physical miner state is shared when the player selects a different authored
 // ship, so runExpedition carries this absolute hull value into the next choice.
-func (e *Engine) settleCampaignHull(campaign *campaignWorld, shipID, nextShipID string, outcome Outcome, recovered, lost bool) float64 {
+func (e *Engine) settleCampaignHull(campaign *campaignWorld, pilot int, shipID, nextShipID string, outcome Outcome, recovered, lost bool) float64 {
 	ship, nextShip := e.ships[shipID], e.ships[nextShipID]
 	if lost {
 		// Production replaces a lost active ship with a usable docked ship at
 		// full condition. The career policy then selects its next usable hull.
-		campaign.hull, campaign.hullInitialized = nextShip.MaxHull, true
+		campaign.setHull(pilot, nextShip.MaxHull, true)
 		return nextShip.MaxHull
 	}
 	hull := outcome.HullAtEnd
@@ -1247,7 +1322,7 @@ func (e *Engine) settleCampaignHull(campaign *campaignWorld, shipID, nextShipID 
 		hull += nextShip.MaxHull / nextShip.HullRepairSeconds * e.config.StationServiceDuration.Seconds()
 	}
 	hull = min(nextShip.MaxHull, max(0, hull))
-	campaign.hull, campaign.hullInitialized = hull, true
+	campaign.setHull(pilot, hull, true)
 	return hull
 }
 
