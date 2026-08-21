@@ -1,6 +1,6 @@
 # MVP gameplay balance report
 
-Status: tuning implementation and simulator evidence, updated 2026-08-14. The final
+Status: tuning implementation and simulator evidence, updated 2026-08-21. The final
 second-pass evidence is 16,800 expeditions (every ship, biome, and policy over
 30 deterministic seeds), 210 independent 40-expedition careers, 200 samples
 per isolated ship/asteroid case, and 1,000 seeds per shared-asteroid matchup,
@@ -12,6 +12,113 @@ design. Baseline raw results used the unmodified `main` content at commit
 and seven 50-expedition careers. The tuned comparison repeats the same 2,800
 expeditions and career seeds. Five seeds expose structural failures but do not
 estimate rare-event tails; release candidates should still run at least 30.
+
+## Third pass: deep-ring value ladder, freight gate, light holds
+
+Direct simulation of the accepted second-pass content exposed an economy-wide
+reward inversion: income per minute *collapsed* with depth. Comfortable cohorts
+(ship radiation resistance at or above the ring's rating, productive returns
+only) filled roughly 90% of their holds in every ring, so the collapse was pure
+value density rather than risk-driven early retreats:
+
+| Ring | Median haul before | Trip time | Income before |
+|---|---:|---:|---:|
+| Safe Belt | 48 cr | 32 s | 63 cr/min |
+| Crystal Reach | 451 cr | 98 s | 231 cr/min |
+| Ember Expanse | 539 cr | 194 s | 149 cr/min |
+| Iron Frontier | 575 cr | 272 s | 120 cr/min |
+| Ion Bloom | 775 cr | 391 s | 110 cr/min |
+| Ashfall Verge | 640 cr | 510 s | 71 cr/min |
+| Verdigris Shoals | 638 cr | 637 s | 58 cr/min |
+| Eventide Halo | 1,877 cr | 823 s | 132 cr/min |
+
+Iron paid less than the easier Ember ring, Ashfall and Verdigris paid less
+than Ion Bloom two rings closer, and a Verdigris full hold (638 cr) took six
+times longer than a Crystal full hold (451 cr) for barely more value. Beyond
+Crystal or Ember, depth was economically irrational; half the map was dead
+space for wealth-track players. A related cluster of pacing failures shared
+the same root: credits-per-CU rose too slowly with depth.
+
+### Accepted changes in this pass
+
+- **Resource sell values** were refitted so each deeper ring pays visibly more
+  per cargo unit while Crystal and Safe Belt stay near their accepted values.
+  Ferrite stays 1 and prismite/lumen shards are unchanged; silicate 4→8,
+  cindergrain 10→15, cobaltine 8→20, fluxstone 12→22, magnetite 11→25,
+  auric salt 18→25, densite 14→30, tidequartz 16→36, frostiron 20→50,
+  gravite 28→40, redshift ore 32→46, heliorite 35→47, duskglass 48→55,
+  umbracite 55→65, nightbloom 60→65, starseed 75→80, void pearl 40→48.
+  Hidden loot-table weights are untouched; only public fixed sell prices moved.
+- **Ashfall and Verdigris family weights** now lean into their documented
+  signatures instead of diluting them with shallow filler: Ashfall dropped its
+  foundation share and shifted ember/iron weight into helior/magnetar;
+  Verdigris shifted iron/crystal weight into tide/frost. Biome-owned family
+  probability is the mechanism the GDC assigns to biomes.
+- **Heavy Haul threshold 100 → 70 CU.** The old gate required a single haul no
+  starter-tier hold could reach and that only Foundry (at exactly 100% fill),
+  Citadel, or Freight itself could ever meet; four of seven career policies
+  never unlocked Freight Mule in 40 expeditions. Seventy CU is reachable by
+  any hauler-class expedition without trivializing the achievement.
+- **Light-ship holds**: Kestrel 28→34, Ion Runner 32→38, Horizon Surveyor
+  36→44. The three earliest purchasable ships previously all held *less* than
+  the starter's 40 CU, so the first purchases felt like downgrades in the most
+  legible statistic and cargo-minded pilots skipped them entirely. The scout
+  still holds less than the starter (authored test invariant), and the drill
+  trio keeps its compact-hold identity (60/48/72) plus all hauler ratios.
+- **Simulator greedy-policy fix** (no production behavior change):
+  `chooseCareerBiome` claimed to stretch "into the nearest biome beyond its
+  rating" but actually returned the deepest equal-radiation band from an
+  unstable sort, sending R2 ships to Verdigris (51,000+ GU at 3.25 hull/s)
+  that they cannot even reach. Greedy now picks the nearest unrated band the
+  hull can physically enter with 25% reserve and otherwise farms its deepest
+  rated ring. The bug predated this pass; the Horizon hold bump exposed it.
+
+### Matched evidence (same 30-seed matrix and career harness)
+
+Comfortable-cohort ladder after tuning — fully monotonic haul growth with
+smoothly decaying (never collapsing) income, and unchanged survival:
+
+| Ring | Median haul | Income | Haul change |
+|---|---:|---:|---:|
+| Safe Belt | 48 cr | 64 cr/min | +0% |
+| Crystal Reach | 501 cr | 255 cr/min | +11% |
+| Ember Expanse | 809 cr | 227 cr/min | +50% |
+| Iron Frontier | 1,150 cr | 244 cr/min | +100% |
+| Ion Bloom | 1,332 cr | 196 cr/min | +72% |
+| Ashfall Verge | 1,345 cr | 154 cr/min | +110% |
+| Verdigris Shoals | 1,348 cr | 126 cr/min | +111% |
+| Eventide Halo | 2,579 cr | 175 cr/min | +37% |
+
+Global matrix totals moved income 91.9→130.5 cr/min with deaths 872→873,
+productive returns 11,241→11,238, and trip times unchanged: the entire delta is
+deep-ring value, not new risk or padding. The income-win concentration
+(Citadel 27, Freight 21, Void Lance 8 of 56 cells) keeps the accepted baseline
+shape, and the experience audit still passes every 120-speed/250-range floor.
+
+Thirty-seed, 40-expedition careers on both content variants under the fixed
+greedy policy show the pacing repair. Purchase medians (expedition number):
+
+| Policy | Before | After |
+|---|---|---|
+| progression | scout 3, horizon 7, hauler 13, ion 19, bore 32 | scout 3, horizon 6, hauler 10, ion 14, bore 22, cutter 34 |
+| cautious | scout 4, horizon 8, ion 14, bore 22, citadel 31 | scout 4, horizon 6, ion 9, bore 16, citadel 17 |
+| greedy | hauler 31, freight 36 | horizon 17, hauler 20, freight 23 |
+| opportunist | hauler 30, freight 34 | horizon 17, hauler 20, freight 23 |
+| selective | horizon 19, hauler 23, bore 30, cutter 39 | horizon 19, hauler 22, freight 26, bore 28, cutter 33, void lance 38 |
+
+The mid-game drought closed: no goal-directed policy waits more than ~8
+expeditions between purchases, Void Lance entered selective careers at all,
+and station churn fell (greedy 19.4→10.1 trips/hour, opportunist 17.6→10.8,
+cautious 8.8→6.8) because richer loads make each trip worth more docked
+inventory. Progression turnover play remains deliberately short (2.27-minute
+median flights, 23.8 trips/hour) because that policy pins itself to the fast
+Ion Runner; it is a valid active playstyle, not a defect, and its real-time
+income rose 97→167 cr/min. No goal-directed policy died in either variant;
+reckless remains the intentional total-loss probe.
+
+Deliberately untouched: ship prices (purchase timing healed without repricing),
+energy duty cycle, radiation thresholds and damage rates, asteroid templates,
+mining speeds, and the not-accepted mining-miss design question.
 
 ## Immediate movement and range playtest correction
 

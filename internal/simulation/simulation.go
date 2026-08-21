@@ -1323,15 +1323,38 @@ func (e *Engine) chooseCareerBiome(account persistence.Account, ship gamecontent
 		outer := []string{"crystal_reach", "ember_expanse", "iron_frontier"}
 		return outer[(expedition-1)%len(outer)]
 	}
-	// A greedy pilot stretches a ship into the nearest biome beyond its rated
-	// shielding, but does not treat an entirely unshielded starter as disposable.
-	// This keeps the policy aggressive without turning every new career into the
-	// same guaranteed 90-second death loop.
+	// A greedy pilot stretches into the nearest ring beyond the ship's rating,
+	// but only when the hull can physically reach that field with reserve.
+	// Stretching into a band the ship cannot enter wastes the whole expedition,
+	// so an unreachable stretch falls back to the deepest rated ring instead.
 	if policy == Greedy && ship.RadiationResistance > 0 {
-		for i := len(biomes) - 1; i >= 0; i-- {
-			if biomes[i].Radiation > ship.RadiationResistance {
-				return biomes[i].ID
+		stretch, fallback := "", ""
+		deepestRated := math.Inf(-1)
+		for _, biome := range e.public.Biomes {
+			if biome.Radiation <= ship.RadiationResistance {
+				if float64(biome.MinDistance) > deepestRated {
+					deepestRated = float64(biome.MinDistance)
+					fallback = biome.ID
+				}
+				continue
 			}
+			if stretch != "" && biome.MinDistance >= e.biomeMinDistance(stretch) {
+				continue
+			}
+			if biome.RadiationDamagePerSecond <= 0 {
+				continue
+			}
+			exposureBudget := .75 * ship.MaxHull / biome.RadiationDamagePerSecond
+			reachSeconds := float64(biome.MinDistance) / ship.Speed
+			if exposureBudget >= reachSeconds {
+				stretch = biome.ID
+			}
+		}
+		if stretch != "" {
+			return stretch
+		}
+		if fallback != "" {
+			return fallback
 		}
 	}
 	for _, biome := range biomes {
@@ -1340,6 +1363,15 @@ func (e *Engine) chooseCareerBiome(account persistence.Account, ship gamecontent
 		}
 	}
 	return biomes[len(biomes)-1].ID
+}
+
+func (e *Engine) biomeMinDistance(id string) float64 {
+	for _, biome := range e.public.Biomes {
+		if biome.ID == id {
+			return float64(biome.MinDistance)
+		}
+	}
+	return math.Inf(1)
 }
 
 func (e *Engine) purchaseAvailable(account *persistence.Account, policy Policy) []string {

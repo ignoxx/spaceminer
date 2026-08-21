@@ -12,7 +12,8 @@ min_asteroids = 10
 max_asteroids = 14
 
 # An even static/orbital mix makes this a broad collection route rather than a
-# second copy of Ashfall's dense-rock commitment.
+# second copy of Ashfall's dense-rock commitment. Tide and frost signatures
+# outweigh the industrial iron share so the deeper ring also pays like one.
 [[asteroid_template]]
 template_id = "prototype-fragile-static"
 weight = 20
@@ -35,11 +36,11 @@ weight = 15
 
 [[asteroid_family]]
 family_id = "iron"
-weight = 6
+weight = 4
 
 [[asteroid_family]]
 family_id = "crystal"
-weight = 3
+weight = 2
 
 [[asteroid_family]]
 family_id = "foundation"
@@ -47,7 +48,7 @@ weight = 1
 
 [[asteroid_family]]
 family_id = "tide"
-weight = 3
+weight = 5
 
 [[asteroid_family]]
 family_id = "cobalt"
@@ -55,4 +56,4 @@ weight = 2
 
 [[asteroid_family]]
 family_id = "frost"
-weight = 2
+weight = 3
