@@ -97,6 +97,7 @@ type App struct {
 	motion              map[uint64]motionValue
 	hoverTarget         string
 	hoverStarted        time.Time
+	returningFrames     int
 	textCaretLayouts    [fieldChat + 1]textCaretLayout
 	view                prototypeView
 	showLabControls     bool
@@ -188,6 +189,7 @@ func (a *App) Update() error {
 	a.frame++
 	a.pruneMotion()
 	a.loadingFrame = (a.loadingFrame + 1) % 120
+	a.updateExpeditionPresentation()
 	defer func() {
 		value := ""
 		if a.focusedField >= 0 {
@@ -349,9 +351,7 @@ func (a *App) Update() error {
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		if a.view == prototypeViewExpedition {
-			a.expeditionOverlay = expeditionOverlayNone
-			a.expedition.CloseWorkspace()
-			a.chatExpanded = false
+			a.escapeExpeditionSurface()
 		}
 		wasModal := a.modalOpen
 		a.modalOpen = false
@@ -370,6 +370,22 @@ func (a *App) Update() error {
 		a.caretBlinkStarted = time.Now()
 	}
 	return nil
+}
+
+const returningArrivalFrames = 300
+
+// updateExpeditionPresentation advances the offline return flight. Only the
+// station route arrives; destination routes stay underway until the player
+// interrupts them, because the prototype owns no arrival simulation for them.
+func (a *App) updateExpeditionPresentation() {
+	if !a.expedition.Returning {
+		a.returningFrames = 0
+		return
+	}
+	a.returningFrames++
+	if a.returningFrames >= returningArrivalFrames && a.expedition.RouteLabel == "" {
+		a.expedition.ConfirmDocked()
+	}
 }
 
 func (a *App) handlePointerPress(x, y int) bool {

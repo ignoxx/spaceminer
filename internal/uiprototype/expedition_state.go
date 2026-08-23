@@ -70,12 +70,24 @@ type ExpeditionState struct {
 	Radiation      float64
 	StationNearby  bool
 	Returning      bool
+	RouteLabel     string
 	Docked         bool
 	Workspace      ExpeditionWorkspace
+	Phase          StationPhase
+
+	Credits       int
+	LifetimeScore int
+	CargoItems    []StationCargoItem
+	LastSale      StationSaleRecord
+	Fleet         []StationShip
+	RankView      int
+	InspectID     string
 }
 
 // NewExpeditionState returns representative fake data for one review scenario.
 // Unknown scenarios intentionally fall back to the calm normal state.
+// The account's fleet, credits, and lifetime score are the same across every
+// scenario; only the haul a given review scenario carries home differs.
 func NewExpeditionState(scenario ExpeditionScenario) ExpeditionState {
 	state := ExpeditionState{
 		Energy:         78,
@@ -85,6 +97,10 @@ func NewExpeditionState(scenario ExpeditionScenario) ExpeditionState {
 		Hull:           96,
 		HullCapacity:   100,
 		Radiation:      4,
+
+		Credits:       18420,
+		LifetimeScore: 184220,
+		Fleet:         sampleStationFleet(),
 	}
 	target := ExpeditionTarget{ID: "asteroid-crystal-17", Name: "Crystal shard", Family: "Vesper crystal"}
 
@@ -114,12 +130,14 @@ func NewExpeditionState(scenario ExpeditionScenario) ExpeditionState {
 	case ExpeditionStationNearby:
 		state.Energy = 43
 		state.Cargo = 18
+		state.CargoItems = dockedCargoManifest()
 		state.Hull = 82
 		state.Radiation = 0
 		state.StationNearby = true
 	case ExpeditionDocked:
 		state.Energy = 43
 		state.Cargo = 18
+		state.CargoItems = dockedCargoManifest()
 		state.Hull = 82
 		state.Radiation = 0
 		state.StationNearby = true
@@ -237,8 +255,7 @@ func (s *ExpeditionState) ActivateStationAction() bool {
 		s.MiningActive = false
 		return true
 	case ExpeditionStationActionEnter:
-		s.Workspace = ExpeditionWorkspaceStation
-		return true
+		return s.OpenStationWorkspace()
 	default:
 		return false
 	}
@@ -248,8 +265,12 @@ func (s *ExpeditionState) ActivateStationAction() bool {
 // flow. Entering the station remains a separate mouse action.
 func (s *ExpeditionState) ConfirmDocked() {
 	s.Returning = false
+	s.RouteLabel = ""
 	s.Docked = true
 	s.StationNearby = true
+	if len(s.CargoItems) == 0 && s.Cargo > 0 {
+		s.CargoItems = dockedCargoManifest()
+	}
 	s.ClearTarget()
 }
 
@@ -259,14 +280,17 @@ func (s *ExpeditionState) CloseWorkspace() bool {
 		return false
 	}
 	s.Workspace = ExpeditionWorkspaceNone
+	s.Phase = StationPhaseNone
 	return true
 }
 
 // Undock restores expedition interaction after leaving the station.
 func (s *ExpeditionState) Undock() {
 	s.Workspace = ExpeditionWorkspaceNone
+	s.Phase = StationPhaseNone
 	s.Docked = false
 	s.Returning = false
+	s.RouteLabel = ""
 	s.StationNearby = false
 }
 

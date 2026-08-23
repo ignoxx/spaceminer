@@ -493,6 +493,11 @@ const (
 	iconSettings
 	iconRadar
 	iconTarget
+	iconShip
+	iconCrew
+	iconTrophy
+	iconCredit
+	iconPin
 )
 
 var foundationIconKinds = [...]iconKind{iconBack, iconAdd, iconHelp, iconClose, iconMenu}
@@ -685,6 +690,53 @@ func (a *App) drawIcon(screen *ebiten.Image, bounds rect, kind iconKind, clr col
 		move(20, 15)
 		line(20, 20)
 		line(15, 20)
+	case iconShip:
+		move(12, 3)
+		line(16.5, 14)
+		line(12, 11.5)
+		line(7.5, 14)
+		line(12, 3)
+		move(9.5, 17)
+		line(14.5, 17)
+	case iconCrew:
+		a.strokeCircle(screen, bounds.x+bounds.w/2, top+size*8.5/24, size*3/24, theme.IconStroke, clr, true)
+		move(5.5, 19)
+		quad(6, 13.5, 12, 13.5)
+		quad(18, 13.5, 18.5, 19)
+	case iconTrophy:
+		move(8, 4)
+		line(16, 4)
+		line(16, 9)
+		quad(16, 13, 12, 13)
+		quad(8, 13, 8, 9)
+		line(8, 4)
+		move(8, 6)
+		quad(4.5, 6, 6, 9.5)
+		quad(7, 11.5, 8.5, 11)
+		move(16, 6)
+		quad(19.5, 6, 18, 9.5)
+		quad(17, 11.5, 15.5, 11)
+		move(12, 13)
+		line(12, 16.5)
+		move(9, 18.5)
+		line(15, 18.5)
+	case iconCredit:
+		move(12, 3)
+		line(20, 9)
+		line(12, 21)
+		line(4, 9)
+		line(12, 3)
+		move(4, 9)
+		line(20, 9)
+		move(12, 12)
+		line(12, 21)
+	case iconPin:
+		move(12, 21)
+		quad(5.5, 14.5, 5.5, 10)
+		quad(5.5, 3.5, 12, 3.5)
+		quad(18.5, 3.5, 18.5, 10)
+		quad(18.5, 14.5, 12, 21)
+		a.fillCircle(screen, bounds.x+bounds.w/2, top+size*10/24, 1.6, clr, true)
 	}
 	op := &vector.DrawPathOptions{AntiAlias: true}
 	op.ColorScale.ScaleWithColor(clr)

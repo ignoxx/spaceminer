@@ -16,7 +16,7 @@ func main() {
 	preset := flag.Int("preset", 0, "initial state preset index")
 	view := flag.String("view", "expedition", "initial view: expedition or gallery")
 	scenario := flag.String("scenario", "normal", "expedition scenario: normal, targeted, mining, danger, station-nearby, or docked")
-	overlay := flag.String("overlay", "", "open expedition overlay: destinations or settings")
+	overlay := flag.String("overlay", "", "open surface: map, settings, station-sell, station-sold, station-hangar, station-profile, or station-ranks")
 	clean := flag.Bool("clean", false, "hide prototype-only scenario controls")
 	legacyMinimap := flag.Bool("legacy-minimap", false, "show the optional legacy minimap")
 	uiScale := flag.Float64("ui-scale", 1, "expedition UI scale (0.8 to 1.25)")

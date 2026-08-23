@@ -95,6 +95,85 @@ func TestHUDPressDoesNotInterruptStationRoute(t *testing.T) {
 	}
 }
 
+func TestWorldPressDismissesRaisedSurfacesAndSteers(t *testing.T) {
+	a := New(1920, 1080, 0, 0)
+	a.view = prototypeViewExpedition
+	a.expedition = NewExpeditionState(ExpeditionDocked)
+	a.openStationEvidence(StationPhaseHangar)
+	a.chatExpanded = true
+	a.handleExpeditionPointerPress(200, 200)
+	if a.expedition.Workspace != ExpeditionWorkspaceNone || a.expeditionOverlay != expeditionOverlayNone || a.chatExpanded {
+		t.Fatalf("world press left surfaces open = workspace %v overlay %v chat %v", a.expedition.Workspace, a.expeditionOverlay, a.chatExpanded)
+	}
+	if !a.hasWorldDestination || a.worldDestination != [2]float32{200, 200} {
+		t.Fatalf("dismissal press = destination %v set %v", a.worldDestination, a.hasWorldDestination)
+	}
+}
+
+func TestPanelPressNeverSteersOrClosesStation(t *testing.T) {
+	a := New(1920, 1080, 0, 0)
+	a.view = prototypeViewExpedition
+	a.expedition = NewExpeditionState(ExpeditionDocked)
+	a.openStationEvidence(StationPhaseSell)
+	layout := stationPanelLayout(a.outsideWidth, a.outsideHeight, a.expeditionUIScale())
+	center := [2]int{int(layout.Panel.x + layout.Panel.w/2), int(layout.Panel.y + layout.Panel.h/2)}
+	a.uiRegions = append(a.uiRegions, layout.Panel)
+	a.handleExpeditionPointerPress(center[0], center[1])
+	if a.gestureOwner != pointerOwnerUI || a.hasWorldDestination {
+		t.Fatalf("panel press = owner %v destination %v", a.gestureOwner, a.hasWorldDestination)
+	}
+	if a.expedition.Workspace != ExpeditionWorkspaceStation || a.expedition.Phase != StationPhaseSell {
+		t.Fatalf("panel press closed station = workspace %v phase %v", a.expedition.Workspace, a.expedition.Phase)
+	}
+}
+
+func TestEscapePeelsOneStationLayerAtATime(t *testing.T) {
+	a := New(1920, 1080, 0, 0)
+	a.view = prototypeViewExpedition
+	a.expedition = NewExpeditionState(ExpeditionDocked)
+	a.openStationEvidence(StationPhaseSell)
+	a.pressEscape()
+	if a.expedition.Phase != StationPhaseHangar || a.expedition.Workspace != ExpeditionWorkspaceStation {
+		t.Fatalf("esc on offer = phase %v workspace %v", a.expedition.Phase, a.expedition.Workspace)
+	}
+	a.pressEscape()
+	if a.expedition.Workspace != ExpeditionWorkspaceNone {
+		t.Fatalf("esc on home = workspace %v", a.expedition.Workspace)
+	}
+}
+
+func (a *App) pressEscape() { a.escapeExpeditionSurface() }
+
+func TestStationRouteArrivesAtTheDock(t *testing.T) {
+	a := New(1920, 1080, 0, 0)
+	a.view = prototypeViewExpedition
+	a.expedition = NewExpeditionState(ExpeditionStationNearby)
+	a.expedition.ActivateStationAction()
+	for i := 0; i < returningArrivalFrames; i++ {
+		a.updateExpeditionPresentation()
+	}
+	if !a.expedition.Docked || a.expedition.Returning {
+		t.Fatalf("station route arrival = docked %v returning %v", a.expedition.Docked, a.expedition.Returning)
+	}
+	if len(a.expedition.CargoItems) == 0 {
+		t.Fatal("arrival lost the returned haul")
+	}
+}
+
+func TestDestinationRouteStaysUnderwayUntilInterrupted(t *testing.T) {
+	a := New(1920, 1080, 0, 0)
+	a.view = prototypeViewExpedition
+	a.expedition = NewExpeditionState(ExpeditionNormal)
+	a.expedition.Returning = true
+	a.expedition.RouteLabel = "Ember Drift"
+	for i := 0; i < returningArrivalFrames*2; i++ {
+		a.updateExpeditionPresentation()
+	}
+	if !a.expedition.Returning || a.expedition.Docked {
+		t.Fatalf("destination route arrival = returning %v docked %v", a.expedition.Returning, a.expedition.Docked)
+	}
+}
+
 func TestPointerOwnerPriority(t *testing.T) {
 	if got := pointerOwnerAt(true, true); got != pointerOwnerUI {
 		t.Fatalf("UI and entity overlap owner = %v, want UI", got)
