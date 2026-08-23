@@ -1,6 +1,7 @@
 package ebitenapp
 
 import (
+	"context"
 	"math"
 	"strings"
 	"testing"
@@ -163,6 +164,108 @@ func TestAdaptiveStationActionIsContextual(t *testing.T) {
 	g.station.Docked = true
 	if action := g.adaptiveStationAction(now); !action.Visible || action.Label != "ENTER STATION" {
 		t.Fatalf("docked station action = %+v", action)
+	}
+}
+
+func stationEdgeTestGame(now time.Time) *game {
+	g := &game{
+		settings: DefaultSettings(), width: 1920, height: 1080,
+		playerShipID: "me", currentShipID: "starter",
+		session: &gameclient.GameSession{Initial: session.InitialState{World: session.WorldSnapshot{PlayerShipID: "me"}}},
+		station: &spaceminerpb.StationState{Docked: false},
+		flights: map[string]*gameclient.Flight{"me": {State: movement.State{Position: movement.Point{}, Destination: movement.Point{}, Speed: 120, UpdatedAt: now}}},
+		content: sessionContent{ships: []session.ShipDefinition{{ID: "starter", Speed: 120}}},
+	}
+	return g
+}
+
+func TestAdaptiveStationEdgeIndicatorTracksEveryOffscreenDirection(t *testing.T) {
+	now := time.Unix(20, 0)
+	g := stationEdgeTestGame(now)
+	for _, test := range []struct {
+		name string
+		at   movement.Point
+		dx   float32
+		dy   float32
+	}{
+		{"left", movement.Point{X: -5000}, -1, 0},
+		{"right", movement.Point{X: 5000}, 1, 0},
+		{"top", movement.Point{Y: -5000}, 0, -1},
+		{"bottom", movement.Point{Y: 5000}, 0, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			g.content.world.StationX, g.content.world.StationY = test.at.X, test.at.Y
+			action := g.adaptiveStationEdgeAction(now)
+			if !action.Visible {
+				t.Fatal("offscreen station did not produce an edge indicator")
+			}
+			if action.DirectionX*test.dx+action.DirectionY*test.dy < .99 {
+				t.Fatalf("direction = %.2f, %.2f; want toward %.0f, %.0f", action.DirectionX, action.DirectionY, test.dx, test.dy)
+			}
+			if action.Bounds.x < 0 || action.Bounds.y < 0 || action.Bounds.x+action.Bounds.width > float32(g.width) || action.Bounds.y+action.Bounds.height > float32(g.height) {
+				t.Fatalf("indicator %+v escaped viewport", action.Bounds)
+			}
+			nearestEdge := min(action.Bounds.x, action.Bounds.y, float32(g.width)-action.Bounds.x-action.Bounds.width, float32(g.height)-action.Bounds.y-action.Bounds.height)
+			if nearestEdge > 13 {
+				t.Fatalf("indicator %+v is %.1f px from its nearest edge", action.Bounds, nearestEdge)
+			}
+		})
+	}
+	g.content.world.StationX, g.content.world.StationY = 400, 0
+	if action := g.adaptiveStationEdgeAction(now); action.Visible {
+		t.Fatalf("onscreen station produced edge indicator %+v", action)
+	}
+}
+
+func TestAdaptiveStationEdgeIndicatorAvoidsPaintedHUD(t *testing.T) {
+	now := time.Unix(20, 0)
+	g := stationEdgeTestGame(now)
+	g.notifications = []notification{{Kind: notificationDiscovery, Message: "Prototype Prismite", At: now}}
+	for _, station := range []movement.Point{
+		{X: -7500, Y: 5000}, // bottom-left chat
+		{X: 8500, Y: 5000},  // bottom-right controls
+		{X: 0, Y: -5000},    // top notifications
+	} {
+		g.content.world.StationX, g.content.world.StationY = station.X, station.Y
+		action := g.adaptiveStationEdgeAction(now)
+		if !action.Visible {
+			t.Fatalf("station %+v did not produce an edge indicator", station)
+		}
+		layout := layoutFor(g.width, g.height, g.settings.UIScale)
+		for _, blocker := range g.stationEdgeBlockers(layout, now) {
+			if rectanglesOverlap(action.Bounds, blocker) {
+				t.Fatalf("station %+v indicator %+v overlaps HUD %+v", station, action.Bounds, blocker)
+			}
+		}
+	}
+	g.settings.Diagnostics = true
+	g.content.world.StationX, g.content.world.StationY = 5000, 0
+	action := g.adaptiveStationEdgeAction(now)
+	if rectanglesOverlap(action.Bounds, diagnosticsPanelLayout(g.width, g.height).Panel) {
+		t.Fatalf("diagnostics indicator %+v overlaps telemetry panel", action.Bounds)
+	}
+}
+
+func TestAdaptiveStationEdgeIndicatorStartsReturnFlight(t *testing.T) {
+	now := time.Unix(20, 0)
+	g := stationEdgeTestGame(now)
+	station := movement.Point{X: 5000, Y: -2200}
+	g.content.world.StationX, g.content.world.StationY = station.X, station.Y
+	var sent movement.Point
+	g.sendMoveTo = func(_ context.Context, destination movement.Point) error {
+		sent = destination
+		return nil
+	}
+	action := g.adaptiveStationEdgeAction(now)
+	handled, err := g.handleAdaptiveHUDPress(action.Bounds.x+action.Bounds.width/2, action.Bounds.y+action.Bounds.height/2, layoutFor(g.width, g.height, 1), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !handled || sent != station || !g.returningToStation() {
+		t.Fatalf("edge click handled=%t sent=%+v returning=%t; want station %+v", handled, sent, g.returningToStation(), station)
+	}
+	if active := g.adaptiveStationEdgeAction(now); !active.Visible || !active.Active {
+		t.Fatalf("returning indicator = %+v; want visible active state", active)
 	}
 }
 

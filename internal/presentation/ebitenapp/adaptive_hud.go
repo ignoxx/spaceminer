@@ -26,6 +26,12 @@ type adaptiveStationAction struct {
 	Visible bool
 }
 
+type adaptiveStationEdgeAction struct {
+	Bounds                 rectangle
+	DirectionX, DirectionY float32
+	Visible, Active        bool
+}
+
 type adaptiveChatLayout struct {
 	Panel, Close, Composer, Send rectangle
 }
@@ -108,6 +114,10 @@ func (g *game) drawAdaptiveFlightHUD(screen *ebiten.Image, l interfaceLayout, p 
 	} else if action := g.adaptiveStationAction(now); action.Visible {
 		hover, pressed := g.adaptivePointerState(action.Bounds)
 		drawAdaptiveWorldAction(screen, action.Bounds, adaptiveIconStation, action.Label, adaptiveActionPrimary, hover, pressed, p, textScale)
+	}
+	if edge := g.adaptiveStationEdgeAction(now); edge.Visible {
+		hover, pressed := g.adaptivePointerState(edge.Bounds)
+		drawAdaptiveStationEdgeIndicator(screen, edge, hover, pressed)
 	}
 	g.drawAdaptiveTarget(screen, p, now)
 }
@@ -373,6 +383,164 @@ func (g *game) adaptiveStationAction(now time.Time) adaptiveStationAction {
 	return adaptiveStationAction{Bounds: bounds, Label: label, Visible: true}
 }
 
+func (g *game) adaptiveStationEdgeAction(now time.Time) adaptiveStationEdgeAction {
+	if g.station != nil && g.station.Docked {
+		return adaptiveStationEdgeAction{}
+	}
+	flight := g.flights[g.playerShipID]
+	if flight == nil || g.width <= 0 || g.height <= 0 {
+		return adaptiveStationEdgeAction{}
+	}
+	station := g.stationPoint()
+	at := g.camera(now).WorldToScreen(station)
+	if at.X >= 0 && at.X <= float32(g.width) && at.Y >= 0 && at.Y <= float32(g.height) {
+		return adaptiveStationEdgeAction{}
+	}
+	dx, dy := at.X-float32(g.width)/2, at.Y-float32(g.height)/2
+	length := float32(math.Hypot(float64(dx), float64(dy)))
+	if length <= .001 {
+		return adaptiveStationEdgeAction{}
+	}
+	dx, dy = dx/length, dy/length
+	layout := layoutFor(g.width, g.height, g.settings.UIScale)
+	s := layout.Flight.FlightScale()
+	bounds := stationEdgeIndicatorBounds(float32(g.width), float32(g.height), dx, dy, 56*s, 12*s, g.stationEdgeBlockers(layout, now))
+	return adaptiveStationEdgeAction{
+		Bounds: bounds, DirectionX: dx, DirectionY: dy,
+		Visible: true, Active: g.returningToStation(),
+	}
+}
+
+type stationIndicatorEdge uint8
+
+const (
+	stationIndicatorLeft stationIndicatorEdge = iota
+	stationIndicatorRight
+	stationIndicatorTop
+	stationIndicatorBottom
+)
+
+func stationEdgeIndicatorBounds(width, height, dx, dy, size, inset float32, blockers []rectangle) rectangle {
+	half := size / 2
+	availableX := max(float32(0), width/2-inset-half)
+	availableY := max(float32(0), height/2-inset-half)
+	tx, ty := float32(math.Inf(1)), float32(math.Inf(1))
+	if math.Abs(float64(dx)) > .0001 {
+		tx = availableX / float32(math.Abs(float64(dx)))
+	}
+	if math.Abs(float64(dy)) > .0001 {
+		ty = availableY / float32(math.Abs(float64(dy)))
+	}
+	t := min(tx, ty)
+	cx, cy := width/2+dx*t, height/2+dy*t
+	edge := stationIndicatorTop
+	if tx < ty {
+		if dx < 0 {
+			edge = stationIndicatorLeft
+		} else {
+			edge = stationIndicatorRight
+		}
+	} else if dy >= 0 {
+		edge = stationIndicatorBottom
+	}
+	ideal := rectangle{x: cx - half, y: cy - half, width: size, height: size}
+	return stationEdgeIndicatorAvoiding(ideal, edge, width, height, inset, 10, blockers)
+}
+
+func stationEdgeIndicatorAvoiding(ideal rectangle, edge stationIndicatorEdge, width, height, inset, gap float32, blockers []rectangle) rectangle {
+	vertical := edge == stationIndicatorLeft || edge == stationIndicatorRight
+	idealAxis := ideal.x
+	minAxis, maxAxis := inset, width-inset-ideal.width
+	if vertical {
+		idealAxis = ideal.y
+		minAxis, maxAxis = inset, height-inset-ideal.height
+	}
+	candidates := []float32{idealAxis, minAxis, maxAxis}
+	for _, blocker := range blockers {
+		if blocker.width <= 0 || blocker.height <= 0 {
+			continue
+		}
+		if vertical {
+			candidates = append(candidates, blocker.y-gap-ideal.height, blocker.y+blocker.height+gap)
+		} else {
+			candidates = append(candidates, blocker.x-gap-ideal.width, blocker.x+blocker.width+gap)
+		}
+	}
+	best, bestOverlap, bestDistance := ideal, len(blockers)+1, float32(math.Inf(1))
+	for _, axis := range candidates {
+		candidate := ideal
+		axis = max(minAxis, min(maxAxis, axis))
+		if vertical {
+			candidate.y = axis
+		} else {
+			candidate.x = axis
+		}
+		overlaps := 0
+		for _, blocker := range blockers {
+			if rectanglesOverlap(candidate, blocker) {
+				overlaps++
+			}
+		}
+		distance := float32(math.Abs(float64(axis - idealAxis)))
+		if overlaps < bestOverlap || (overlaps == bestOverlap && distance < bestDistance) {
+			best, bestOverlap, bestDistance = candidate, overlaps, distance
+		}
+	}
+	return best
+}
+
+func (g *game) stationEdgeBlockers(layout interfaceLayout, now time.Time) []rectangle {
+	blockers := []rectangle{layout.Flight.Dock, layout.Flight.MapButton, layout.Flight.SettingsButton}
+	if panelExpanded(g.settings, "chat") {
+		blockers = append(blockers, g.adaptiveChatLayout(layout).Panel)
+	}
+	readout := g.flightHUDReadout()
+	hullVisible, radiationVisible, _ := g.adaptiveRiskVisibility(readout)
+	if hullVisible || radiationVisible {
+		blockers = append(blockers, layout.Flight.Risk)
+	}
+	if g.debugLegacyRadar {
+		blockers = append(blockers, layout.Flight.DebugRadar)
+	}
+	if g.returningToStation() {
+		blockers = append(blockers, layout.Flight.ReturnChip)
+	}
+	if g.settings.Diagnostics {
+		blockers = append(blockers, diagnosticsPanelLayout(g.width, g.height).Panel)
+	}
+	if target := g.adaptiveTargetLayout(now); target.Visible {
+		blockers = append(blockers, target.Marker, target.Name, target.Bar)
+		if g.adaptiveTargetActionAvailable() {
+			blockers = append(blockers, target.Action)
+		}
+	}
+	blockers = append(blockers, notificationRects(layout.Notifications, len(g.notifications))...)
+	return blockers
+}
+
+func drawAdaptiveStationEdgeIndicator(screen *ebiten.Image, action adaptiveStationEdgeAction, hovered, pressed bool) {
+	r := action.Bounds
+	fill, border := galleryTheme.SurfaceRaised, galleryTheme.Accent
+	if action.Active {
+		fill = galleryTheme.AccentSoft
+	}
+	if pressed {
+		fill, border = galleryTheme.SurfacePressed, galleryTheme.Highlight
+	} else if hovered {
+		fill, border = galleryTheme.SurfaceHover, galleryTheme.Highlight
+	}
+	drawGallerySurface(screen, r, gallerySurfaceStyle{fill: fill, border: border, radius: r.width * .22, shadow: true, edgeLight: true})
+	s := r.width / 56
+	cx, cy := r.x+r.width/2, r.y+r.height/2
+	dx, dy := action.DirectionX, action.DirectionY
+	drawAdaptiveIcon(screen, rectangle{x: cx - 14*s - dx*4*s, y: cy - 14*s - dy*4*s, width: 28 * s, height: 28 * s}, adaptiveIconStation, galleryTheme.Text)
+	px, py := -dy, dx
+	tipX, tipY := cx+dx*23*s, cy+dy*23*s
+	baseX, baseY := cx+dx*15*s, cy+dy*15*s
+	vector.StrokeLine(screen, baseX+px*4*s, baseY+py*4*s, tipX, tipY, 2*s, galleryTheme.Accent, true)
+	vector.StrokeLine(screen, baseX-px*4*s, baseY-py*4*s, tipX, tipY, 2*s, galleryTheme.Accent, true)
+}
+
 func rectanglesOverlap(a, b rectangle) bool {
 	return a.x < b.x+b.width && a.x+a.width > b.x && a.y < b.y+b.height && a.y+a.height > b.y
 }
@@ -427,6 +595,9 @@ func (g *game) handleAdaptiveHUDPress(x, y float32, l interfaceLayout, now time.
 		position := flight.PresentedAt(now).Position
 		g.predictOrdinaryDestination(g.playerShipID, position, flight.State.Speed, now)
 		return true, g.sendMoveTo(context.Background(), position)
+	}
+	if action := g.adaptiveStationEdgeAction(now); action.Visible && action.Bounds.contains(x, y) {
+		return true, g.returnToStation(now)
 	}
 	if action := g.adaptiveStationAction(now); action.Visible && action.Bounds.contains(x, y) {
 		return true, g.activateStation(now)
@@ -502,6 +673,9 @@ func (g *game) adaptiveHUDAt(x, y float32, l interfaceLayout, now time.Time) boo
 		return true
 	}
 	if action := g.adaptiveStationAction(now); action.Visible && action.Bounds.contains(x, y) {
+		return true
+	}
+	if action := g.adaptiveStationEdgeAction(now); action.Visible && action.Bounds.contains(x, y) {
 		return true
 	}
 	return false

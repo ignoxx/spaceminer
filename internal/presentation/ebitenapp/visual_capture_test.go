@@ -132,6 +132,7 @@ func runPlaytestPanelCapture(output string) error {
 		g.mining.TargetAsteroidId = "capture-asteroid"
 		g.mining.MiningActive, g.mining.MiningIntent = false, false
 		g.mining.Hull, g.mining.RadiationExposure = 73, 3
+		g.travel = gameclient.TravelPresentation{}
 		g.session.AcknowledgeRecovery()
 	}
 	captures := []struct {
@@ -273,6 +274,35 @@ func runPlaytestPanelCapture(output string) error {
 		g.content.world.StationX = -3000
 		g.Draw(screen)
 		g.content.world.StationX = stationX
+	}}, {"client-station-indicator-right-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		stationX, stationY := g.content.world.StationX, g.content.world.StationY
+		g.content.world.StationX, g.content.world.StationY = 5000, -1200
+		g.Draw(screen)
+		g.content.world.StationX, g.content.world.StationY = stationX, stationY
+	}}, {"client-station-indicator-crowded-edge-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		stationX, stationY := g.content.world.StationX, g.content.world.StationY
+		g.content.world.StationX, g.content.world.StationY = -7500, 5000
+		g.chatExpanded = true
+		g.chat = []*spaceminerpb.ChatMessage{{DisplayName: "Mara", Text: "Station lane is clear."}, {DisplayName: "Ivo", Text: "Returning with a full hold."}}
+		g.Draw(screen)
+		g.content.world.StationX, g.content.world.StationY = stationX, stationY
+	}}, {"client-station-indicator-diagnostics-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		stationX, stationY := g.content.world.StationX, g.content.world.StationY
+		g.content.world.StationX, g.content.world.StationY = 5000, 0
+		g.settings.Diagnostics = true
+		g.Draw(screen)
+		g.content.world.StationX, g.content.world.StationY = stationX, stationY
+	}}, {"client-station-indicator-returning-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		stationX, stationY := g.content.world.StationX, g.content.world.StationY
+		g.content.world.StationX, g.content.world.StationY = 5000, -3500
+		station := g.stationPoint()
+		g.travel.OrdinaryDestination = &station
+		g.Draw(screen)
+		g.content.world.StationX, g.content.world.StationY = stationX, stationY
 	}}, {"client-world-labels-integrated", func(screen *ebiten.Image) {
 		resetIntegrated()
 		stationX := g.content.world.StationX
