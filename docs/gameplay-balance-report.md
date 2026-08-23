@@ -1,7 +1,7 @@
 # MVP gameplay balance report
 
-Status: tuning implementation and simulator evidence, updated 2026-08-21 (third
-pass plus crowded-universe evidence). The final
+Status: tuning implementation and simulator evidence, updated 2026-08-23 (third
+pass plus crowded-universe evidence). The retained
 second-pass evidence is 16,800 expeditions (every ship, biome, and policy over
 30 deterministic seeds), 210 independent 40-expedition careers, 200 samples
 per isolated ship/asteroid case, and 1,000 seeds per shared-asteroid matchup,
@@ -125,9 +125,10 @@ mining speeds, respawn timers, and the not-accepted mining-miss design question.
 
 The new `crowd` simulator mode places several pilots in one persistent world:
 they alternate expeditions against shared asteroid state and one clock, so
-depletion races, respawn windows, and search-cost inflation behave as they
-would on a populated server. Every group size replays identical deterministic
-worlds, so only the pilot count differs between comparisons.
+shared depletion, respawn windows, and search-cost inflation can be compared
+under serialized departures. Every group size replays identical deterministic
+worlds, so pilot count is the only configured difference; concurrent travel
+and target selection remain outside this mode.
 
 Thirty runs of 25 expeditions per pilot (homogeneous populations) give a clean
 pair of bounds. Turnover play pays a real but bounded competition tax; patient
@@ -136,12 +137,12 @@ deep-ring play is essentially immune:
 | Opportunist pilots | Search s/exp | Income | Premined-by-others share |
 |---:|---:|---:|---:|
 | 1 (solo) | 81.0 s | 125.5 cr/min | 0% |
-| 2 | +36.9% | −18.2% | 17.7% |
-| 4 | +58.9% | −26.9% | 29.8% |
-| 8 | +63.8% | −30.6% | 34.6% |
+| 2 | +36.9% | −18.2% | 18.2% |
+| 4 | +58.9% | −26.9% | 30.7% |
+| 8 | +63.8% | −30.6% | 35.7% |
 
 Cautious pilots under the same crowding moved income by at most ±1% and search
-by at most ±4%, despite seeing 16–36% premined deposits: their long deep-ring
+by at most ±4%, despite seeing 20–48% premined deposits: their long deep-ring
 expeditions leave large shared-clock respawn windows between visits, and their
 large holds take partial bites of half-eaten dense rocks anyway. The two
 styles also interact: in mixed cautious/opportunist worlds the aggregate tax
@@ -149,11 +150,11 @@ sits well below the homogeneous-opportunist bound because the styles deplete
 different rings at different rhythms.
 
 Reading for design: current authored field density and respawn timers
-(1,200–2,700 s) hold up to at least eight concurrent same-policy miners — no
-collapse, no death-rate or reach change, bounded income tax concentrated on
-nearest-target turnover play in shared inner belts. "Someone took my rock" is
-world texture the GDC wants; nothing here justifies a density or respawn
-change before live multiplayer observation.
+(1,200–2,700 s) hold up in serialized cohorts of up to eight same-policy
+pilots—no collapse, no death-rate or reach change, and a bounded income tax
+concentrated on nearest-target turnover play in shared inner belts. This is
+enough to defer a density or respawn change, but not a claim about eight truly
+concurrent pilots; live multiplayer observation remains the deciding evidence.
 
 ## Immediate movement and range playtest correction
 
@@ -719,10 +720,11 @@ deliberate bend from a monotonically rising damage curve: the 63,000 GU route
 already supplies commitment, while the lower rate creates time to locate one
 deposit. No safe pockets or route compression were added.
 
-## Career progression and ship relevance
+## Second-pass career progression and ship relevance
 
-Thirty 40-expedition careers per policy expose the difference between capacity
-progression and raw vertical power:
+The following thirty 40-expedition careers per policy preserve the second-pass
+evidence that led to the third-pass corrections at the start of this report.
+They are an audit trail, not the current progression result:
 
 - Progression buys Kestrel on expedition 3, Horizon on 7, Foundry on 13, Ion
   Runner around 19–20, and Ember Bore around 31–32 in 80% of careers. Its median
@@ -848,9 +850,10 @@ session-map iteration order. Across 1,000 seeds per matchup:
   waste (zero under the accepted one-HP/one-cargo rule) from deposit HP left
   when a hold fills.
 
-This lab does not yet model multiple complete policies searching and traveling
-through one persistent crowded field. It validates extraction scaling and
-share behavior, not social coordination or crowd-driven target scarcity.
+This lab validates simultaneous same-asteroid extraction scaling and share
+behavior. The separate crowd mode models complete policies against one
+persistent field under serialized departures; neither mode models social
+coordination or fully concurrent travel and target selection.
 
 ## Station turnaround fidelity and GDC conflict
 
@@ -934,9 +937,10 @@ Remaining gaps are human: whether an asteroid is visually recognized after it
 is network-visible, target/input errors, selling interaction time, perceived
 speed and scale, multiplayer influence, and the emotional effect of hull and
 insurance risk. Career policies are goal-directed probes, not a forecast of the
-player population. The isolated contention lab now measures several miners on
-one shared asteroid, but full expedition policies still do not coexist in one
-crowded field; concurrent depletion will change live search costs.
+player population. Crowd mode now runs full policies against one persistent
+field, but serializes complete expeditions; contention mode isolates
+simultaneous same-asteroid extraction. Neither predicts concurrent travel,
+target selection, or social coordination in a live population.
 
 Default career station service (15 seconds) exceeds every authored full-repair
 duration (maximum 10 seconds), and short-turnaround experiments now carry hull

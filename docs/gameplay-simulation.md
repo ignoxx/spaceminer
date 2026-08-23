@@ -44,9 +44,9 @@ make run-sim SIM_ARGS="-mode contention -runs 200"
 ```
 
 Run crowded shared-universe careers. Several pilots alternate expeditions in
-one persistent field with one shared clock, so depletion races, respawn
-pressure, and search-cost inflation are measured against a solo reference
-group:
+one persistent field with one shared clock, so shared depletion, respawn
+pressure, and search-cost inflation under serialized departures are measured
+against a solo reference group:
 
 ```sh
 make run-sim SIM_ARGS="-mode crowd -runs 30 -expeditions 30 -policy opportunist,cautious -pilots 1,2,4,8"
@@ -58,9 +58,10 @@ another pilot, income per minute, death rate, and biome reach. Per-policy and
 per-departure-slot slices expose which playstyles suffer most from crowding
 and whether departing first is a systematic advantage. Every group size
 replays identical deterministic worlds, so group differences isolate pilot
-count rather than world layout. The mode does not model simultaneous same-rock
-extraction; use contention mode for that fairness question. JSON output
-includes every per-expedition observation.
+count rather than world layout. It does not model concurrent travel or target
+selection, and it does not model simultaneous same-rock extraction; use
+contention mode for that fairness question. JSON output includes every
+per-expedition observation.
 
 Run paired one-axis perturbations around the exact current baseline. This
 tests speed and mining at ±10%, mining range, cargo, and both energy axes at

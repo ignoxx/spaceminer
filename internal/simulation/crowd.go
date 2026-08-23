@@ -10,9 +10,9 @@ import (
 
 // Crowd careers place several pilots in one persistent shared universe. The
 // pilots alternate expeditions against the same asteroid state and clock, so
-// depleted deposits, respawn timers, and search costs are experienced exactly
-// as a populated server's fields would behave. This isolates resource
-// competition; simultaneous same-rock extraction fairness is covered by the
+// the mode measures shared depletion, respawn windows, and search-cost pressure
+// under serialized departures. It does not model concurrently travelling
+// pilots; simultaneous same-rock extraction fairness is covered by the
 // contention lab.
 type CrowdConfig struct {
 	Policies            []Policy

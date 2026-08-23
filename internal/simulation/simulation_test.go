@@ -514,3 +514,25 @@ func TestCrowdCareersAreDeterministicAndShareDepletion(t *testing.T) {
 		}
 	}
 }
+
+func TestCampaignAsteroidOnlyAttributesRemovedHPToPilot(t *testing.T) {
+	engine := &Engine{}
+	campaign := newCampaignWorld(42, time.Unix(1_700_000_000, 0), 2)
+	campaign.asteroids["shared"] = campaignAsteroid{HP: 99, LastPilot: 1}
+	state := &runState{
+		campaign: campaign,
+		outcome:  Outcome{Scenario: Scenario{Pilot: 0}},
+	}
+	asteroid := &mining.Asteroid{ID: "shared", MaxHP: 100, HP: 99}
+
+	engine.persistCampaignAsteroid(state, asteroid, 0)
+	if got := campaign.asteroids[asteroid.ID].LastPilot; got != 1 {
+		t.Fatalf("zero-HP step changed last pilot to %d, want 1", got)
+	}
+
+	asteroid.HP--
+	engine.persistCampaignAsteroid(state, asteroid, 1)
+	if got := campaign.asteroids[asteroid.ID].LastPilot; got != 0 {
+		t.Fatalf("extracting step left last pilot at %d, want 0", got)
+	}
+}

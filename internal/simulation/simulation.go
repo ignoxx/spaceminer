@@ -286,7 +286,7 @@ type campaignAsteroid struct {
 // campaignWorld is one persistent shared universe: asteroid damage and respawn
 // timers survive station visits, and the clock advances through every pilot's
 // expedition. Solo careers use a single pilot slot; crowd careers share one
-// world across several pilot slots so depletion races are observable.
+// world across several pilot slots so shared depletion pressure is observable.
 type campaignWorld struct {
 	seed      uint64
 	now       time.Time
@@ -458,7 +458,7 @@ func (e *Engine) runExpedition(scenario Scenario, campaign *campaignWorld) (Outc
 				loot[i] = mining.LootEntry{ResourceID: entry.ResourceID, Weight: entry.Weight}
 			}
 			result := mining.Step(state.miner, asteroid, loot, e.config.Step, state.now, state.random)
-			e.persistCampaignAsteroid(state, asteroid)
+			e.persistCampaignAsteroid(state, asteroid, result.HPRemoved)
 			if result.ActiveSeconds > 0 {
 				state.startedMining = true
 				state.outcome.MiningSeconds += result.ActiveSeconds
@@ -661,11 +661,18 @@ func (e *Engine) reconcile(state *runState) {
 	}
 }
 
-func (e *Engine) persistCampaignAsteroid(state *runState, asteroid *mining.Asteroid) {
+func (e *Engine) persistCampaignAsteroid(state *runState, asteroid *mining.Asteroid, hpRemoved uint32) {
 	if state.campaign == nil {
 		return
 	}
-	state.campaign.asteroids[asteroid.ID] = campaignAsteroid{HP: asteroid.HP, RespawnAt: asteroid.RespawnAt, LastPilot: state.outcome.Scenario.Pilot}
+	lastPilot := -1
+	if previous, ok := state.campaign.asteroids[asteroid.ID]; ok {
+		lastPilot = previous.LastPilot
+	}
+	if hpRemoved > 0 {
+		lastPilot = state.outcome.Scenario.Pilot
+	}
+	state.campaign.asteroids[asteroid.ID] = campaignAsteroid{HP: asteroid.HP, RespawnAt: asteroid.RespawnAt, LastPilot: lastPilot}
 }
 
 func (e *Engine) completeRun(state *runState) Outcome {
