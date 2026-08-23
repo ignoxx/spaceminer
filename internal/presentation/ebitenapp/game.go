@@ -589,13 +589,9 @@ input:
 			g.dismissDeathNotice()
 			return nil
 		}
-		// The death modal owns pointer input before the general UI router. The
-		// old early return below made the button's click handler unreachable, so
-		// the screen looked actionable but could only be escaped with a key.
+		// The death modal owns pointer input before the general UI router so its
+		// visible gallery action remains reachable while flight input is paused.
 		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) || inpututil.IsMouseButtonJustReleased(ebiten.MouseButtonLeft) {
-			// There is one safe recovery action on this screen. Accepting any
-			// pointer edge makes the recovery surface forgiving even when a
-			// window reports a slightly different logical coordinate space.
 			x, y := g.cursorPosition()
 			return g.handleDeathNoticeClick(float32(x), float32(y), layoutFor(g.width, g.height, g.settings.UIScale))
 		}
@@ -1839,16 +1835,17 @@ func (g *game) dismissReturnSummary() {
 }
 
 func (g *game) handleReturnSummaryClick(x, y float32, layout interfaceLayout) error {
-	r := layout.Station
-	if returnSummaryContinueRect(r).contains(x, y) {
+	_ = layout
+	r := g.connectedGalleryReturnLayout()
+	if r.later.contains(x, y) || r.close.contains(x, y) {
 		g.dismissReturnSummary()
 		return nil
 	}
-	if returnSummaryEnterRect(r).contains(x, y) {
+	if r.enter.contains(x, y) {
 		g.enterStationFromSummary()
 		return nil
 	}
-	if returnSummarySellRect(r).contains(x, y) && g.station != nil && g.station.Docked &&
+	if r.sell.contains(x, y) && g.station != nil && g.station.Docked &&
 		g.cargo != nil && len(g.cargo.Items) > 0 && !g.salePending && g.session != nil {
 		g.saleResult = nil
 		g.salePending = true
@@ -2127,21 +2124,22 @@ func recoveredTravel(updates []*spaceminerpb.MovementUpdate, playerShipID string
 
 func (g *game) worldMapDestinationAt(x, y float32, layout interfaceLayout) (string, bool) {
 	l := worldMapPanelLayout(layout.Map)
+	s := min(layout.Map.width/1020, layout.Map.height/650)
 	if l.Destinations.contains(x, y) {
-		index := int((y - l.Destinations.y) / 60)
+		index := int((y - l.Destinations.y) / (52 * s))
 		values := sortedCoordinates(g.personalMap.Destinations)
 		if index >= 0 && index < len(values) {
-			row := worldMapRowRect(l.Destinations, index, 52, 8)
+			row := worldMapRowRect(l.Destinations, index, 44*s, 8*s)
 			if row.contains(x, y) {
 				return values[index].ID, true
 			}
 		}
 	}
 	if l.Markers.contains(x, y) {
-		index := int((y - l.Markers.y) / 50)
+		index := int((y - l.Markers.y) / (38 * s))
 		values := sortedCoordinates(g.personalMap.Markers)
 		if index >= 0 && index < len(values) {
-			row := worldMapRowRect(l.Markers, index, 44, 6)
+			row := worldMapRowRect(l.Markers, index, 32*s, 6*s)
 			if row.contains(x, y) {
 				return values[index].ID, true
 			}

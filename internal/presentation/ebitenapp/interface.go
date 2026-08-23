@@ -52,10 +52,10 @@ func settingsPanelLayout(panel rectangle) settingsLayout {
 		rowBounds := uiRowStack{
 			Bounds:      rectangle{x: column.x + 12, y: column.y, width: column.width - 24, height: column.height},
 			Count:       len(names),
-			TopInset:    48,
+			TopInset:    70,
 			BottomInset: 6,
-			Gap:         12,
-			MaxHeight:   36,
+			Gap:         6,
+			MaxHeight:   34,
 		}.Rects()
 		for i, name := range names {
 			if i < len(rowBounds) {
@@ -67,45 +67,35 @@ func settingsPanelLayout(panel rectangle) settingsLayout {
 	addRows(columns[1], []string{"ui_scale", "text_scale", "indicators", "own_label", "chat"})
 	addRows(columns[2], []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"})
 	return settingsLayout{
-		Panel: r, Close: rectangle{x: r.x + r.width - 126, y: r.y + 24, width: 94, height: 34},
+		Panel: r, Close: rectangle{x: r.x + r.width - 58, y: r.y + 16, width: 42, height: 42},
 		Display: columns[0], Interface: columns[1], Controls: columns[2], Rows: rows,
 	}
 }
 
 const (
-	profileReferenceWidth  = float32(600)
-	profileReferenceHeight = float32(460)
-	profileContentInset    = float32(22)
-	profileCloseWidth      = float32(120)
+	profileReferenceWidth  = float32(940)
+	profileReferenceHeight = float32(590)
+	profileContentInset    = float32(16)
+	profileCloseWidth      = float32(42)
 )
 
 func worldMapPanelLayout(panel rectangle) worldMapLayout {
-	padding := float32(20)
-	headerHeight := float32(74)
-	footerHeight := float32(70)
-	railWidth := min(float32(300), panel.width*.30)
-	mapWidth := panel.width - railWidth - 3*padding
-	sidebarX := panel.x + 2*padding + mapWidth
-	sidebarWidth := railWidth
-	contentHeight := panel.height - headerHeight - footerHeight
-	destinationHeight := min(float32(210), contentHeight*.36)
-	biomeHeight := min(float32(168), contentHeight*.30)
-	markersY := panel.y + headerHeight + destinationHeight + biomeHeight + 44
+	s := min(panel.width/1020, panel.height/650)
+	padding := float32(20) * s
+	headerHeight := float32(74) * s
+	railWidth := min(float32(288)*s, panel.width*.36)
+	mapWidth := panel.width - railWidth - 48*s
+	contentHeight := panel.height - headerHeight - 88*s
+	sidebarX := panel.x + padding + mapWidth + 20*s
 	return worldMapLayout{
 		Panel:        panel,
-		Close:        rectangle{x: panel.x + panel.width - 56, y: panel.y + 16, width: 42, height: 42},
-		SaveLocation: rectangle{x: panel.x + panel.width - 224, y: panel.y + 18, width: 152, height: 38},
+		Close:        rectangle{x: panel.x + panel.width - 56*s, y: panel.y + 16*s, width: 42 * s, height: 42 * s},
 		MapArea:      rectangle{x: panel.x + padding, y: panel.y + headerHeight, width: mapWidth, height: contentHeight},
-		Destinations: rectangle{x: sidebarX, y: panel.y + headerHeight + 24, width: sidebarWidth, height: destinationHeight - 24},
-		Biomes:       rectangle{x: sidebarX, y: panel.y + headerHeight + destinationHeight + 22, width: sidebarWidth, height: biomeHeight - 22},
-		Markers:      rectangle{x: sidebarX, y: markersY + 22, width: sidebarWidth, height: max(float32(0), panel.y+panel.height-footerHeight-markersY-22)},
-		Legend:       rectangle{x: panel.x + padding, y: panel.y + panel.height - 56, width: mapWidth, height: 42},
-		Rename:       rectangle{x: panel.x + padding, y: panel.y + panel.height - 54, width: 104, height: 38},
-		Delete:       rectangle{x: panel.x + padding + 112, y: panel.y + panel.height - 54, width: 104, height: 38},
-		RouteStation: rectangle{x: sidebarX, y: panel.y + panel.height - 54, width: sidebarWidth, height: 38},
-		ZoomIn:       rectangle{x: panel.x + padding + 10, y: panel.y + headerHeight + 10, width: 34, height: 34},
-		ZoomOut:      rectangle{x: panel.x + padding + 50, y: panel.y + headerHeight + 10, width: 34, height: 34},
-		ResetView:    rectangle{x: panel.x + padding + 90, y: panel.y + headerHeight + 10, width: 82, height: 34},
+		Destinations: rectangle{x: sidebarX, y: panel.y + headerHeight + 26*s, width: railWidth, height: 178 * s},
+		Biomes:       rectangle{x: sidebarX, y: panel.y + headerHeight + 238*s, width: railWidth, height: 112 * s},
+		Markers:      rectangle{x: sidebarX, y: panel.y + headerHeight + 384*s, width: railWidth, height: max(float32(0), contentHeight-384*s)},
+		Legend:       rectangle{x: panel.x + padding, y: panel.y + panel.height - 66*s, width: panel.width - 290*s, height: 46 * s},
+		RouteStation: rectangle{x: panel.x + panel.width - 254*s, y: panel.y + panel.height - 66*s, width: 234 * s, height: 46 * s},
 	}
 }
 
@@ -145,17 +135,13 @@ func togglePanelExpanded(settings *Settings, panel string) bool {
 }
 
 func controlsCloseRect(controls rectangle) rectangle {
-	return rectangle{x: controls.x + controls.width - 150, y: controls.y + 20, width: 120, height: 34}
+	u := min(controls.width/880, controls.height/640)
+	return rectangle{x: controls.x + controls.width - 58*u, y: controls.y + 16*u, width: 42 * u, height: 42 * u}
 }
 
 func profileCloseRect(profile rectangle) rectangle {
-	scale := profile.width / profileReferenceWidth
-	return rectangle{
-		x:      profile.x + (profileReferenceWidth-profileContentInset-profileCloseWidth)*scale,
-		y:      profile.y + 14*scale,
-		width:  profileCloseWidth * scale,
-		height: 34 * scale,
-	}
+	u := min(profile.width/940, profile.height/590)
+	return rectangle{x: profile.x + profile.width - 58*u, y: profile.y + 16*u, width: 42 * u, height: 42 * u}
 }
 
 func layoutFor(width, height int, userScale float64) interfaceLayout {
@@ -179,18 +165,18 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	debugRadar := rectangle{x: w - margin - radarSize, y: settingsButton.y - 16*flightScale - radarSize, width: radarSize, height: radarSize}
 	returnChip := rectangle{x: (w - 390*flightScale) / 2, y: margin, width: 390 * flightScale, height: 46 * flightScale}
 
-	mapWidth := min(1320*s, w-2*margin)
-	mapHeight := min(920*s, h-2*margin)
-	stationScale := min(s, (w-2*margin)/1120, (h-2*margin)/780)
-	stationWidth := 1120 * stationScale
-	stationHeight := 780 * stationScale
+	mapWidth := min(1020*s, w-72)
+	mapHeight := min(650*s, h-72)
+	stationScale := min(s, (w-64)/1080, (h-64)/690)
+	stationWidth := 1080 * stationScale
+	stationHeight := 690 * stationScale
 	if stationHeight > h-2*margin {
 		stationHeight = h - 2*margin
-		stationWidth = stationHeight * 1120 / 780
+		stationWidth = stationHeight * 1080 / 690
 	}
 	stationX := w/2 - stationWidth/2
-	stationY := h - margin - stationHeight
-	profileScale := min(s, (w-2*margin)/profileReferenceWidth, (h-2*margin)/profileReferenceHeight)
+	stationY := h/2 - stationHeight/2
+	profileScale := min(s, (w-64)/profileReferenceWidth, (h-64)/profileReferenceHeight)
 	profileWidth := profileReferenceWidth * profileScale
 	profileHeight := profileReferenceHeight * profileScale
 	controlsWidth := min(880*s, w-2*margin)
@@ -205,7 +191,7 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 		},
 		Map:      rectangle{x: w/2 - mapWidth/2, y: h/2 - mapHeight/2, width: mapWidth, height: mapHeight},
 		Station:  rectangle{x: stationX, y: stationY, width: stationWidth, height: stationHeight},
-		Profile:  rectangle{x: w - margin - profileWidth, y: h/2 - profileHeight/2, width: profileWidth, height: profileHeight},
+		Profile:  rectangle{x: w/2 - profileWidth/2, y: h/2 - profileHeight/2, width: profileWidth, height: profileHeight},
 		Controls: rectangle{x: w/2 - controlsWidth/2, y: h/2 - controlsHeight/2, width: controlsWidth, height: controlsHeight},
 		Notifications: rectangle{
 			x: w/2 - notificationWidth/2, y: margin,
@@ -236,21 +222,18 @@ type controlReferenceLine struct {
 
 func controlReference(settings Settings) []controlReferenceLine {
 	return []controlReferenceLine{
-		{Input: settings.Bindings["controls"], Action: "Open / close this control reference"},
-		{Input: "LMB empty space / hold", Action: "Travel / retarget destination"},
+		{Input: settings.Bindings["controls"], Action: "Control reference"},
 		{Input: "LMB asteroid", Action: "Select asteroid target"},
-		{Input: settings.Bindings["mine"], Action: "Start / stop mining selected asteroid"},
-		{Input: settings.Bindings["station"], Action: "Return to station / open or close while docked"},
-		{Input: settings.Bindings["world_map"], Action: "Open / close world map outside station"},
+		{Input: settings.Bindings["mine"], Action: "Mining beam"},
+		{Input: settings.Bindings["station"], Action: "Station"},
+		{Input: settings.Bindings["world_map"], Action: "Personal map"},
 		{Input: "LMB saved map destination", Action: "Start autopilot"},
-		{Input: settings.Bindings["cancel_autopilot"], Action: "Cancel active autopilot"},
-		{Input: settings.Bindings["lock_heading"], Action: "Lock the held flight heading"},
-		{Input: "Enter", Action: "Open chat / send message"},
-		{Input: "LMB player or chat identity", Action: "Open player profile"},
-		{Input: settings.Bindings["settings"], Action: "Open / close local settings"},
-		{Input: settings.Bindings["diagnostics"], Action: "Toggle development diagnostics"},
-		{Input: "Escape", Action: "Close controls, station, or profile"},
-		{Input: "Tab in station", Action: "Open next station tab"},
+		{Input: settings.Bindings["cancel_autopilot"], Action: "Cancel autopilot"},
+		{Input: settings.Bindings["lock_heading"], Action: "Heading lock"},
+		{Input: "Enter", Action: "Global chat"},
+		{Input: "LMB player identity", Action: "Public profile"},
+		{Input: settings.Bindings["settings"], Action: "Settings"},
+		{Input: settings.Bindings["diagnostics"], Action: "Diagnostics"},
 	}
 }
 

@@ -129,15 +129,15 @@ func drawAdaptiveVital(screen *ebiten.Image, r rectangle, spec adaptiveVitalSpec
 	icon := rectangle{x: r.x, y: r.y + (r.height-30)/2, width: 30, height: 30}
 	drawAdaptiveIcon(screen, icon, spec.Icon, p.muted)
 	content := rectangle{x: r.x + 38, y: r.y, width: r.width - 38, height: r.height}
-	labelColor := p.muted
+	labelColor := galleryTheme.TextMuted
 	if spec.Emphasized {
-		labelColor = p.text
+		labelColor = galleryTheme.Text
 	}
 	top := rectangle{x: content.x, y: content.y, width: content.width, height: 25}
-	drawAdaptiveTextInRect(screen, spec.Label, rectangle{x: top.x, y: top.y, width: top.width * .56, height: top.height}, .72*textScale, labelColor, uiAlignStart)
-	drawAdaptiveTextInRect(screen, spec.Value, top, .78*textScale, p.text, uiAlignEnd)
+	galleryTextVCenter(screen, spec.Label, rectangle{x: top.x, y: top.y, width: top.width * .56, height: top.height}, galleryCaption, textScale, labelColor)
+	galleryTextRightVCenter(screen, spec.Value, top, galleryLabel, textScale, galleryTheme.Text)
 	track := rectangle{x: content.x, y: r.y + r.height - 5, width: content.width, height: 5}
-	drawAdaptivePill(screen, track, color.RGBA{R: 5, G: 17, B: 23, A: 255})
+	drawAdaptivePill(screen, track, galleryTheme.CanvasRaised)
 	if amount > 0 {
 		drawAdaptivePill(screen, rectangle{x: track.x, y: track.y, width: max(track.height, track.width*amount), height: track.height}, tone)
 	}
@@ -157,22 +157,22 @@ func adaptiveFacetedPath(r rectangle, cut float32) *vector.Path {
 }
 
 func drawAdaptiveWorldAction(screen *ebiten.Image, r rectangle, icon adaptiveIcon, label string, variant adaptiveActionVariant, hovered, pressed bool, p uiPalette, textScale float64) {
-	fill := color.RGBA{R: 12, G: 31, B: 39, A: 246}
-	border, iconColor := p.cyanSoft, p.cyan
+	fill := galleryTheme.SurfaceInteractive
+	border, iconColor := galleryTheme.Border, galleryTheme.Accent
 	switch variant {
 	case adaptiveActionPrimary:
-		fill = adaptiveMix(fill, color.RGBA{R: 20, G: 83, B: 91, A: 255}, .58)
-		border = p.cyan
+		fill = adaptiveMix(fill, galleryTheme.AccentSoft, .62)
+		border = galleryTheme.Accent
 	case adaptiveActionWarning:
-		fill = adaptiveMix(fill, p.amber, .14)
-		border, iconColor = p.amber, p.amber
+		fill = adaptiveMix(fill, galleryTheme.Warning, .16)
+		border, iconColor = galleryTheme.Warning, galleryTheme.Warning
 	}
 	if hovered {
-		fill = adaptiveMix(fill, color.RGBA{R: 30, G: 70, B: 78, A: 255}, .34)
-		border = adaptiveMix(border, p.text, .22)
+		fill = adaptiveMix(fill, galleryTheme.SurfaceHover, .72)
+		border = adaptiveMix(border, galleryTheme.Highlight, .55)
 	}
 	if pressed {
-		fill = adaptiveMix(fill, p.cyanSoft, .48)
+		fill = galleryTheme.SurfacePressed
 	}
 	path := adaptiveFacetedPath(r, 13)
 	fillOptions := &vector.DrawPathOptions{AntiAlias: true}
@@ -182,58 +182,25 @@ func drawAdaptiveWorldAction(screen *ebiten.Image, r rectangle, icon adaptiveIco
 	strokeOptions.ColorScale.ScaleWithColor(border)
 	vector.StrokePath(screen, path, &vector.StrokeOptions{Width: 1.2, LineJoin: vector.LineJoinRound}, strokeOptions)
 	drawAdaptiveIcon(screen, rectangle{x: r.x + 11, y: r.y, width: 34, height: r.height}, icon, iconColor)
-	drawAdaptiveTextInRect(screen, label, rectangle{x: r.x + 41, y: r.y, width: r.width - 54, height: r.height}, .82*textScale, p.text, uiAlignCenter)
+	galleryTextCentered(screen, galleryFitText(label, r.width-54, galleryLabel, textScale), rectangle{x: r.x + 41, y: r.y, width: r.width - 54, height: r.height}, galleryLabel, textScale, galleryTheme.Text)
 }
 
 func drawAdaptiveIconButton(screen *ebiten.Image, r rectangle, icon adaptiveIcon, active, hovered, pressed bool, p uiPalette) {
-	fill := color.RGBA{R: 10, G: 28, B: 36, A: 244}
-	border, ink := color.RGBA{R: 25, G: 69, B: 79, A: 220}, p.text
-	if active {
-		fill = adaptiveMix(fill, p.cyanSoft, .42)
-		border, ink = p.cyan, p.cyan
-	}
-	if hovered {
-		fill = adaptiveMix(fill, color.RGBA{R: 24, G: 61, B: 70, A: 255}, .5)
-		border = adaptiveMix(border, p.text, .18)
-	}
-	if pressed {
-		fill = adaptiveMix(fill, p.cyanSoft, .54)
-	}
-	drawAdaptiveSurface(screen, r, fill, border, 8, true)
-	drawAdaptiveIcon(screen, rectangle{x: r.x + 8, y: r.y + 8, width: r.width - 16, height: r.height - 16}, icon, ink)
+	drawGalleryIconButton(screen, r, icon, active, true)
 }
 
 // drawAdaptiveButton is the shared rectangular action primitive for adaptive
 // workspaces. Measured text is optically centered and disabled actions retain
 // their geometry without looking available.
 func drawAdaptiveButton(screen *ebiten.Image, r rectangle, label string, variant adaptiveActionVariant, enabled, selected, hovered, pressed bool, p uiPalette, textScale float64) {
-	fill := color.RGBA{R: 10, G: 27, B: 35, A: 248}
-	border, ink := color.RGBA{R: 23, G: 61, B: 71, A: 230}, p.text
-	switch variant {
-	case adaptiveActionPrimary:
-		fill = adaptiveMix(fill, color.RGBA{R: 18, G: 82, B: 91, A: 255}, .58)
-		border = p.cyan
-	case adaptiveActionWarning:
-		fill = adaptiveMix(fill, p.amber, .13)
-		border = p.amber
+	galleryVariant := galleryButtonQuiet
+	if variant == adaptiveActionPrimary {
+		galleryVariant = galleryButtonPrimary
 	}
-	if selected {
-		fill = adaptiveMix(fill, p.cyanSoft, .46)
-		border = p.cyan
+	if variant == adaptiveActionWarning {
+		galleryVariant = galleryButtonDanger
 	}
-	if enabled && hovered {
-		fill = adaptiveMix(fill, color.RGBA{R: 28, G: 67, B: 76, A: 255}, .42)
-		border = adaptiveMix(border, p.text, .2)
-	}
-	if enabled && pressed {
-		fill = adaptiveMix(fill, p.cyanSoft, .52)
-	}
-	if !enabled {
-		fill = adaptiveMix(fill, color.RGBA{R: 4, G: 12, B: 17, A: 255}, .42)
-		border, ink = color.RGBA{R: 20, G: 46, B: 53, A: 210}, adaptiveMix(p.muted, p.panel, .28)
-	}
-	drawAdaptiveSurface(screen, r, fill, border, 8, false)
-	drawAdaptiveTextInRect(screen, label, rectangle{x: r.x + 12, y: r.y, width: max(float32(0), r.width-24), height: r.height}, .78*textScale, ink, uiAlignCenter)
+	drawGalleryButton(screen, r, label, galleryVariant, enabled, selected, textScale)
 }
 
 func drawAdaptiveIcon(screen *ebiten.Image, r rectangle, icon adaptiveIcon, clr color.RGBA) {

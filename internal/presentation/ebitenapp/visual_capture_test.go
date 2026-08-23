@@ -57,7 +57,7 @@ func runPlaytestPanelCapture(output string) error {
 	}
 	ships := []session.ShipDefinition{
 		{ID: "prototype_deep_miner", Name: "Prototype Deep Miner", Role: "deep-space mining", Description: "Specialist for long hazardous expeditions", Visual: "images/ships/starter.png", Speed: 100, CargoCapacity: 60, MaxHull: 120, BatteryCapacity: 150, EnergyRegeneration: 8, MiningSpeed: 7, MiningRange: 150, DrillStrength: 30, RadiationResistance: 3, CreditCost: 4000},
-		{ID: "prototype_hauler", Name: "Prototype Hauler", Role: "heavy cargo platform", Description: "A durable hauler built for long returns with a full hold", Visual: "images/ships/starter.png", Speed: 80, CargoCapacity: 100, MaxHull: 170, RadiationResistance: 5},
+		{ID: "prototype_hauler", Name: "Prototype Hauler", Role: "heavy cargo platform", Description: "A durable hauler built for long returns with a full hold", Visual: "images/ships/starter.png", Speed: 80, CargoCapacity: 100, MaxHull: 170, RadiationResistance: 5, CreditCost: 7000, InsuranceMode: "single", InsurancePricePercent: .1},
 		{ID: "prototype_scout", Name: "Prototype Scout", Role: "rapid survey craft", Description: "Fast and light for charting the edge of known space", Visual: "images/ships/starter.png", Speed: 190, CargoCapacity: 28, MaxHull: 65},
 		{ID: "starter", Name: "Prototype Starter", Role: "balanced miner", Description: "A dependable first ship for nearby expeditions", Visual: "images/ships/starter.png", Speed: 105, CargoCapacity: 40, MaxHull: 90},
 	}
@@ -66,14 +66,14 @@ func runPlaytestPanelCapture(output string) error {
 	stats := &spaceminerpb.AccountStatistics{Expeditions: 13, Distance: 37483, FurthestPoint: 1901, CargoUnits: 144, LargestCargoHaul: 48}
 	g := &game{
 		settings: DefaultSettings(), assets: newAssetRuntime(filepath.Join("..", "..", "..", "assets")),
-		content:           sessionContent{world: session.WorldDefinition{StationName: "Central Station"}, ships: ships, resources: []session.ResourceDefinition{{ID: "ferrite", Name: "Prototype Ferrite"}, {ID: "prismite", Name: "Prototype Prismite"}}, achievements: achievements},
+		content:           sessionContent{world: session.WorldDefinition{StationName: "Central Station"}, ships: ships, resources: []session.ResourceDefinition{{ID: "ferrite", Name: "Prototype Ferrite", CreditValue: 12}, {ID: "prismite", Name: "Prototype Prismite", CreditValue: 34}}, achievements: achievements},
 		station:           &spaceminerpb.StationState{Docked: true, Credits: 274, LifetimeScore: 434, SelectedShipId: "prototype_hauler", DiscoveryIds: []string{"ferrite", "prismite"}, Titles: []string{"Prototype Earner", "Prototype Fleetkeeper", "Prototype Prospector", "Prototype Regular"}, Statistics: stats, AchievementProgress: progress, OwnedShips: []*spaceminerpb.OwnedShip{{ShipId: "starter", Usable: true, Statistics: stats}, {ShipId: "prototype_scout", Usable: true, Statistics: stats}, {ShipId: "prototype_hauler", Usable: true, Statistics: stats}}},
-		expeditionSummary: &spaceminerpb.ExpeditionSummary{ExpeditionNumber: 13, ShipId: "prototype_hauler", DurationMillis: 58000, Distance: 3385, FurthestPoint: 1611, Credits: 274, LifetimeScore: 434, CargoCreditValue: 66, AccountStatistics: stats, ShipStatistics: stats, AchievementProgress: progress, DiscoveryIds: []string{"ferrite", "prismite"}, Cargo: []*spaceminerpb.CargoItem{{ResourceId: "ferrite", Quantity: 42}, {ResourceId: "prismite", Quantity: 6}}},
-		profile:           &spaceminerpb.PublicProfile{DisplayName: "local-player", CurrentShipId: "prototype_hauler", Title: "Prototype Prospector", LatestAchievementId: "Prototype Regular", LifetimeScore: 434, ShipsCollected: 3, DiscoveriesCollected: 2, FurthestExpedition: 1901, LargestCargoHaul: 48},
+		expeditionSummary: &spaceminerpb.ExpeditionSummary{ExpeditionNumber: 13, ShipId: "prototype_hauler", DurationMillis: 58000, Distance: 3385, FurthestPoint: 1611, Credits: 274, LifetimeScore: 434, CargoCreditValue: 708, AccountStatistics: stats, ShipStatistics: stats, AchievementProgress: progress, DiscoveryIds: []string{"ferrite", "prismite"}, NewDiscoveryIds: []string{"prismite"}, Cargo: []*spaceminerpb.CargoItem{{ResourceId: "ferrite", Quantity: 42}, {ResourceId: "prismite", Quantity: 6}}},
+		profile:           &spaceminerpb.PublicProfile{DisplayName: "local-player", CurrentShipId: "prototype_hauler", Title: "Prototype Prospector", LatestAchievementId: "regular", LifetimeScore: 434, ShipsCollected: 3, DiscoveriesCollected: 2, FurthestExpedition: 1901, LargestCargoHaul: 48},
 		credits:           486,
 		currentShipID:     "prototype_hauler",
 		mining:            &spaceminerpb.PlayerMiningState{Hull: 73, MaxHull: 100, Energy: 82, MaxEnergy: 100, RadiationExposure: 3, TargetAsteroidId: "capture-asteroid", MiningIntent: true},
-		cargo:             &spaceminerpb.CargoUpdate{Used: 37, Capacity: 60},
+		cargo:             &spaceminerpb.CargoUpdate{Used: 48, Capacity: 60, Items: []*spaceminerpb.CargoItem{{ResourceId: "ferrite", Quantity: 42}, {ResourceId: "prismite", Quantity: 6}}},
 		asteroids: map[string]asteroidView{
 			"capture-asteroid": {
 				state:      &spaceminerpb.AsteroidState{AsteroidId: "capture-asteroid", Position: &spaceminerpb.QuantizedPoint{X: 120, Y: -80}, RemainingHp: 30, MaxHp: 70},
@@ -82,10 +82,12 @@ func runPlaytestPanelCapture(output string) error {
 		},
 	}
 	now := time.Unix(1, 0)
-	g.content.world = session.WorldDefinition{StationName: "Central Station", StationX: 0, StationY: 0, SafeZoneRadius: 500}
+	g.content.world = session.WorldDefinition{StationName: "Central Station", StationVisual: "images/stations/central.png", StationX: 0, StationY: 0, SafeZoneRadius: 500}
 	g.content.asteroidFamilies = map[string]string{"crystal": "Crystal Cluster"}
+	g.content.asteroidVisuals = map[string]string{"crystal": "images/asteroids/asteroid_001.png"}
 	g.station.Docked = false
 	g.session = &gameclient.GameSession{Initial: session.InitialState{Identity: session.Identity{DisplayName: "local-player"}, World: session.WorldSnapshot{PlayerShipID: "ship:local"}}}
+	g.session.AcknowledgeRecovery()
 	g.playerShipID = "ship:local"
 	g.flights = map[string]*gameclient.Flight{"ship:local": {State: movement.State{Position: movement.Point{}, Destination: movement.Point{}, Speed: 105, UpdatedAt: now}}}
 	g.asteroids["capture-asteroid"].state.Position = &spaceminerpb.QuantizedPoint{X: int32(280 * movement.UnitsPerWireUnit), Y: int32(-60 * movement.UnitsPerWireUnit)}
@@ -131,43 +133,148 @@ func runPlaytestPanelCapture(output string) error {
 		g.mining.MiningActive, g.mining.MiningIntent = false, false
 		g.mining.Hull, g.mining.RadiationExposure = 14, 7
 		g.drawInterface(screen, p, now, movement.Point{}, session.BiomeDefinition{ID: "eventide_halo", Name: "Eventide Halo"})
+	}}, {"flight-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.mining.MiningActive, g.mining.MiningIntent = true, true
+		g.mining.Hull, g.mining.RadiationExposure = 73, 3
+		g.drawInterface(screen, p, now, movement.Point{}, session.BiomeDefinition{ID: "eventide_halo", Name: "Eventide Halo"})
 	}}, {"settings", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
 		g.settings.UIScale, g.settings.TextScale, g.settings.MasterVolume = .85, .95, .8
-		g.settingsOpen = true
-		g.drawInterface(screen, p, now, movement.Point{}, session.BiomeDefinition{ID: "eventide_halo", Name: "Eventide Halo"})
+		g.drawConnectedGallerySettings(screen, layoutFor(captureWidth, captureHeight, g.settings.UIScale).Map)
+	}}, {"settings-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.drawConnectedGallerySettings(screen, layoutFor(captureWidth, captureHeight, 1).Map)
+	}}, {"controls", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.drawConnectedGalleryControls(screen, layoutFor(captureWidth, captureHeight, 1).Controls)
+	}}, {"controls-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.drawConnectedGalleryControls(screen, layoutFor(captureWidth, captureHeight, 1).Controls)
 	}}, {"map", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
 		g.resetWorldMapView()
-		g.drawWorldMapBase(screen, layoutFor(captureWidth, captureHeight, 1).Map, p, movement.Point{})
+		g.drawWorldMap(screen, layoutFor(captureWidth, captureHeight, 1).Map, p, movement.Point{})
 	}}, {"map-large-text", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
 		g.settings.TextScale = 1.5
 		g.resetWorldMapView()
-		g.drawWorldMapBase(screen, layoutFor(captureWidth, captureHeight, 1).Map, p, movement.Point{})
-	}}, {"return", func(screen *ebiten.Image) {
+		g.drawWorldMap(screen, layoutFor(captureWidth, captureHeight, 1).Map, p, movement.Point{})
+	}}, {"sell-cargo", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
+		g.saleResult = nil
+		g.drawReturnSummary(screen, stationRect, p)
+	}}, {"sell-cargo-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.saleResult = nil
+		g.drawReturnSummary(screen, stationRect, p)
+	}}, {"sell-cargo-many-items-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.saleResult = nil
+		resources, cargo := g.content.resources, g.cargo
+		names := []string{"Ferrite", "Prismite", "Cobalt Glass", "Asterite", "Vesper Quartz", "Halo Crystal", "Ember Ore", "Quietstone", "Solar Nickel", "Void Copper", "Rime Silver", "Dusk Iridium", "Aurora Salt", "Comet Carbon", "Pale Osmium", "Deep Titanium", "Lumen Dust", "Orbit Gold"}
+		g.content.resources = make([]session.ResourceDefinition, len(names))
+		g.cargo = &spaceminerpb.CargoUpdate{Capacity: 180}
+		for i, name := range names {
+			id := fmt.Sprintf("stress-%02d", i)
+			g.content.resources[i] = session.ResourceDefinition{ID: id, Name: name, CreditValue: uint32(8 + i)}
+			g.cargo.Items = append(g.cargo.Items, &spaceminerpb.CargoItem{ResourceId: id, Quantity: uint32(i + 1)})
+		}
+		g.drawReturnSummary(screen, stationRect, p)
+		g.content.resources, g.cargo = resources, cargo
+	}}, {"sale-summary", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.saleResult = &spaceminerpb.SaleResult{Accepted: true, CreditsEarned: 708, Credits: 982, LifetimeScore: 1142}
+		g.drawReturnSummary(screen, stationRect, p)
+	}}, {"sale-summary-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.saleResult = &spaceminerpb.SaleResult{Accepted: true, CreditsEarned: 708, Credits: 982, LifetimeScore: 1142}
 		g.drawReturnSummary(screen, stationRect, p)
 	}}, {"hangar", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
+		g.saleResult = nil
 		g.stationTab = 0
-		g.drawStationBase(screen, stationRect, p)
+		g.drawStation(screen, stationRect, p)
 	}}, {"hangar-large-text", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
 		g.settings.TextScale = 1.5
 		g.stationTab = 0
-		g.drawStationBase(screen, stationRect, p)
+		g.drawStation(screen, stationRect, p)
 	}}, {"station-profile", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
 		g.stationTab = 1
-		g.drawStationBase(screen, stationRect, p)
+		g.drawStation(screen, stationRect, p)
+	}}, {"station-profile-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.stationTab = 1
+		g.drawStation(screen, stationRect, p)
 	}}, {"leaderboards", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
 		g.stationTab = 2
-		g.drawStationBase(screen, stationRect, p)
+		g.drawStation(screen, stationRect, p)
+	}}, {"leaderboards-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.stationTab = 2
+		g.drawStation(screen, stationRect, p)
 	}}, {"profile", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
 		g.drawProfileOverlay(screen, layoutFor(captureWidth, captureHeight, 1).Profile, p)
+	}}, {"profile-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.drawProfileOverlay(screen, layoutFor(captureWidth, captureHeight, 1).Profile, p)
+	}}, {"death-recovery", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.deathNotice = &spaceminerpb.DeathNotice{ShipId: "prototype_hauler", Recovered: true, CargoLost: true, RecoveryHull: 170, RecoveryEnergy: 150, ShipExpeditions: 13, ShipDistance: 37483, ShipCargoUnits: 144}
+		g.drawConnectedGalleryDeath(screen, p)
+	}}, {"death-recovery-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.drawConnectedGalleryDeath(screen, p)
+	}}, {"sync-recovery", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.drawConnectedGalleryRecovery(screen)
+	}}, {"sync-recovery-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.drawConnectedGalleryRecovery(screen)
+	}}, {"notifications", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.notifications = []notification{{Kind: notificationDiscovery, Message: "Prototype Prismite entered the collection", At: now}, {Kind: notificationAchievement, Message: "Prototype First Haul", At: now}, {Kind: notificationCargo, Message: "Cargo hold is full", At: now}}
+		g.drawNotifications(screen, layoutFor(captureWidth, captureHeight, 1).Notifications, p, now)
+	}}, {"notifications-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.drawNotifications(screen, layoutFor(captureWidth, captureHeight, 1).Notifications, p, now)
+	}}, {"client-flight-integrated", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.worldMapOpen, g.settingsOpen, g.stationOpen, g.returnSummaryOpen, g.profileOpen, g.controlsOpen, g.deathNoticeOpen = false, false, false, false, false, false, false
+		g.station.Docked = false
+		g.mining.TargetAsteroidId = "capture-asteroid"
+		stationX := g.content.world.StationX
+		g.content.world.StationX = -3000
+		g.Draw(screen)
+		g.content.world.StationX = stationX
+	}}, {"client-station-integrated", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.worldMapOpen, g.settingsOpen, g.returnSummaryOpen, g.profileOpen, g.controlsOpen, g.deathNoticeOpen = false, false, false, false, false, false
+		g.station.Docked, g.stationOpen, g.stationTab = true, true, 0
+		g.mining.TargetAsteroidId = ""
+		g.Draw(screen)
+	}}, {"client-map-integrated", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.worldMapOpen, g.settingsOpen, g.stationOpen, g.returnSummaryOpen, g.profileOpen, g.controlsOpen, g.deathNoticeOpen = true, false, false, false, false, false, false
+		g.station.Docked = false
+		g.resetWorldMapView()
+		g.Draw(screen)
 	}}}
 	if only := os.Getenv("SPACEMINER_CAPTURE_UI_SCREEN"); only != "" {
 		for _, capture := range captures {
@@ -214,6 +321,7 @@ func (r *captureRunner) Draw(screen *ebiten.Image) {
 	}
 	capture := r.captures[r.index]
 	screen.Clear()
+	screen.Fill(galleryTheme.Canvas)
 	capture.draw(screen)
 	pixels := image.NewRGBA(image.Rect(0, 0, r.width, r.height))
 	screen.ReadPixels(pixels.Pix)

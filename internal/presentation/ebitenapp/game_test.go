@@ -633,8 +633,9 @@ func TestReturnedExpeditionOpensOpaqueSummaryAtSupportedSizes(t *testing.T) {
 
 func TestReturnSummaryCanKeepFlyingWithoutOpeningStation(t *testing.T) {
 	g := &game{settings: DefaultSettings(), station: &spaceminerpb.StationState{Docked: true}, returnSummaryOpen: true}
+	g.width, g.height = 1280, 720
 	layout := layoutFor(1280, 720, g.settings.UIScale)
-	button := returnSummaryContinueRect(layout.Station)
+	button := g.connectedGalleryReturnLayout().later
 	if err := g.handleReturnSummaryClick(button.x+button.width/2, button.y+button.height/2, layout); err != nil {
 		t.Fatalf("keep flying click error = %v", err)
 	}
@@ -693,8 +694,8 @@ func TestFreshStationStateStaysClosedAndDepartureWinsOverProfileReply(t *testing
 		t.Fatal("current profile reply was not applied")
 	}
 	layout := layoutFor(2560, 1440, 1)
-	if g.uiAt(1200, 700, layout) {
-		t.Fatal("lightweight profile overlay captured unrelated world input")
+	if g.uiAt(100, 100, layout) {
+		t.Fatal("profile workspace captured world input outside its panel")
 	}
 	if !g.uiAt(layout.Profile.x+2, layout.Profile.y+2, layout) {
 		t.Fatal("profile overlay did not own its own input")
@@ -910,13 +911,13 @@ func TestControlReferenceProjectsCurrentBindingsAndActualActions(t *testing.T) {
 	settings.Bindings["diagnostics"] = "F3"
 	lines := controlReference(settings)
 	want := map[string]string{
-		"Open / close this control reference":            "C",
-		"Return to station / open or close while docked": "S",
-		"Open / close world map outside station":         "M",
-		"Start / stop mining selected asteroid":          "D",
-		"Cancel active autopilot":                        "H",
-		"Open / close local settings":                    "F10",
-		"Toggle development diagnostics":                 "F3",
+		"Control reference": "C",
+		"Station":           "S",
+		"Personal map":      "M",
+		"Mining beam":       "D",
+		"Cancel autopilot":  "H",
+		"Settings":          "F10",
+		"Diagnostics":       "F3",
 	}
 	for _, line := range lines {
 		if input, exists := want[line.Action]; exists {
@@ -929,7 +930,7 @@ func TestControlReferenceProjectsCurrentBindingsAndActualActions(t *testing.T) {
 	if len(want) != 0 {
 		t.Fatalf("control reference omitted binding-backed actions: %v", want)
 	}
-	for _, action := range []string{"Travel / retarget destination", "Select asteroid target", "Lock the held flight heading", "Open chat / send message", "Close controls, station, or profile", "Open next station tab"} {
+	for _, action := range []string{"Select asteroid target", "Heading lock", "Global chat", "Public profile"} {
 		found := false
 		for _, line := range lines {
 			found = found || line.Action == action
@@ -991,7 +992,7 @@ func TestMutePagingReachesEveryAuthoritativeEntry(t *testing.T) {
 func TestStationLogicalCanvasScalesAtSupportedSizes(t *testing.T) {
 	for _, scale := range []float64{.75, 1, 1.5} {
 		layout := layoutFor(2560, 1440, scale)
-		if got := layout.Station.width / 1120; got != float32(scale) {
+		if got := layout.Station.width / 1080; got != float32(scale) {
 			t.Fatalf("scale %.2f ratio %.2f", scale, got)
 		}
 		logicalBody := rectangle{x: 34, y: 160, width: 1052, height: 590}

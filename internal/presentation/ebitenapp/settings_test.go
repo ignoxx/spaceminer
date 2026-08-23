@@ -300,7 +300,7 @@ func TestSmallViewportCapsUIScaleWithoutCompoundingTextScale(t *testing.T) {
 		t.Fatalf("automatic layout enlarged text scale to %.2f", got)
 	}
 	stationRatio := enlarged.Station.width / enlarged.Station.height
-	if math.Abs(float64(stationRatio-1120.0/780.0)) > .001 {
+	if math.Abs(float64(stationRatio-1080.0/690.0)) > .001 {
 		t.Fatalf("small station aspect ratio = %.3f", stationRatio)
 	}
 }

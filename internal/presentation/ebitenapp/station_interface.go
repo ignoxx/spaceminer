@@ -25,7 +25,7 @@ type stationWorkspaceLayout struct {
 }
 
 func stationWorkspaceLayoutFor(panel rectangle) stationWorkspaceLayout {
-	u := min(panel.width/1120, panel.height/780)
+	u := min(panel.width/1080, panel.height/690)
 	headerH, footerH := 74*u, 76*u
 	header := rectangle{x: panel.x, y: panel.y, width: panel.width, height: headerH}
 	footer := rectangle{x: panel.x, y: panel.y + panel.height - footerH, width: panel.width, height: footerH}
@@ -48,14 +48,7 @@ func stationWorkspaceLayoutFor(panel rectangle) stationWorkspaceLayout {
 }
 
 func (g *game) drawStation(screen *ebiten.Image, r rectangle, p uiPalette) {
-	// Compose the station through a reference canvas sized to the panel so
-	// text renders at native resolution without intermediate scaling.  This
-	// matches drawWorldMap, keeps the station font crisp at every supported
-	// viewport, and preserves the ADR-0039 reference-canvas invariant across
-	// all panels.
-	drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.stationSurface, func(surface *ebiten.Image, reference rectangle) {
-		g.drawStationBase(surface, reference, p)
-	})
+	g.drawConnectedGalleryStation(screen, r, p)
 }
 
 func (g *game) drawStationBase(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -115,27 +108,7 @@ func chooseStationNavColor(selected bool, p uiPalette) color.RGBA {
 }
 
 func (g *game) drawReturnSummary(screen *ebiten.Image, r rectangle, p uiPalette) {
-	drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.stationSurface, func(surface *ebiten.Image, reference rectangle) {
-		drawAdaptiveSurface(surface, reference, stationWorkspaceFill(p.panel), color.RGBA{R: 118, G: 92, B: 43, A: 230}, 12, true)
-		u := min(reference.width/980, reference.height/690)
-		s := g.settings.TextScale * float64(u)
-		drawText(surface, "EXPEDITION COMPLETE", float64(28*u), float64(28*u), 1.35*s, p.text)
-		body := returnSummaryBodyRect(reference)
-		g.drawExpeditionSummary(surface, body, p)
-		canSell := g.station != nil && g.station.Docked && g.cargo != nil && len(g.cargo.Items) > 0 && !g.salePending
-		mx, my := ebiten.CursorPosition()
-		pressed := ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
-		hover := func(bounds rectangle) bool { return bounds.contains(float32(mx), float32(my)) }
-		sell := returnSummarySellRect(reference)
-		keepFlying := returnSummaryContinueRect(reference)
-		enter := returnSummaryEnterRect(reference)
-		drawAdaptiveButton(surface, sell, "SELL CARGO", adaptiveActionPrimary, canSell, false, hover(sell), hover(sell) && pressed, p, s)
-		drawAdaptiveButton(surface, keepFlying, "KEEP FLYING", adaptiveActionQuiet, true, false, hover(keepFlying), hover(keepFlying) && pressed, p, s)
-		drawAdaptiveButton(surface, enter, "ENTER STATION", adaptiveActionPrimary, g.station != nil && g.station.Docked, false, hover(enter), hover(enter) && pressed, p, s)
-		if g.salePending {
-			drawText(surface, "SALE PENDING…", float64(32*u), float64(reference.height-26*u), .86*s, p.amber)
-		}
-	})
+	g.drawConnectedGalleryReturn(screen, r, p)
 }
 
 func returnSummaryBodyRect(r rectangle) rectangle {
@@ -448,7 +421,7 @@ func (g *game) drawHangar(screen *ebiten.Image, r rectangle, p uiPalette) {
 }
 
 func stationHangarRows(area rectangle, count int, u float32) []rectangle {
-	rowHeight, gap := 72*u, 8*u
+	rowHeight, gap := 92*u, 8*u
 	capacity := max(0, int((area.height+gap)/(rowHeight+gap)))
 	count = min(count, capacity)
 	rows := make([]rectangle, count)
@@ -774,16 +747,15 @@ func stationLogRanksRect(body rectangle) rectangle {
 // drawLeaderboard draws it and handleStationClick hit-tests it, so both must
 // derive it from the same rect and scale or clicks miss the category labels.
 func leaderboardCategoryY(r rectangle, u float32) float32 {
-	return r.y + min(48*u, r.height*.28)
+	return r.y
 }
 
 func leaderboardCategoryRects(r rectangle, u float32) []rectangle {
-	gap := 7 * u
-	width := (r.width - float32(len(leaderboardCategories)-1)*gap) / float32(len(leaderboardCategories))
+	width := min(760*u, r.width) / float32(len(leaderboardCategories))
 	y := leaderboardCategoryY(r, u)
 	result := make([]rectangle, len(leaderboardCategories))
 	for i := range result {
-		result[i] = rectangle{x: r.x + float32(i)*(width+gap), y: y, width: width, height: 42 * u}
+		result[i] = rectangle{x: r.x + float32(i)*width, y: y, width: width, height: 40 * u}
 	}
 	return result
 }
@@ -857,12 +829,7 @@ func (g *game) drawProfile(screen *ebiten.Image, r rectangle, p uiPalette) {
 }
 
 func (g *game) drawProfileOverlay(screen *ebiten.Image, r rectangle, p uiPalette) {
-	// Render at the target's native pixel size. The former 600x460 raster was
-	// scaled after text rendering, which made the profile font visibly jagged or
-	// soft at every non-1x layout scale.
-	drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.profileSurface, func(surface *ebiten.Image, reference rectangle) {
-		g.drawProfileOverlayBase(surface, reference, p)
-	})
+	g.drawConnectedGalleryProfileOverlay(screen, r, p)
 }
 
 func (g *game) drawProfileOverlayBase(screen *ebiten.Image, r rectangle, p uiPalette) {
@@ -925,11 +892,11 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 	}
 	body := stationBodyRect(r)
 	if g.stationTab == 0 {
-		bodyScale := min(body.width/1052, body.height/590)
+		bodyScale := stationContentScale(body)
 		ships := append([]session.ShipDefinition(nil), g.content.ships...)
 		sort.Slice(ships, func(i, j int) bool { return ships[i].Name < ships[j].Name })
-		listWidth := min(310*bodyScale, body.width*.36)
-		list := rectangle{x: body.x, y: body.y + 58*bodyScale, width: listWidth, height: body.height - 66*bodyScale}
+		listWidth := min(300*bodyScale, body.width*.36)
+		list := rectangle{x: body.x, y: body.y, width: listWidth, height: body.height}
 		for index, row := range stationHangarRows(list, len(ships), bodyScale) {
 			if row.contains(x, y) {
 				g.stationShipIndex = index
@@ -969,14 +936,10 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 		}
 	}
 	if g.stationTab == 1 {
-		if title, ok := g.journalTitleAt(body, x, y); ok && title != g.station.SelectedTitle && g.station.Docked && g.session != nil {
-			g.titleSelectionResult = nil
-			return g.session.EquipTitle(context.Background(), title)
-		}
 		return nil
 	}
 	if g.stationTab == 2 {
-		ru := min(body.width/1052, body.height/590)
+		ru := stationContentScale(body)
 		for index, bounds := range leaderboardCategoryRects(body, ru) {
 			if bounds.contains(x, y) {
 				g.leaderboardCategory = leaderboardCategories[index]
@@ -1056,12 +1019,24 @@ func stationCargoSellRect(r rectangle) rectangle {
 	return rectangle{x: r.x + r.width - 230*u, y: r.y + r.height - 108*u, width: 230 * u, height: 42 * u}
 }
 func stationHangarActionRect(r rectangle) rectangle {
-	u := min(r.width/1052, r.height/590)
-	return rectangle{x: r.x + r.width - 250*u, y: r.y + r.height - 78*u, width: 250 * u, height: 42 * u}
+	u := stationContentScale(r)
+	listWidth := min(300*u, r.width*.36)
+	detail := rectangle{x: r.x + listWidth + 20*u, y: r.y, width: r.width - listWidth - 20*u, height: r.height}
+	inner := rectangle{x: detail.x + 22*u, y: detail.y + 22*u, width: detail.width - 44*u, height: detail.height - 44*u}
+	width := min(250*u, inner.width*.56)
+	return rectangle{x: inner.x + inner.width - width, y: inner.y + inner.height - 48*u, width: width, height: 48 * u}
 }
 func stationHangarInsuranceRect(r rectangle) rectangle {
-	u := min(r.width/1052, r.height/590)
-	return rectangle{x: r.x + r.width - 250*u, y: r.y + r.height - 128*u, width: 250 * u, height: 42 * u}
+	u := stationContentScale(r)
+	primary := stationHangarActionRect(r)
+	listWidth := min(300*u, r.width*.36)
+	innerWidth := r.width - listWidth - 20*u - 44*u
+	width := min(170*u, innerWidth-primary.width-12*u)
+	return rectangle{x: primary.x - 12*u - width, y: primary.y, width: width, height: primary.height}
+}
+
+func stationContentScale(r rectangle) float32 {
+	return min(r.width/800, r.height/540)
 }
 func drawResult(screen *ebiten.Image, y float32, accepted bool, reason, success string, x float32, p uiPalette, s float64) {
 	message := reason

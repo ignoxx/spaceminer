@@ -2,13 +2,17 @@ package ebitenapp
 
 import "testing"
 
-func TestDeathNoticeClickReturnsToHangarFromAnyPointerTarget(t *testing.T) {
+func TestDeathNoticeOpenHangarActionReturnsToHangar(t *testing.T) {
 	g := &game{
 		deathNoticeOpen:   true,
 		returnSummaryOpen: true,
 		profileOpen:       true,
+		settings:          DefaultSettings(),
+		width:             1920,
+		height:            1080,
 	}
-	if err := g.handleDeathNoticeClick(-100, -100, interfaceLayout{}); err != nil {
+	button := deathNoticeOpenHangarRect(g.connectedGalleryDeathPanel())
+	if err := g.handleDeathNoticeClick(button.x+button.width/2, button.y+button.height/2, interfaceLayout{}); err != nil {
 		t.Fatalf("handleDeathNoticeClick() error = %v", err)
 	}
 	if g.deathNoticeOpen {

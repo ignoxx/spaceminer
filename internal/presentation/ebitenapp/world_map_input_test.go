@@ -11,18 +11,17 @@ import (
 	"github.com/ignoxx/spaceminer/internal/session"
 )
 
-func TestWorldMapUsesOneSavedLocationAction(t *testing.T) {
+func TestWorldMapDoesNotExposeLegacyEditingChrome(t *testing.T) {
 	g := &game{
 		session:      &gameclient.GameSession{Initial: session.InitialState{World: session.WorldSnapshot{PlayerShipID: "me"}}},
 		playerShipID: "me", width: 1280, height: 720, settings: DefaultSettings(), worldMapOpen: true,
 		personalMap: exploration.NewMap(), content: sessionContent{world: session.WorldDefinition{}},
 	}
 	mapLayout := worldMapPanelLayout(layoutFor(g.width, g.height, g.settings.UIScale).Map)
-	if err := g.handleWorldMapClick(int(mapLayout.SaveLocation.x+2), int(mapLayout.SaveLocation.y+2)); err != nil {
-		t.Fatal(err)
-	}
-	if !g.mapMarkerTyping || g.mapMarkerKind != mapCoordinateDestination {
-		t.Fatalf("saved-location action state typing=%v kind=%v", g.mapMarkerTyping, g.mapMarkerKind)
+	for name, bounds := range map[string]rectangle{"save": mapLayout.SaveLocation, "rename": mapLayout.Rename, "delete": mapLayout.Delete, "zoom in": mapLayout.ZoomIn, "zoom out": mapLayout.ZoomOut, "reset": mapLayout.ResetView} {
+		if bounds.width != 0 || bounds.height != 0 {
+			t.Fatalf("legacy %s action remains visible: %+v", name, bounds)
+		}
 	}
 }
 

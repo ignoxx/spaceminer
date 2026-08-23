@@ -15,9 +15,9 @@ import (
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
-var worldPopupAmber = color.RGBA{R: 255, G: 183, B: 77, A: 255}
+var worldPopupAmber = galleryTheme.Warning
 
-var worldPopupRed = color.RGBA{R: 255, G: 76, B: 67, A: 255}
+var worldPopupRed = galleryTheme.Danger
 
 // miningStatusPopupFor maps the authoritative mining-rejection reason to a
 // short status popup so the player always sees the real cause (cargo full,
@@ -150,11 +150,11 @@ func (g *game) drawWorldPopups(screen *ebiten.Image, camera presentation.Camera,
 			kind = worldPopupStatus
 		}
 		lifetime := worldPopupLifetime.Seconds()
-		scale := worldPopupScale
+		role := galleryCaption
 		riseAmount := float32(44)
 		if kind == worldPopupStatus {
 			lifetime = worldPopupStatusLifetime.Seconds()
-			scale = worldPopupStatusScale
+			role = galleryLabel
 			riseAmount = 26
 		}
 		for i := range g.worldPopups {
@@ -193,8 +193,9 @@ func (g *game) drawWorldPopups(screen *ebiten.Image, camera presentation.Camera,
 			drift := side*(30*smooth(u)) + float32(math.Sin(age*2.6+pop.seed))*4*u
 			clr := pop.clr
 			clr.A = uint8(float32(clr.A) * fadeIn * (1 - fadeOut))
-			textScale := scale * responsiveTextScale(g.settings.TextScale, float32(g.width), 900)
-			drawTextCentered(screen, elide(pop.text, 34), float64(at.X+drift), float64(at.Y-rise+fall), textScale, clr)
+			textScale := responsiveTextScale(g.settings.TextScale, float32(g.width), 900)
+			value := galleryFitText(pop.text, 280, role, textScale)
+			galleryTextCentered(screen, value, rectangle{at.X + drift - 140, at.Y - rise + fall, 280, 28}, role, textScale, clr)
 		}
 	}
 }

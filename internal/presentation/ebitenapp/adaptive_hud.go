@@ -43,22 +43,21 @@ func (g *game) adaptivePointerState(r rectangle) (hovered, pressed bool) {
 func (g *game) drawAdaptiveFlightHUD(screen *ebiten.Image, l interfaceLayout, p uiPalette, now time.Time, player movement.Point) {
 	textScale := g.adaptiveTextScale()
 	readout := g.flightHUDReadout()
-	dockFill := color.RGBA{R: 9, G: 24, B: 32, A: 242}
-	dockBorder := color.RGBA{R: 25, G: 67, B: 77, A: 220}
-	drawAdaptiveSurface(screen, l.Flight.Dock, dockFill, dockBorder, 12*l.Flight.FlightScale(), true)
+	dockBorder := galleryTheme.BorderQuiet
+	drawGallerySurface(screen, l.Flight.Dock, galleryPanelSurface())
 	padding := 16 * l.Flight.FlightScale()
 	gap := 24 * l.Flight.FlightScale()
 	width := (l.Flight.Dock.width - padding*2 - gap) / 2
-	energyTone := p.cyan
+	energyTone := galleryTheme.Accent
 	if readout.maxEnergy > 0 && readout.energy/readout.maxEnergy < .2 {
-		energyTone = p.amber
+		energyTone = galleryTheme.Warning
 	}
 	drawAdaptiveVital(screen, rectangle{x: l.Flight.Dock.x + padding, y: l.Flight.Dock.y + 8*l.Flight.FlightScale(), width: width, height: 42 * l.Flight.FlightScale()}, adaptiveVitalSpec{
 		Icon: adaptiveIconEnergy, Label: "ENERGY", Value: fmt.Sprintf("%.0f%%", float64(hudFraction(readout.energy, readout.maxEnergy))*100), Amount: hudFraction(readout.energy, readout.maxEnergy), Tone: energyTone,
 	}, p, textScale)
-	cargoTone := p.cyan
+	cargoTone := galleryTheme.Accent
 	if readout.maxCargo > 0 && readout.cargo >= readout.maxCargo {
-		cargoTone = p.amber
+		cargoTone = galleryTheme.Warning
 	}
 	drawAdaptiveVital(screen, rectangle{x: l.Flight.Dock.x + padding + width + gap, y: l.Flight.Dock.y + 8*l.Flight.FlightScale(), width: width, height: 42 * l.Flight.FlightScale()}, adaptiveVitalSpec{
 		Icon: adaptiveIconCargo, Label: "CARGO", Value: fmt.Sprintf("%d / %d CU", readout.cargo, readout.maxCargo), Amount: hudFraction(float64(readout.cargo), float64(readout.maxCargo)), Tone: cargoTone,
@@ -66,8 +65,9 @@ func (g *game) drawAdaptiveFlightHUD(screen *ebiten.Image, l interfaceLayout, p 
 
 	hullVisible, radiationVisible, radiationResistance := g.adaptiveRiskVisibility(readout)
 	if hullVisible || radiationVisible {
-		riskBorder := adaptiveMix(dockBorder, p.danger, .36)
-		drawAdaptiveSurface(screen, l.Flight.Risk, color.RGBA{R: 12, G: 29, B: 37, A: 246}, riskBorder, 12*l.Flight.FlightScale(), true)
+		riskStyle := galleryPanelSurface()
+		riskStyle.border = adaptiveMix(dockBorder, galleryTheme.Danger, .36)
+		drawGallerySurface(screen, l.Flight.Risk, riskStyle)
 		count := 0
 		if hullVisible {
 			count++
@@ -78,7 +78,7 @@ func (g *game) drawAdaptiveFlightHUD(screen *ebiten.Image, l interfaceLayout, p 
 		riskWidth := (l.Flight.Risk.width - padding*2 - float32(count-1)*gap) / float32(count)
 		x := l.Flight.Risk.x + padding
 		if hullVisible {
-			drawAdaptiveVital(screen, rectangle{x: x, y: l.Flight.Risk.y + 7*l.Flight.FlightScale(), width: riskWidth, height: 42 * l.Flight.FlightScale()}, adaptiveVitalSpec{Icon: adaptiveIconHull, Label: "HULL", Value: fmt.Sprintf("%.0f%%", float64(hudFraction(readout.hull, readout.maxHull))*100), Amount: hudFraction(readout.hull, readout.maxHull), Tone: p.danger, Emphasized: true}, p, textScale)
+			drawAdaptiveVital(screen, rectangle{x: x, y: l.Flight.Risk.y + 7*l.Flight.FlightScale(), width: riskWidth, height: 42 * l.Flight.FlightScale()}, adaptiveVitalSpec{Icon: adaptiveIconHull, Label: "HULL", Value: fmt.Sprintf("%.0f%%", float64(hudFraction(readout.hull, readout.maxHull))*100), Amount: hudFraction(readout.hull, readout.maxHull), Tone: galleryTheme.Danger, Emphasized: true}, p, textScale)
 			x += riskWidth + gap
 		}
 		if radiationVisible {
@@ -86,9 +86,9 @@ func (g *game) drawAdaptiveFlightHUD(screen *ebiten.Image, l interfaceLayout, p 
 			if radiationResistance > 0 {
 				severity = hudFraction(readout.radiation, radiationResistance)
 			}
-			tone := p.amber
+			tone := galleryTheme.Warning
 			if readout.radiation > radiationResistance {
-				tone = p.danger
+				tone = galleryTheme.Danger
 			}
 			drawAdaptiveVital(screen, rectangle{x: x, y: l.Flight.Risk.y + 7*l.Flight.FlightScale(), width: riskWidth, height: 42 * l.Flight.FlightScale()}, adaptiveVitalSpec{Icon: adaptiveIconRadiation, Label: "RADIATION", Value: adaptiveRadiationValue(readout.radiation, radiationResistance), Amount: severity, Tone: tone, Emphasized: true}, p, textScale)
 		}
@@ -154,21 +154,20 @@ func (g *game) drawAdaptiveChat(screen *ebiten.Image, l interfaceLayout, p uiPal
 	cl := g.adaptiveChatLayout(l)
 	s := l.Flight.FlightScale()
 	textScale := g.adaptiveTextScale()
-	drawAdaptiveSurface(screen, cl.Panel, color.RGBA{R: 9, G: 24, B: 32, A: 242}, color.RGBA{R: 25, G: 67, B: 77, A: 220}, 12*s, true)
-	drawAdaptiveIcon(screen, rectangle{x: cl.Panel.x + 10*s, y: cl.Panel.y + 8*s, width: 28 * s, height: 28 * s}, adaptiveIconChat, p.cyan)
+	drawGallerySurface(screen, cl.Panel, galleryPanelSurface())
+	drawAdaptiveIcon(screen, rectangle{x: cl.Panel.x + 10*s, y: cl.Panel.y + 8*s, width: 28 * s, height: 28 * s}, adaptiveIconChat, galleryTheme.Accent)
 	if !g.chatExpanded {
-		drawAdaptiveTextInRect(screen, "CHAT", rectangle{x: cl.Panel.x + 43*s, y: cl.Panel.y + 8*s, width: 72 * s, height: 28 * s}, .72*textScale, p.muted, uiAlignStart)
-		drawAdaptiveTextInRect(screen, "CLICK TO OPEN", rectangle{x: cl.Panel.x + 120*s, y: cl.Panel.y + 8*s, width: cl.Panel.width - 134*s, height: 28 * s}, .68*textScale, p.muted, uiAlignEnd)
+		galleryTextVCenter(screen, "CHAT", rectangle{x: cl.Panel.x + 43*s, y: cl.Panel.y + 8*s, width: 72 * s, height: 28 * s}, galleryCaption, textScale, galleryTheme.TextMuted)
 		name, message := "GLOBAL", "No messages yet."
 		if len(g.chat) > 0 {
 			latest := g.chat[len(g.chat)-1]
 			name, message = latest.DisplayName, latest.Text
 		}
-		drawAdaptiveTextInRect(screen, elide(name, 14), rectangle{x: cl.Panel.x + 13*s, y: cl.Panel.y + 39*s, width: 62 * s, height: 26 * s}, .74*textScale, p.cyan, uiAlignStart)
-		drawAdaptiveTextInRect(screen, elide(message, max(18, int(cl.Panel.width/8))), rectangle{x: cl.Panel.x + 76*s, y: cl.Panel.y + 39*s, width: cl.Panel.width - 90*s, height: 26 * s}, .76*textScale, p.text, uiAlignStart)
+		galleryTextVCenter(screen, galleryFitText(name, 76*s, galleryCaption, textScale), rectangle{x: cl.Panel.x + 13*s, y: cl.Panel.y + 39*s, width: 76 * s, height: 26 * s}, galleryCaption, textScale, galleryTheme.Accent)
+		galleryTextVCenter(screen, galleryFitText(message, cl.Panel.width-104*s, galleryBody, textScale), rectangle{x: cl.Panel.x + 90*s, y: cl.Panel.y + 39*s, width: cl.Panel.width - 104*s, height: 26 * s}, galleryBody, textScale, galleryTheme.Text)
 		return
 	}
-	drawAdaptiveTextInRect(screen, "GLOBAL CHAT", rectangle{x: cl.Panel.x + 48*s, y: cl.Panel.y + 9*s, width: 170 * s, height: 30 * s}, .82*textScale, p.text, uiAlignStart)
+	galleryTextVCenter(screen, "GLOBAL CHAT", rectangle{x: cl.Panel.x + 48*s, y: cl.Panel.y + 9*s, width: 170 * s, height: 30 * s}, galleryLabel, textScale, galleryTheme.Text)
 	closeHover, closePressed := g.adaptivePointerState(cl.Close)
 	drawAdaptiveIconButton(screen, cl.Close, adaptiveIconClose, false, closeHover, closePressed, p)
 	maxRows := 4
@@ -176,24 +175,24 @@ func (g *game) drawAdaptiveChat(screen *ebiten.Image, l interfaceLayout, p uiPal
 	end := min(len(g.chat), start+maxRows)
 	for i, message := range g.chat[start:end] {
 		y := cl.Panel.y + (54+float32(i)*31)*s
-		drawAdaptiveTextInRect(screen, elide(message.DisplayName, 12), rectangle{x: cl.Panel.x + 14*s, y: y, width: 66 * s, height: 25 * s}, .7*textScale, p.cyan, uiAlignStart)
-		drawAdaptiveTextInRect(screen, elide(message.Text, max(20, int(cl.Panel.width/8))), rectangle{x: cl.Panel.x + 82*s, y: y, width: cl.Panel.width - 96*s, height: 25 * s}, .72*textScale, p.text, uiAlignStart)
+		galleryTextVCenter(screen, galleryFitText(message.DisplayName, 66*s, galleryCaption, textScale), rectangle{x: cl.Panel.x + 14*s, y: y, width: 66 * s, height: 25 * s}, galleryCaption, textScale, galleryTheme.Accent)
+		galleryTextVCenter(screen, galleryFitText(message.Text, cl.Panel.width-96*s, galleryCaption, textScale), rectangle{x: cl.Panel.x + 82*s, y: y, width: cl.Panel.width - 96*s, height: 25 * s}, galleryCaption, textScale, galleryTheme.Text)
 	}
-	fieldBorder := color.RGBA{R: 28, G: 69, B: 79, A: 230}
+	fieldBorder := galleryTheme.BorderQuiet
 	if g.chatTyping {
-		fieldBorder = p.cyan
+		fieldBorder = galleryTheme.Accent
 	}
-	drawAdaptiveSurface(screen, cl.Composer, color.RGBA{R: 11, G: 30, B: 38, A: 250}, fieldBorder, 7*s, false)
+	drawGallerySurface(screen, cl.Composer, galleryControlSurface(galleryTheme.SurfaceInteractive, fieldBorder))
 	composer := "Share a discovery…"
-	composerColor := p.muted
+	composerColor := galleryTheme.TextMuted
 	if g.chatTyping || g.chatInput != "" {
 		composer = g.chatInput
-		composerColor = p.text
+		composerColor = galleryTheme.Text
 		if g.chatTyping {
 			composer += "│"
 		}
 	}
-	drawAdaptiveTextInRect(screen, elide(composer, max(16, int(cl.Composer.width/8))), rectangle{x: cl.Composer.x + 12*s, y: cl.Composer.y, width: cl.Composer.width - 24*s, height: cl.Composer.height}, .75*textScale, composerColor, uiAlignStart)
+	galleryTextVCenter(screen, galleryFitText(composer, cl.Composer.width-24*s, galleryBody, textScale), rectangle{x: cl.Composer.x + 12*s, y: cl.Composer.y, width: cl.Composer.width - 24*s, height: cl.Composer.height}, galleryBody, textScale, composerColor)
 	sendHover, sendPressed := g.adaptivePointerState(cl.Send)
 	drawAdaptiveWorldAction(screen, cl.Send, adaptiveIconSend, "SEND", adaptiveActionPrimary, sendHover, sendPressed, p, .88*textScale)
 }
@@ -233,29 +232,28 @@ func (g *game) adaptiveTargetLayout(now time.Time) adaptiveTargetLayout {
 }
 
 func (g *game) adaptiveTargetStatus(now time.Time, state *gameclient.Flight) (string, color.RGBA) {
-	p := uiPalette{cyan: color.RGBA{R: 72, G: 224, B: 226, A: 255}, amber: color.RGBA{R: 255, G: 183, B: 77, A: 255}, danger: color.RGBA{R: 255, G: 76, B: 67, A: 255}}
 	if g.mining != nil {
 		if asteroid, ok := g.asteroids[g.mining.TargetAsteroidId]; ok && asteroid.state != nil && asteroid.state.RemainingHp <= 0 {
-			return "DEPLETED", p.amber
+			return "DEPLETED", galleryTheme.Warning
 		}
 	}
 	if g.cargo != nil && g.cargo.Capacity > 0 && g.cargo.Used >= g.cargo.Capacity {
-		return "CARGO FULL", p.amber
+		return "CARGO FULL", galleryTheme.Warning
 	}
 	if g.mining != nil && g.mining.Energy <= 0 {
-		return "ENERGY EMPTY", p.amber
+		return "ENERGY EMPTY", galleryTheme.Warning
 	}
 	if g.mining != nil && g.mining.MiningActive {
-		return "MINING", p.cyan
+		return "MINING", galleryTheme.Accent
 	}
 	distance := g.adaptiveTargetDistance(now, state)
 	if g.mining != nil && g.mining.MiningIntent {
-		return fmt.Sprintf("APPROACH TO MINE · %.0f GU", distance), p.amber
+		return fmt.Sprintf("APPROACH TO MINE · %.0f GU", distance), galleryTheme.Warning
 	}
 	if rangeLimit := g.localMiningRange(); rangeLimit > 0 && distance > rangeLimit {
-		return fmt.Sprintf("MOVE CLOSER · %.0f GU", distance), p.amber
+		return fmt.Sprintf("MOVE CLOSER · %.0f GU", distance), galleryTheme.Warning
 	}
-	return "READY", p.cyan
+	return "READY", galleryTheme.Accent
 }
 
 func (g *game) adaptiveTargetDistance(now time.Time, flight *gameclient.Flight) float64 {
@@ -281,9 +279,9 @@ func (g *game) drawAdaptiveTarget(screen *ebiten.Image, p uiPalette, now time.Ti
 	if name == "" {
 		name = "Asteroid"
 	}
-	drawAdaptiveSurface(screen, l.Name, color.RGBA{R: 11, G: 31, B: 40, A: 248}, color.RGBA{R: 25, G: 67, B: 77, A: 230}, 5, true)
-	drawAdaptiveTextInRect(screen, elide(name, 24), l.Name, .78*g.adaptiveTextScale(), p.text, uiAlignCenter)
-	tone := p.cyan
+	drawGallerySurface(screen, l.Name, gallerySurfaceStyle{fill: galleryTheme.SurfaceRaised, border: galleryTheme.BorderQuiet, radius: 4, shadow: true})
+	galleryTextCentered(screen, galleryFitText(name, l.Name.width-18, galleryLabel, g.adaptiveTextScale()), l.Name, galleryLabel, g.adaptiveTextScale(), galleryTheme.Text)
+	tone := galleryTheme.Accent
 	status, statusTone := g.adaptiveTargetStatus(now, g.flights[g.playerShipID])
 	if statusTone.A != 0 {
 		tone = statusTone
@@ -298,11 +296,11 @@ func (g *game) drawAdaptiveTarget(screen *ebiten.Image, p uiPalette, now time.Ti
 		vector.StrokeLine(screen, line[0], line[1], line[2], line[3], 1.5, tone, true)
 	}
 	fraction := hudFraction(float64(asteroid.RemainingHp), float64(asteroid.MaxHp))
-	drawAdaptivePill(screen, rectangle{x: l.Bar.x, y: l.Bar.y, width: l.Bar.width, height: 5}, color.RGBA{R: 5, G: 17, B: 23, A: 255})
+	drawAdaptivePill(screen, rectangle{x: l.Bar.x, y: l.Bar.y, width: l.Bar.width, height: 5}, galleryTheme.CanvasRaised)
 	if fraction > 0 {
 		drawAdaptivePill(screen, rectangle{x: l.Bar.x, y: l.Bar.y, width: max(float32(5), l.Bar.width*fraction), height: 5}, tone)
 	}
-	drawAdaptiveTextInRect(screen, fmt.Sprintf("%s · %.0f%%", status, float64(fraction)*100), rectangle{x: l.Bar.x - 38, y: l.Bar.y + 8, width: l.Bar.width + 76, height: 24}, .68*g.adaptiveTextScale(), p.muted, uiAlignCenter)
+	galleryTextCentered(screen, fmt.Sprintf("%s · %.0f%%", status, float64(fraction)*100), rectangle{x: l.Bar.x - 38, y: l.Bar.y + 8, width: l.Bar.width + 76, height: 24}, galleryCaption, g.adaptiveTextScale(), galleryTheme.TextMuted)
 	if !g.adaptiveTargetActionAvailable() {
 		return
 	}
@@ -357,14 +355,16 @@ func (g *game) adaptiveStationAction(now time.Time) adaptiveStationAction {
 	}
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	s := layout.Flight.FlightScale()
-	bounds := rectangle{x: at.X - 112*s, y: at.Y + 145*s, width: 224 * s, height: 50 * s}
-	bounds.x = max(14*s, min(bounds.x, float32(g.width)-14*s-bounds.width))
-	bounds.y = max(14*s, min(bounds.y, float32(g.height)-14*s-bounds.height))
-	bounds = g.adaptiveAvoidHUD(bounds, layout, 12*s)
 	label := "RETURN TO STATION"
 	if g.station.Docked {
 		label = "ENTER STATION"
 	}
+	labelWidth, _ := galleryMeasure(label, galleryLabel, g.adaptiveTextScale())
+	width := min(float32(g.width)-28*s, max(224*s, float32(labelWidth)+68*s))
+	bounds := rectangle{x: at.X - width/2, y: at.Y + 145*s, width: width, height: 50 * s}
+	bounds.x = max(14*s, min(bounds.x, float32(g.width)-14*s-bounds.width))
+	bounds.y = max(14*s, min(bounds.y, float32(g.height)-14*s-bounds.height))
+	bounds = g.adaptiveAvoidHUD(bounds, layout, 12*s)
 	return adaptiveStationAction{Bounds: bounds, Label: label, Visible: true}
 }
 
@@ -396,12 +396,12 @@ func (g *game) adaptiveAvoidHUD(r rectangle, layout interfaceLayout, gap float32
 }
 
 func (g *game) drawAdaptiveReturnChip(screen *ebiten.Image, r rectangle, p uiPalette) {
-	drawAdaptiveSurface(screen, r, color.RGBA{R: 10, G: 28, B: 36, A: 246}, color.RGBA{R: 25, G: 67, B: 77, A: 230}, r.height/2, true)
-	drawAdaptiveIcon(screen, rectangle{x: r.x + 12, y: r.y + 6, width: r.height - 12, height: r.height - 12}, adaptiveIconStation, p.cyan)
-	drawAdaptiveTextInRect(screen, "STATION", rectangle{x: r.x + 52, y: r.y, width: r.width - 170, height: r.height}, .78*g.adaptiveTextScale(), p.text, uiAlignStart)
-	drawAdaptiveTextInRect(screen, "RETURNING", rectangle{x: r.x + 160, y: r.y, width: r.width - 212, height: r.height}, .68*g.adaptiveTextScale(), p.muted, uiAlignEnd)
+	drawGallerySurface(screen, r, gallerySurfaceStyle{fill: galleryTheme.SurfaceRaised, border: galleryTheme.BorderQuiet, radius: r.height / 2, shadow: true})
+	drawAdaptiveIcon(screen, rectangle{x: r.x + 12, y: r.y + 6, width: r.height - 12, height: r.height - 12}, adaptiveIconStation, galleryTheme.Accent)
+	galleryTextVCenter(screen, "STATION", rectangle{x: r.x + 52, y: r.y, width: r.width - 170, height: r.height}, galleryLabel, g.adaptiveTextScale(), galleryTheme.Text)
+	galleryTextRightVCenter(screen, "RETURNING", rectangle{x: r.x + 160, y: r.y, width: r.width - 212, height: r.height}, galleryCaption, g.adaptiveTextScale(), galleryTheme.TextMuted)
 	close := rectangle{x: r.x + r.width - r.height, y: r.y, width: r.height, height: r.height}
-	drawAdaptiveIcon(screen, close, adaptiveIconClose, p.muted)
+	drawAdaptiveIcon(screen, close, adaptiveIconClose, galleryTheme.TextMuted)
 }
 
 func (g *game) handleAdaptiveHUDPress(x, y float32, l interfaceLayout, now time.Time) (bool, error) {
