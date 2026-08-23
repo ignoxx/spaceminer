@@ -3,19 +3,44 @@ name = "Verdigris Shoals"
 background = "images/biomes/verdigris_shoals.png"
 exploration_significance = "Copper-dark shoals adrift in luminous magnetic tides"
 radiation = 3
-radiation_damage_per_second = 2.5
+radiation_damage_per_second = 3.25
 min_distance = 51000
 max_distance = 63000
 direction_degrees = 0
 arc_degrees = 360
+min_asteroids = 10
+max_asteroids = 14
+
+# An even static/orbital mix makes this a broad collection route rather than a
+# second copy of Ashfall's dense-rock commitment. Tide and frost signatures
+# outweigh the industrial iron share so the deeper ring also pays like one.
+[[asteroid_template]]
+template_id = "prototype-fragile-static"
+weight = 20
+
+[[asteroid_template]]
+template_id = "foundation-static"
+weight = 15
+
+[[asteroid_template]]
+template_id = "foundation-orbital"
+weight = 20
+
+[[asteroid_template]]
+template_id = "prototype-wide-orbital"
+weight = 30
+
+[[asteroid_template]]
+template_id = "prototype-dense-static"
+weight = 15
 
 [[asteroid_family]]
 family_id = "iron"
-weight = 6
+weight = 4
 
 [[asteroid_family]]
 family_id = "crystal"
-weight = 3
+weight = 2
 
 [[asteroid_family]]
 family_id = "foundation"
@@ -23,7 +48,7 @@ weight = 1
 
 [[asteroid_family]]
 family_id = "tide"
-weight = 3
+weight = 5
 
 [[asteroid_family]]
 family_id = "cobalt"
@@ -31,4 +56,4 @@ weight = 2
 
 [[asteroid_family]]
 family_id = "frost"
-weight = 2
+weight = 3

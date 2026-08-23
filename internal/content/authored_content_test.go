@@ -1,6 +1,7 @@
 package content
 
 import (
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -57,7 +58,7 @@ func TestAuthoredPlaceholderTrancheExercisesHorizontalProgression(t *testing.T) 
 	if scout.Speed <= starter.Speed || scout.CargoCapacity >= starter.CargoCapacity {
 		t.Fatalf("scout tradeoff is not visible: starter=%+v scout=%+v", starter, scout)
 	}
-	if hauler.CargoCapacity <= starter.CargoCapacity || hauler.Speed >= starter.Speed {
+	if hauler.CargoCapacity <= starter.CargoCapacity || hauler.MiningRange >= starter.MiningRange || hauler.EnergyRegeneration >= starter.EnergyRegeneration {
 		t.Fatalf("hauler tradeoff is not visible: starter=%+v hauler=%+v", starter, hauler)
 	}
 	if deepMiner.DrillStrength <= starter.DrillStrength || deepMiner.RadiationResistance <= starter.RadiationResistance || deepMiner.CargoCapacity >= hauler.CargoCapacity {
@@ -78,6 +79,19 @@ func TestAuthoredPlaceholderTrancheExercisesHorizontalProgression(t *testing.T) 
 	}
 	if minResistance >= starter.DrillStrength || maxResistance <= starter.DrillStrength || maxResistance > deepMiner.DrillStrength {
 		t.Fatalf("asteroid resistance does not exercise both starter inefficiency and deep-miner specialization: min=%g max=%g", minResistance, maxResistance)
+	}
+}
+
+func TestAuthoredShipsMeetPlaytestedMovementComfortFloors(t *testing.T) {
+	snapshot := loadAuthoredContent(t)
+	const minimumSpeed, minimumMiningRange = 120.0, 250.0
+	for _, ship := range snapshot.Public().Ships {
+		if ship.Speed < minimumSpeed {
+			t.Errorf("ship %q speed = %g, below owner-playtested comfort floor %g", ship.ID, ship.Speed, minimumSpeed)
+		}
+		if ship.MiningRange < minimumMiningRange {
+			t.Errorf("ship %q mining range = %g, below owner-playtested comfort floor %g", ship.ID, ship.MiningRange, minimumMiningRange)
+		}
 	}
 }
 
@@ -153,5 +167,25 @@ func TestAuthoredMVPBiomesAreContiguousRadialBands(t *testing.T) {
 		if biome.MaxDistance-biome.MinDistance <= 1500 {
 			t.Errorf("biome %q is too narrow for both 750 GU transition corridors", biome.ID)
 		}
+	}
+}
+
+func TestAuthoredMVPBiomesHaveDistinctPhysicalMiningDistributions(t *testing.T) {
+	snapshot := loadAuthoredContent(t)
+	biomes := snapshot.Public().Biomes
+	signatures := make(map[string]string, len(biomes))
+	for _, biome := range biomes {
+		if biome.MinAsteroids == 0 || biome.MaxAsteroids < biome.MinAsteroids || len(biome.TemplateWeights) < 2 {
+			t.Fatalf("biome %q lacks a complete physical field distribution: %+v", biome.ID, biome)
+		}
+		signature := fmt.Sprint(biome.MinAsteroids, ":", biome.MaxAsteroids, ":", biome.TemplateWeights)
+		if other := signatures[signature]; other != "" {
+			t.Errorf("biomes %q and %q have identical density/template distributions", other, biome.ID)
+		}
+		signatures[signature] = biome.ID
+	}
+	biomes[0].TemplateWeights[0].Weight = -1
+	if snapshot.Public().Biomes[0].TemplateWeights[0].Weight <= 0 {
+		t.Fatal("public accessor exposed mutable biome template weights")
 	}
 }

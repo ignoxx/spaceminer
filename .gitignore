@@ -6,3 +6,4 @@ performance-results/
 /artifacts/ui-prototype/
 /cmd/uiprototypehub/
 /scripts/run-uiprototype-hub.sh
+/sim

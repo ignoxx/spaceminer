@@ -1,18 +1,18 @@
 id = "prototype_hauler"
-name = "Prototype Hauler"
-description = "Provisional cargo specialist with a sturdy hull and slow travel and recovery."
+name = "Foundry Hauler"
+description = "A sturdy cargo specialist with a broad hold, trading reactor recovery and mining reach for longer expeditions."
 role = "large cargo hauling"
 visual = "images/ships/ship_021.png"
 default_visual_variation_id = "prototype_hauler"
-speed = 80
+speed = 145
 cargo_capacity = 100
 battery_capacity = 120
 max_hull = 170
 hull_repair_seconds = 7
 energy_regeneration = 6
 mining_speed = 4.5
-mining_energy_per_second = 5
-mining_range = 180
+mining_energy_per_second = 3
+mining_range = 275
 drill_strength = 12
 radiation_resistance = 1
 insurance_mode = "one_time_included"
@@ -24,7 +24,7 @@ required_achievement_id = "prototype_regular"
 
 [[visual_variation]]
 id = "prototype_standard"
-name = "Prototype Standard"
+name = "Prospector White"
 
 [[visual_variation]]
 id = "prototype_scout"

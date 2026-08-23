@@ -3,27 +3,48 @@ name = "Ashfall Verge"
 background = "images/biomes/ashfall_verge.png"
 exploration_significance = "A lightless outer ring crossed by slow rivers of stellar ash"
 radiation = 3
-radiation_damage_per_second = 2.5
+radiation_damage_per_second = 3.0
 min_distance = 40000
 max_distance = 51000
 direction_degrees = 0
 arc_degrees = 360
+min_asteroids = 9
+max_asteroids = 13
+
+# Sparse, resistant deposits make Ashfall the deliberate deep-drill ring. Its
+# family mix leans into the helior/flux/magnetar signatures that pay for the
+# crossing instead of diluting them with shallow ferrite filler.
+[[asteroid_template]]
+template_id = "prototype-fragile-static"
+weight = 10
+
+[[asteroid_template]]
+template_id = "foundation-static"
+weight = 10
+
+[[asteroid_template]]
+template_id = "foundation-orbital"
+weight = 5
+
+[[asteroid_template]]
+template_id = "prototype-wide-orbital"
+weight = 30
+
+[[asteroid_template]]
+template_id = "prototype-dense-static"
+weight = 45
 
 [[asteroid_family]]
 family_id = "ember"
-weight = 5
-
-[[asteroid_family]]
-family_id = "iron"
 weight = 4
 
 [[asteroid_family]]
-family_id = "foundation"
-weight = 1
+family_id = "iron"
+weight = 3
 
 [[asteroid_family]]
 family_id = "helior"
-weight = 3
+weight = 5
 
 [[asteroid_family]]
 family_id = "flux"
@@ -31,4 +52,4 @@ weight = 2
 
 [[asteroid_family]]
 family_id = "magnetar"
-weight = 2
+weight = 3

@@ -7,8 +7,8 @@ and fail-closed release boundaries remain in place.
 
 The authored MVP tranche currently contains 10 meaningful ship definitions
 using four reusable visual designs, 15 asteroid families, 20 resources, and 20
-achievements. Compatibility version 17 covers the insurance, death/recovery,
-and expanded authored-content protocol. The asset bundle contains original
+achievements. Compatibility version 18 covers the insurance, death/recovery,
+expanded authored content, and per-biome field-generation protocol. The asset bundle contains original
 generated Ogg cues for mining, discovery, cargo-full, achievement, selling,
 and ship selection plus station, safe-space, and deep-space ambient loops.
 
@@ -16,7 +16,7 @@ and ship selection plus station, safe-space, and deep-space ambient loops.
 | --- | --- | --- |
 | Shared world, station, radial biomes, radiation | `internal/server/application.go`, `internal/worldcells/`, authored `content/src/public/world/` and `biomes/` | server lifecycle/expedition tests; simulator matrix |
 | Fog of war, saved destinations, autopilot, minimap/world map | `internal/exploration/`, server coordinate commands, `internal/presentation/ebitenapp/world_overlays.go` and map input | exploration/map tests; connected-client inspection |
-| Procedural static/orbital asteroid fields and respawn | `internal/worldcells/`, `internal/mining/`, authored asteroid templates | world-cell/mining tests; simulator matrix |
+| Procedural static/orbital asteroid fields and respawn | `internal/worldcells/`, `internal/mining/`, authored biome density/template weights | world-cell/mining tests; simulator field lab and matrix |
 | Mining laser, resistance, energy, cargo, hidden loot | `internal/mining/`, `internal/server/mining.go`, server-only loot tables | mining/server tests; connected-client inspection |
 | Hangar, horizontal ships, authored insurance, ship loss/recovery | `internal/progression/`, `internal/server/`, protocol station/death/insurance messages, authored `ships/` | progression/insurance tests; station/death inspection |
 | Credits, lifetime score, collections, achievements, statistics | `internal/progression/`, `internal/persistence/`, station and expedition summary UI | SQLite/persistence tests; simulator careers |

@@ -205,7 +205,12 @@ func TestProtocolRoundTrip(t *testing.T) {
 			Version: "content-7",
 			Ships: []session.ShipDefinition{{ID: "starter", Name: "Starter Ship", Description: "Balanced", Role: "generalist", Visual: "ships/starter.png", Speed: 120, CargoCapacity: 24,
 				DefaultVisualVariationID: "factory", VisualVariations: []session.ShipVisualVariation{{ID: "factory", Name: "Factory", ShaderUniforms: map[string]float64{"MainHueNew": .6}}}}},
-			Biomes:           []session.BiomeDefinition{{ID: "safe", Name: "Safe", Background: "biomes/safe.png", ExplorationSignificance: "First", MinDistance: 0, MaxDistance: 100, ArcDegrees: 360, AsteroidFamilies: []session.AsteroidFamilyWeight{{FamilyID: "foundation", Weight: 1}}}},
+			Biomes: []session.BiomeDefinition{{
+				ID: "safe", Name: "Safe", Background: "biomes/safe.png", ExplorationSignificance: "First", MinDistance: 0, MaxDistance: 100, ArcDegrees: 360,
+				MinAsteroids: 4, MaxAsteroids: 6,
+				AsteroidFamilies:  []session.AsteroidFamilyWeight{{FamilyID: "foundation", Weight: 1}},
+				AsteroidTemplates: []session.AsteroidTemplateWeight{{TemplateID: "static", Weight: 2}},
+			}},
 			AsteroidFamilies: []session.AsteroidFamilyDefinition{{ID: "foundation", Name: "Foundation", Visual: "asteroids/foundation.png"}},
 			Asteroids:        []session.AsteroidDefinition{{ID: "static", FamilyID: "foundation", Motion: "static", GenerationWeight: 2, MaxHP: 10, Resistance: 1, RespawnSeconds: 5}},
 			Resources:        []session.ResourceDefinition{{ID: "ferrite", Name: "Ferrite", Icon: "resources/ferrite.png", CreditValue: 5}},
@@ -246,6 +251,9 @@ func TestProtocolRoundTrip(t *testing.T) {
 			}
 			if public.World.StationId != "central" || public.Biomes[0].AsteroidFamilies[0].FamilyId != "foundation" {
 				t.Fatalf("public world facts = %+v", public)
+			}
+			if public.Biomes[0].MinAsteroids != 4 || public.Biomes[0].MaxAsteroids != 6 || public.Biomes[0].AsteroidTemplates[0].TemplateId != "static" {
+				t.Fatalf("public biome generation facts = %+v", public.Biomes[0])
 			}
 			if public.World.AsteroidFieldGeneration.GetMaxAsteroids() != 5 || public.World.AsteroidFieldGeneration.GetBeltAsteroidRatio() != .75 || public.Asteroids[0].GenerationWeight != 2 {
 				t.Fatalf("public generation constraints = %+v / %+v", public.World.AsteroidFieldGeneration, public.Asteroids)

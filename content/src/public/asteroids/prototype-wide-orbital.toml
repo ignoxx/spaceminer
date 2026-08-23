@@ -6,6 +6,6 @@ semi_major_axis = 110
 semi_minor_axis = 55
 period_seconds = 50
 phase_radians = 1.2
-max_hp = 70
+max_hp = 100
 resistance = 16
 respawn_seconds = 1800

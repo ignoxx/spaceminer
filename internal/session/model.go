@@ -50,11 +50,17 @@ type BiomeDefinition struct {
 	ID, Name, Background, ExplorationSignificance string
 	Radiation, MinDistance, MaxDistance           float64
 	DirectionDegrees, ArcDegrees                  float64
+	MinAsteroids, MaxAsteroids                    uint32
 	AsteroidFamilies                              []AsteroidFamilyWeight
+	AsteroidTemplates                             []AsteroidTemplateWeight
 }
 type AsteroidFamilyWeight struct {
 	FamilyID string
 	Weight   float64
+}
+type AsteroidTemplateWeight struct {
+	TemplateID string
+	Weight     float64
 }
 type WorldDefinition struct {
 	ID, StationID, StationName, StationVisual string
@@ -103,6 +109,7 @@ func (c PublicContent) Clone() PublicContent {
 	c.Biomes = slices.Clone(c.Biomes)
 	for i := range c.Biomes {
 		c.Biomes[i].AsteroidFamilies = slices.Clone(c.Biomes[i].AsteroidFamilies)
+		c.Biomes[i].AsteroidTemplates = slices.Clone(c.Biomes[i].AsteroidTemplates)
 	}
 	c.AsteroidFamilies = slices.Clone(c.AsteroidFamilies)
 	c.Asteroids = slices.Clone(c.Asteroids)

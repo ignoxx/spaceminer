@@ -3,11 +3,35 @@ name = "Crystal Reach"
 background = "images/biomes/crystal_reach.png"
 exploration_significance = "The first valuable ring beyond the safe belt"
 radiation = 1
-radiation_damage_per_second = 2.5
+radiation_damage_per_second = 2.0
 min_distance = 6000
 max_distance = 13000
 direction_degrees = 0
 arc_degrees = 360
+min_asteroids = 12
+max_asteroids = 16
+
+# The first hazardous ring introduces moving and medium deposits while
+# retaining enough quick targets for an underprepared Prospector.
+[[asteroid_template]]
+template_id = "prototype-fragile-static"
+weight = 35
+
+[[asteroid_template]]
+template_id = "foundation-static"
+weight = 20
+
+[[asteroid_template]]
+template_id = "foundation-orbital"
+weight = 15
+
+[[asteroid_template]]
+template_id = "prototype-wide-orbital"
+weight = 25
+
+[[asteroid_template]]
+template_id = "prototype-dense-static"
+weight = 5
 
 [[asteroid_family]]
 family_id = "foundation"

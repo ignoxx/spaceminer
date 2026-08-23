@@ -1,7 +1,7 @@
 id = "prototype_regular"
-name = "Prototype Regular"
-description = "Provisional milestone for completing eight expeditions."
+name = "Regular Departure"
+description = "Complete eight expeditions."
 icon = "images/achievements/prototype_regular.png"
 condition = "expeditions"
 threshold = 8
-title = "Prototype Regular"
+title = "Station Regular"

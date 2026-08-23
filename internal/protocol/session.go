@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const CurrentCompatibilityVersion uint64 = 17
+const CurrentCompatibilityVersion uint64 = 18
 
 type TravelMode uint8
 
@@ -660,7 +660,11 @@ func publicContentMessage(value session.PublicContent) (*spaceminerpb.ServerEnve
 		for j, weight := range v.AsteroidFamilies {
 			weights[j] = &spaceminerpb.AsteroidFamilyWeight{FamilyId: weight.FamilyID, Weight: weight.Weight}
 		}
-		biomes[i] = &spaceminerpb.BiomeDefinition{Id: v.ID, Name: v.Name, Background: v.Background, Radiation: v.Radiation, ExplorationSignificance: v.ExplorationSignificance, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees, AsteroidFamilies: weights}
+		templates := make([]*spaceminerpb.AsteroidTemplateWeight, len(v.AsteroidTemplates))
+		for j, weight := range v.AsteroidTemplates {
+			templates[j] = &spaceminerpb.AsteroidTemplateWeight{TemplateId: weight.TemplateID, Weight: weight.Weight}
+		}
+		biomes[i] = &spaceminerpb.BiomeDefinition{Id: v.ID, Name: v.Name, Background: v.Background, Radiation: v.Radiation, ExplorationSignificance: v.ExplorationSignificance, MinDistance: v.MinDistance, MaxDistance: v.MaxDistance, DirectionDegrees: v.DirectionDegrees, ArcDegrees: v.ArcDegrees, AsteroidFamilies: weights, MinAsteroids: v.MinAsteroids, MaxAsteroids: v.MaxAsteroids, AsteroidTemplates: templates}
 	}
 	families := make([]*spaceminerpb.AsteroidFamilyDefinition, len(value.AsteroidFamilies))
 	for i, v := range value.AsteroidFamilies {

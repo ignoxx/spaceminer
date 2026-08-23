@@ -37,9 +37,12 @@ func (p Public) SessionContent() session.PublicContent {
 		result.Ships = append(result.Ships, ship)
 	}
 	for _, value := range p.Biomes {
-		biome := session.BiomeDefinition{ID: value.ID, Name: value.Name, Background: value.Background, ExplorationSignificance: value.ExplorationSignificance, Radiation: value.Radiation, MinDistance: value.MinDistance, MaxDistance: value.MaxDistance, DirectionDegrees: value.DirectionDegrees, ArcDegrees: value.ArcDegrees}
+		biome := session.BiomeDefinition{ID: value.ID, Name: value.Name, Background: value.Background, ExplorationSignificance: value.ExplorationSignificance, Radiation: value.Radiation, MinDistance: value.MinDistance, MaxDistance: value.MaxDistance, DirectionDegrees: value.DirectionDegrees, ArcDegrees: value.ArcDegrees, MinAsteroids: value.MinAsteroids, MaxAsteroids: value.MaxAsteroids}
 		for _, weight := range value.FamilyWeights {
 			biome.AsteroidFamilies = append(biome.AsteroidFamilies, session.AsteroidFamilyWeight{FamilyID: weight.FamilyID, Weight: weight.Weight})
+		}
+		for _, weight := range value.TemplateWeights {
+			biome.AsteroidTemplates = append(biome.AsteroidTemplates, session.AsteroidTemplateWeight{TemplateID: weight.TemplateID, Weight: weight.Weight})
 		}
 		result.Biomes = append(result.Biomes, biome)
 	}
