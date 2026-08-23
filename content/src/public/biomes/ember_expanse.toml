@@ -3,12 +3,35 @@ name = "Ember Expanse"
 background = "images/biomes/ember_expanse.png"
 exploration_significance = "A deep-space ring rich with ember stone"
 radiation = 2
-radiation_damage_per_second = 2.5
+radiation_damage_per_second = 2.25
 min_distance = 13000
 max_distance = 21000
 # Route/simulator hint only; the 360-degree arc keeps the biome radial.
 direction_degrees = 45
 arc_degrees = 360
+min_asteroids = 10
+max_asteroids = 14
+
+# Medium and dense deposits make drill commitment the ring's defining choice.
+[[asteroid_template]]
+template_id = "prototype-fragile-static"
+weight = 20
+
+[[asteroid_template]]
+template_id = "foundation-static"
+weight = 15
+
+[[asteroid_template]]
+template_id = "foundation-orbital"
+weight = 5
+
+[[asteroid_template]]
+template_id = "prototype-wide-orbital"
+weight = 30
+
+[[asteroid_template]]
+template_id = "prototype-dense-static"
+weight = 30
 
 [[asteroid_family]]
 family_id = "foundation"

@@ -458,7 +458,7 @@ func TestWorldActorAppliesBalanceByShipDefinition(t *testing.T) {
 	}
 	scout := strings.Replace(string(data), `id = "starter"`, `id = "scout"`, 1)
 	scout = strings.Replace(scout, `name = "Starter Ship"`, `name = "Scout"`, 1)
-	scout = strings.Replace(scout, "\nspeed = 105\n", "\nspeed = 240\n", 1)
+	scout = strings.Replace(scout, "\nspeed = 120\n", "\nspeed = 240\n", 1)
 	if err := os.WriteFile(filepath.Join(source, "public/ships/scout.toml"), []byte(scout), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -481,8 +481,8 @@ func TestWorldActorAppliesBalanceByShipDefinition(t *testing.T) {
 		versions: map[string]uint64{"ship:starter": 1, "ship:scout": 1},
 	}
 	world.applyActiveShipBalance(now)
-	if got := world.ships["ship:starter"].Speed; got != 105 {
-		t.Fatalf("starter speed = %v, want 105", got)
+	if got := world.ships["ship:starter"].Speed; got != 120 {
+		t.Fatalf("starter speed = %v, want 120", got)
 	}
 	if got := world.ships["ship:scout"].Speed; got != 240 {
 		t.Fatalf("scout speed = %v, want 240", got)
@@ -1109,6 +1109,23 @@ func TestLiveContentTemplateRemovalRematerializesStableGeneratedSlot(t *testing.
 	if err := os.Remove(filepath.Join(source, "public/asteroids", asteroid.TemplateID+".toml")); err != nil {
 		t.Fatal(err)
 	}
+	biomeEntries, err := os.ReadDir(filepath.Join(source, "public/biomes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range biomeEntries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".toml" {
+			continue
+		}
+		path := filepath.Join(source, "public/biomes", entry.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, removeAsteroidTemplateBlocks(data, asteroid.TemplateID), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	worldPath := filepath.Join(source, "public/world/universe.toml")
 	worldData, err := os.ReadFile(worldPath)
 	if err != nil {
@@ -1431,15 +1448,17 @@ func TestAsteroidInterestCrossesCellsAndRevisitsStableField(t *testing.T) {
 			at:          time.Now(),
 		})
 		deadline := time.Now().Add(5 * time.Second)
+		var latest movement.State
 		for time.Now().Before(deadline) {
 			reply := make(chan movement.State, 1)
 			app.engine.Send(app.world, inspectShipMovement{shipID: probe.entered.state.World.PlayerShipID, reply: reply})
-			if state := (<-reply).At(time.Now()); state.Position == destination && state.Speed == 0 {
+			latest = (<-reply).At(time.Now())
+			if latest.Position == destination && latest.Speed == 0 {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		t.Fatalf("ship did not reach generated-field destination %+v", destination)
+		t.Fatalf("ship did not reach generated-field destination %+v; latest=%+v", destination, latest)
 	}
 	waitForCellAsteroid := func(wantCellX float64, wantID string) AsteroidUpdate {
 		t.Helper()

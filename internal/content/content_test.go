@@ -85,6 +85,23 @@ func TestLoadReturnsActionableValidationErrors(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsUnknownBiomeTemplateOverride(t *testing.T) {
+	root, assets := writeFixture(t, "starter")
+	path := filepath.Join(root, "public/biomes/safe.toml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data, []byte("\n[[asteroid_template]]\ntemplate_id = \"missing\"\nweight = 1\n")...)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load(root, assets)
+	if err == nil || !strings.Contains(err.Error(), `known template_id`) {
+		t.Fatalf("Load() error = %v", err)
+	}
+}
+
 func TestLoadRejectsUnknownShipPaletteUniform(t *testing.T) {
 	root, assets := writeFixture(t, "starter")
 	path := filepath.Join(root, "public/ships/starter.toml")

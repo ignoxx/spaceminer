@@ -1,10 +1,10 @@
 id = "starter"
-name = "Prototype Starter"
-description = "Provisional balanced starter: forgiving to learn, but exposed beyond the safe belt."
+name = "Prospector"
+description = "A forgiving survey miner built for a first departure, balanced for nearby deposits but exposed beyond the Safe Belt."
 role = "balanced starter"
 visual = "images/ships/ship_024.png"
 default_visual_variation_id = "prototype_standard"
-speed = 105
+speed = 120
 cargo_capacity = 40
 battery_capacity = 100
 max_hull = 90
@@ -15,8 +15,8 @@ mining_speed = 3.5
 mining_energy_per_second = 5
 mining_range = 350
 drill_strength = 8
-# Provisional: the starter is safe in the safe belt but takes damage in every
-# outward biome, making the accepted risk-and-return loop visible immediately.
+# The starter is safe in the Safe Belt but takes damage in every outward biome,
+# making the accepted risk-and-return loop visible immediately.
 radiation_resistance = 0
 insurance_mode = "unlimited"
 insurance_price_percent = 0
@@ -26,7 +26,7 @@ credit_cost = 0
 
 [[visual_variation]]
 id = "prototype_standard"
-name = "Prototype Standard"
+name = "Prospector White"
 
 [[visual_variation]]
 id = "prototype_scout"

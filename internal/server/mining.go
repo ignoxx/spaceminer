@@ -51,9 +51,12 @@ func worldRules(public gamecontent.Public) (worldcells.World, []worldcells.Biome
 	}
 	biomes := make([]worldcells.Biome, 0, len(public.Biomes))
 	for _, value := range public.Biomes {
-		biome := worldcells.Biome{ID: value.ID, Name: value.Name, Background: value.Background, ExplorationSignificance: value.ExplorationSignificance, Radiation: value.Radiation, RadiationDamagePerSecond: value.RadiationDamagePerSecond, MinDistance: value.MinDistance, MaxDistance: value.MaxDistance, DirectionDegrees: value.DirectionDegrees, ArcDegrees: value.ArcDegrees}
+		biome := worldcells.Biome{ID: value.ID, Name: value.Name, Background: value.Background, ExplorationSignificance: value.ExplorationSignificance, Radiation: value.Radiation, RadiationDamagePerSecond: value.RadiationDamagePerSecond, MinDistance: value.MinDistance, MaxDistance: value.MaxDistance, DirectionDegrees: value.DirectionDegrees, ArcDegrees: value.ArcDegrees, MinAsteroids: value.MinAsteroids, MaxAsteroids: value.MaxAsteroids}
 		for _, weight := range value.FamilyWeights {
 			biome.FamilyWeights = append(biome.FamilyWeights, worldcells.FamilyWeight{FamilyID: weight.FamilyID, Weight: weight.Weight})
+		}
+		for _, weight := range value.TemplateWeights {
+			biome.TemplateWeights = append(biome.TemplateWeights, worldcells.TemplateWeight{TemplateID: weight.TemplateID, Weight: weight.Weight})
 		}
 		biomes = append(biomes, biome)
 	}

@@ -73,10 +73,17 @@ type Player struct {
 }
 
 type Result struct {
-	Extracted map[string]uint32
-	Depleted  bool
-	Respawned bool
-	Changed   bool
+	Extracted             map[string]uint32
+	HPRemoved             uint32
+	ExtractionAttempts    uint32
+	ExtractionHits        uint32
+	ExtractionMisses      uint32
+	ActiveSeconds         float64
+	EnergySpent           float64
+	EnergyRecoverySeconds float64
+	Depleted              bool
+	Respawned             bool
+	Changed               bool
 }
 
 func (a *Asteroid) Respawn(now time.Time) bool {
@@ -132,6 +139,7 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 		if asteroid.Respawn(now) {
 			result.Respawned, result.Changed = true, true
 		}
+		result.EnergyRecoverySeconds = energyRecoveryDuration(p, elapsed.Seconds())
 		regenerate(p, elapsed.Seconds())
 		return result
 	}
@@ -145,6 +153,7 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 		return result
 	}
 	if !p.MiningActive {
+		result.EnergyRecoverySeconds = energyRecoveryDuration(p, seconds)
 		regenerate(p, seconds)
 		return result
 	}
@@ -171,11 +180,13 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 	if units == capacity || units == asteroid.HP {
 		extractionSeconds = math.Min(activeSeconds, math.Max(0, (float64(units)-p.progress)/rate))
 	}
+	result.ActiveSeconds = extractionSeconds
 	p.progress = potential - float64(units)
 	if units == capacity || units == asteroid.HP {
 		p.progress = 0
 	}
-	p.Energy = math.Max(0, p.Energy-p.MiningEnergyPerSecond*extractionSeconds)
+	result.EnergySpent = math.Min(p.Energy, p.MiningEnergyPerSecond*extractionSeconds)
+	p.Energy = math.Max(0, p.Energy-result.EnergySpent)
 	if p.Energy <= 0 {
 		p.EnergyLocked = true
 	}
@@ -189,6 +200,9 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 	}
 	p.CargoUsed += units
 	asteroid.HP -= units
+	result.HPRemoved = units
+	result.ExtractionAttempts = units
+	result.ExtractionHits = units
 	if units > 0 {
 		result.Changed = true
 	}
@@ -197,6 +211,7 @@ func Step(p *Player, asteroid *Asteroid, loot []LootEntry, elapsed time.Duration
 		result.Depleted = true
 		p.StopMining()
 	}
+	result.EnergyRecoverySeconds = energyRecoveryDuration(p, seconds-extractionSeconds)
 	regenerate(p, seconds-extractionSeconds)
 	p.MiningActive = valid(p, asteroid)
 	return result
@@ -215,6 +230,29 @@ func Recharge(p *Player, elapsed time.Duration) bool {
 	}
 	regenerate(p, elapsed.Seconds())
 	return previousEnergy != p.Energy || previousLocked != p.EnergyLocked
+}
+
+// EnergyRecoveryDuration reports how much of an inactive interval is spent
+// below the lock-release threshold. Keeping the measurement beside Recharge
+// lets simulation evidence use the production recovery rule without copying
+// its threshold arithmetic.
+func EnergyRecoveryDuration(p *Player, elapsed time.Duration) time.Duration {
+	if p == nil || elapsed <= 0 {
+		return 0
+	}
+	seconds := energyRecoveryDuration(p, elapsed.Seconds())
+	return time.Duration(seconds * float64(time.Second))
+}
+
+func energyRecoveryDuration(p *Player, seconds float64) float64 {
+	if p == nil || !p.EnergyLocked || seconds <= 0 {
+		return 0
+	}
+	if p.EnergyRegeneration <= 0 {
+		return seconds
+	}
+	needed := math.Max(0, p.BatteryCapacity*.25-p.Energy)
+	return math.Min(seconds, needed/p.EnergyRegeneration)
 }
 
 func valid(p *Player, asteroid *Asteroid) bool {

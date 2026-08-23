@@ -97,12 +97,15 @@ func TestEnergyCostStopsAtCargoOrAsteroidLimit(t *testing.T) {
 			p.SelectTarget(asteroid.ID)
 			p.StartMining()
 
-			Step(&p, &asteroid, loot(), time.Second, time.Unix(1, 0), rand.New(rand.NewPCG(9, 10)))
+			result := Step(&p, &asteroid, loot(), time.Second, time.Unix(1, 0), rand.New(rand.NewPCG(9, 10)))
 
 			// One unit at 10 HP/s takes 0.1s and costs 0.5 energy. The
 			// remaining 0.9s regenerates 1.8 energy.
 			if math.Abs(p.Energy-51.3) > 1e-9 {
 				t.Fatalf("energy = %v, want 51.3", p.Energy)
+			}
+			if math.Abs(result.ActiveSeconds-.1) > 1e-9 || math.Abs(result.EnergySpent-.5) > 1e-9 || result.HPRemoved != 1 {
+				t.Fatalf("authoritative mining measurements = %+v", result)
 			}
 		})
 	}
@@ -134,6 +137,10 @@ func TestEmptyBatteryLocksMiningUntilQuarterCharge(t *testing.T) {
 
 func TestPassiveRechargeUnlocksAnEmptyBattery(t *testing.T) {
 	p := Player{Energy: 0, BatteryCapacity: 100, EnergyRegeneration: 10}
+	p.EnergyLocked = true
+	if got := EnergyRecoveryDuration(&p, 3*time.Second); got != 2500*time.Millisecond {
+		t.Fatalf("recovery duration = %s, want 2.5s", got)
+	}
 	if !Recharge(&p, 2*time.Second) {
 		t.Fatal("recharge did not report a state change")
 	}

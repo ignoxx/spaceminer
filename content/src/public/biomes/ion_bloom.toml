@@ -3,11 +3,34 @@ name = "Ion Bloom"
 background = "images/biomes/ion_bloom.png"
 exploration_significance = "An ionized outer ring where mineral currents flower through the dark"
 radiation = 3
-radiation_damage_per_second = 2.5
+radiation_damage_per_second = 2.75
 min_distance = 30000
 max_distance = 40000
 direction_degrees = 0
 arc_degrees = 360
+min_asteroids = 12
+max_asteroids = 16
+
+# A majority of moving deposits rewards speed and range more than raw hold.
+[[asteroid_template]]
+template_id = "prototype-fragile-static"
+weight = 15
+
+[[asteroid_template]]
+template_id = "foundation-static"
+weight = 10
+
+[[asteroid_template]]
+template_id = "foundation-orbital"
+weight = 20
+
+[[asteroid_template]]
+template_id = "prototype-wide-orbital"
+weight = 45
+
+[[asteroid_template]]
+template_id = "prototype-dense-static"
+weight = 10
 
 [[asteroid_family]]
 family_id = "crystal"

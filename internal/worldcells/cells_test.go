@@ -187,6 +187,33 @@ func TestGeneratedFieldsAreIndependentOfMaterializationOrder(t *testing.T) {
 	}
 }
 
+func TestBiomeOverridesGeneratedDensityAndTemplateDistribution(t *testing.T) {
+	config := Config{Seed: 77, CellSize: 100, InterestRadius: 1, UnloadCooldown: time.Hour}
+	templates := []Template{
+		{ID: "small", Weight: 1, MaxHP: 10},
+		{ID: "large-orbital", Weight: 1, MaxHP: 100, Orbit: &mining.Orbit{SemiMajorAxis: 5, SemiMinorAxis: 3, Period: time.Minute}},
+	}
+	manager := New(config, templates)
+	manager.SetWorldRules(
+		World{Generation: Generation{MinAsteroids: 2, MaxAsteroids: 2, PlacementMarginRatio: .1, MinimumSeparationRatio: .2, StaticWeight: 1}},
+		[]Biome{{
+			ID: "biome", MinDistance: 0, MaxDistance: 1000, ArcDegrees: 360,
+			MinAsteroids: 4, MaxAsteroids: 4,
+			FamilyWeights:   []FamilyWeight{{FamilyID: "family", Weight: 1}},
+			TemplateWeights: []TemplateWeight{{TemplateID: "large-orbital", Weight: 1}},
+		}},
+	)
+	loaded := manager.Reconcile([]movement.Point{{X: 50, Y: 50}}, time.Unix(1, 0)).Loaded
+	if len(loaded) != 4 {
+		t.Fatalf("biome density override generated %d asteroids, want 4", len(loaded))
+	}
+	for _, asteroid := range loaded {
+		if asteroid.TemplateID != "large-orbital" || asteroid.Orbit == nil || asteroid.MaxHP != 100 {
+			t.Fatalf("biome template override was not authoritative: %+v", asteroid)
+		}
+	}
+}
+
 func TestGeneratedFieldReloadPreservesStableDepletion(t *testing.T) {
 	config := Config{Seed: 7, CellSize: 100, InterestRadius: 1, UnloadCooldown: time.Second}
 	manager := New(config, []Template{{ID: "static", Weight: 1, MaxHP: 10}})

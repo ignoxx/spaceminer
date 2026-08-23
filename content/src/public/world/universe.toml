@@ -6,7 +6,8 @@ station_x = 0
 station_y = 0
 safe_zone_radius = 6000
 
-# PLACEHOLDER: deterministic field-generation values await designer review in #90.
+# Authored MVP field density: readable belts with enough local choice that
+# depletion encourages travel without making the opening area feel empty.
 [asteroid_field_generation]
 min_asteroids = 10
 max_asteroids = 16

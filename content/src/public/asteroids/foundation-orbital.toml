@@ -8,5 +8,5 @@ period_seconds = 30
 phase_radians = 0
 max_hp = 40
 resistance = 10
-# Provisional playtest value; designer review is tracked in GitHub issue #90.
+# Long-lived depletion keeps a cleared local field meaningful.
 respawn_seconds = 1800
