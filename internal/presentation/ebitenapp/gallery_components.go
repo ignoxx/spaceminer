@@ -93,6 +93,19 @@ func galleryTextRightVCenter(screen *ebiten.Image, value string, bounds rectangl
 	galleryText(screen, value, bounds.x+bounds.width-float32(w), bounds.y+(bounds.height-float32(h))/2, role, textScale, clr)
 }
 
+// drawGalleryWorldLabel keeps every entity label on the same gallery type
+// system while centering it on the authored world object rather than on a UI
+// panel. The width cap prevents missing-asset names or player titles from
+// colliding with nearby world affordances.
+func drawGalleryWorldLabel(screen *ebiten.Image, value string, centerX, y, maxWidth float32, role galleryTypeRole, textScale float64, clr color.RGBA) {
+	value = galleryFitText(value, maxWidth, role, textScale)
+	if value == "" {
+		return
+	}
+	w, _ := galleryMeasure(value, role, textScale)
+	galleryText(screen, value, centerX-float32(w)/2, y, role, textScale, clr)
+}
+
 func galleryFitText(value string, boundsWidth float32, role galleryTypeRole, textScale float64) string {
 	if w, _ := galleryMeasure(value, role, textScale); float32(w) <= boundsWidth {
 		return value

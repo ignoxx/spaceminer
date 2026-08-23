@@ -127,6 +127,7 @@ func runPlaytestPanelCapture(output string) error {
 		g.notifications, g.worldPopups = nil, nil
 		g.biomeIntro, g.debugLegacyRadar, g.miningFeedback = biomeIntroState{}, false, false
 		g.rebindingAction, g.bindingFeedback = "", ""
+		g.diagnosticsSlider = false
 		g.galleryMotion = nil
 		g.mining.TargetAsteroidId = "capture-asteroid"
 		g.mining.MiningActive, g.mining.MiningIntent = false, false
@@ -272,6 +273,27 @@ func runPlaytestPanelCapture(output string) error {
 		g.content.world.StationX = -3000
 		g.Draw(screen)
 		g.content.world.StationX = stationX
+	}}, {"client-world-labels-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		stationX := g.content.world.StationX
+		g.content.world.StationX = -3000
+		g.settings.ShowOwnShipLabel = true
+		titles := g.shipTitles
+		selectedTitle := g.station.SelectedTitle
+		g.shipTitles = map[string]string{"ship:local": "Prototype Prospector"}
+		g.station.SelectedTitle = "Prototype Prospector"
+		g.mining.TargetAsteroidId = ""
+		g.Draw(screen)
+		g.shipTitles = titles
+		g.station.SelectedTitle = selectedTitle
+		g.content.world.StationX = stationX
+	}}, {"client-missing-asset-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		visual := g.content.asteroidVisuals["crystal"]
+		g.content.asteroidVisuals["crystal"] = "images/asteroids/does-not-exist.png"
+		g.mining.TargetAsteroidId = ""
+		g.Draw(screen)
+		g.content.asteroidVisuals["crystal"] = visual
 	}}, {"client-station-integrated", func(screen *ebiten.Image) {
 		resetIntegrated()
 		g.station.Docked, g.stationOpen, g.stationTab = true, true, 0
@@ -352,6 +374,23 @@ func runPlaytestPanelCapture(output string) error {
 		resetIntegrated()
 		g.settings.TextScale = 1.5
 		g.debugLegacyRadar = true
+		g.Draw(screen)
+	}}, {"client-diagnostics-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.settings.Diagnostics = true
+		g.frame = frameStats{FPS: 60, Update: 2*time.Millisecond + 140*time.Microsecond, Draw: 4*time.Millisecond + 720*time.Microsecond}
+		g.render = renderFrameStats{TotalObjects: 18, DrawnObjects: 12, ActiveEffects: 3, World: 3*time.Millisecond + 180*time.Microsecond, Effects: 870 * time.Microsecond, UI: 640 * time.Microsecond}
+		g.currentBiomeID = "eventide_halo"
+		g.worldTransition = backgroundTransition{ftlIntensity: .18, flow: .62}
+		g.Draw(screen)
+	}}, {"client-diagnostics-large-text-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.settings.Diagnostics = true
+		g.settings.TextScale = 1.5
+		g.frame = frameStats{FPS: 60, Update: 2*time.Millisecond + 140*time.Microsecond, Draw: 4*time.Millisecond + 720*time.Microsecond}
+		g.render = renderFrameStats{TotalObjects: 18, DrawnObjects: 12, ActiveEffects: 3, World: 3*time.Millisecond + 180*time.Microsecond, Effects: 870 * time.Microsecond, UI: 640 * time.Microsecond}
+		g.currentBiomeID = "eventide_halo"
+		g.worldTransition = backgroundTransition{ftlIntensity: .18, flow: .62}
 		g.Draw(screen)
 	}}, {"client-notifications-integrated", func(screen *ebiten.Image) {
 		resetIntegrated()

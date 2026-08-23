@@ -170,6 +170,7 @@ type game struct {
 	worldMapOpen              bool
 	settingsOpen              bool
 	settingsSlider            string
+	diagnosticsSlider         bool
 	galleryMotion             map[string]galleryMotionValue
 	controlsOpen              bool
 	mapMarkerTyping           bool
@@ -798,17 +799,9 @@ input:
 	}
 	if g.justPressed("diagnostics") {
 		g.settings.Diagnostics = !g.settings.Diagnostics
+		g.diagnosticsSlider = false
 		_ = SaveSettings(g.settingsPath, g.settings)
 		return nil
-	}
-	if g.settings.Diagnostics {
-		capturing, err := g.updateDebugUI()
-		if err != nil {
-			return err
-		}
-		if capturing != 0 {
-			return nil
-		}
 	}
 	if g.justPressed("settings") {
 		if g.settingsOpen {
@@ -905,6 +898,11 @@ func (g *game) updateChatInput() error {
 func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error {
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	px, py := float32(x), float32(y)
+	if g.settings.Diagnostics {
+		if g.handleDiagnosticsPointer(px, py, pressed, down) {
+			return nil
+		}
+	}
 	if pressed {
 		handled, err := g.handleAdaptiveHUDPress(px, py, layout, now)
 		if handled || err != nil {
@@ -2726,7 +2724,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 	g.drawInterface(screen, palette, now, position, biome)
 	g.drawBiomeIntro(screen, palette, now)
 	if g.settings.Diagnostics {
-		g.debugUI.Draw(screen)
+		g.drawConnectedGalleryDiagnostics(screen, now)
 	}
 	g.render.UI = time.Since(uiStarted)
 	g.frame.Draw = time.Since(drawStarted)
@@ -2867,14 +2865,15 @@ func drawWaypointIcon(screen *ebiten.Image, at presentation.Point, radius float3
 }
 
 func drawPlaceholder(screen *ebiten.Image, object presentation.PlaceholderObject, accent, panel, textColor color.RGBA) {
+	_ = panel
+	_ = textColor
 	half := object.Size / 2
 	x := object.At.X - half
 	y := object.At.Y - half
-	vector.FillRect(screen, x, y, object.Size, object.Size, panel, false)
-	vector.StrokeRect(screen, x, y, object.Size, object.Size, 5, accent, true)
+	drawGallerySurface(screen, rectangle{x: x, y: y, width: object.Size, height: object.Size}, gallerySurfaceStyle{fill: galleryTheme.Surface, border: accent, radius: min(9, object.Size*.08)})
 	vector.StrokeLine(screen, x+16, y+16, x+object.Size-16, y+object.Size-16, 4, accent, true)
 	vector.StrokeLine(screen, x+object.Size-16, y+16, x+16, y+object.Size-16, 4, accent, true)
-	drawText(screen, object.Label, float64(x), float64(y+object.Size+22), 1.5, textColor)
+	drawGalleryWorldLabel(screen, object.Label, object.At.X, y+object.Size+22, max(180, object.Size*1.8), galleryHeading, 1, galleryTheme.Text)
 }
 
 func drawBar(screen *ebiten.Image, x, y, width, height float32, value float32, fill, track color.RGBA) {
