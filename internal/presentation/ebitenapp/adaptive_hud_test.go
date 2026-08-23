@@ -98,8 +98,8 @@ func TestAdaptiveChatAndSettingsHaveMousePaths(t *testing.T) {
 	}
 	g.settings.TextScale = 1.5
 	chat = g.adaptiveChatLayout(layout)
-	if got := galleryFitText("SEND", chat.Send.width-54, galleryLabel, .88*g.adaptiveTextScale()); got != "SEND" {
-		t.Fatalf("maximum-text send label = %q, want fully visible", got)
+	if chat.Send.width != 48*layout.Flight.FlightScale() || chat.Send.height != 44*layout.Flight.FlightScale() {
+		t.Fatalf("compact send control = %+v", chat.Send)
 	}
 	composer := galleryFitTextTail("Found a rich prismite field│", chat.Composer.width-24*layout.Flight.FlightScale(), galleryBody, g.adaptiveTextScale())
 	if !strings.HasSuffix(composer, "field│") {

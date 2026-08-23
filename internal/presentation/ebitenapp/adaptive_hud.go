@@ -149,11 +149,7 @@ func (g *game) adaptiveChatLayout(l interfaceLayout) adaptiveChatLayout {
 		panel = l.Flight.ChatExpanded
 	}
 	s := l.Flight.FlightScale()
-	sendWidth := 88 * s
-	if g.settings.TextScale > 1 {
-		sendWidth += 60 * s * float32(g.settings.TextScale-1)
-	}
-	sendWidth = min(sendWidth, 124*s)
+	sendWidth := 48 * s
 	return adaptiveChatLayout{
 		Panel:    panel,
 		Close:    rectangle{x: panel.x + panel.width - 46*s, y: panel.y + 8*s, width: 38 * s, height: 38 * s},
@@ -208,8 +204,8 @@ func (g *game) drawAdaptiveChat(screen *ebiten.Image, l interfaceLayout, p uiPal
 		}
 	}
 	galleryTextVCenter(screen, galleryFitTextTail(composer, cl.Composer.width-24*s, galleryBody, textScale), rectangle{x: cl.Composer.x + 12*s, y: cl.Composer.y, width: cl.Composer.width - 24*s, height: cl.Composer.height}, galleryBody, textScale, composerColor)
-	sendHover, sendPressed := g.adaptivePointerState(cl.Send)
-	drawAdaptiveWorldAction(screen, cl.Send, adaptiveIconSend, "SEND", adaptiveActionPrimary, sendHover, sendPressed, p, .88*textScale)
+	canSend := strings.TrimSpace(g.chatInput) != ""
+	drawGalleryIconButton(screen, cl.Send, adaptiveIconSend, canSend, canSend)
 }
 
 func (g *game) adaptiveTargetLayout(now time.Time) adaptiveTargetLayout {
@@ -404,7 +400,7 @@ func (g *game) adaptiveStationEdgeAction(now time.Time) adaptiveStationEdgeActio
 	dx, dy = dx/length, dy/length
 	layout := layoutFor(g.width, g.height, g.settings.UIScale)
 	s := layout.Flight.FlightScale()
-	bounds := stationEdgeIndicatorBounds(float32(g.width), float32(g.height), dx, dy, 56*s, 12*s, g.stationEdgeBlockers(layout, now))
+	bounds := stationEdgeIndicatorBounds(float32(g.width), float32(g.height), dx, dy, 56*s, 2*s, g.stationEdgeBlockers(layout, now))
 	return adaptiveStationEdgeAction{
 		Bounds: bounds, DirectionX: dx, DirectionY: dy,
 		Visible: true, Active: g.returningToStation(),
@@ -520,25 +516,24 @@ func (g *game) stationEdgeBlockers(layout interfaceLayout, now time.Time) []rect
 
 func drawAdaptiveStationEdgeIndicator(screen *ebiten.Image, action adaptiveStationEdgeAction, hovered, pressed bool) {
 	r := action.Bounds
-	fill, border := galleryTheme.SurfaceRaised, galleryTheme.Accent
+	iconTone, arrowTone := galleryTheme.Text, galleryTheme.Accent
 	if action.Active {
-		fill = galleryTheme.AccentSoft
+		iconTone = galleryTheme.Accent
 	}
 	if pressed {
-		fill, border = galleryTheme.SurfacePressed, galleryTheme.Highlight
+		iconTone, arrowTone = galleryTheme.Accent, galleryTheme.Text
 	} else if hovered {
-		fill, border = galleryTheme.SurfaceHover, galleryTheme.Highlight
+		iconTone, arrowTone = galleryTheme.Highlight, galleryTheme.Highlight
 	}
-	drawGallerySurface(screen, r, gallerySurfaceStyle{fill: fill, border: border, radius: r.width * .22, shadow: true, edgeLight: true})
 	s := r.width / 56
 	cx, cy := r.x+r.width/2, r.y+r.height/2
 	dx, dy := action.DirectionX, action.DirectionY
-	drawAdaptiveIcon(screen, rectangle{x: cx - 14*s - dx*4*s, y: cy - 14*s - dy*4*s, width: 28 * s, height: 28 * s}, adaptiveIconStation, galleryTheme.Text)
+	drawAdaptiveIcon(screen, rectangle{x: cx - 14*s - dx*4*s, y: cy - 14*s - dy*4*s, width: 28 * s, height: 28 * s}, adaptiveIconStation, iconTone)
 	px, py := -dy, dx
 	tipX, tipY := cx+dx*23*s, cy+dy*23*s
 	baseX, baseY := cx+dx*15*s, cy+dy*15*s
-	vector.StrokeLine(screen, baseX+px*4*s, baseY+py*4*s, tipX, tipY, 2*s, galleryTheme.Accent, true)
-	vector.StrokeLine(screen, baseX-px*4*s, baseY-py*4*s, tipX, tipY, 2*s, galleryTheme.Accent, true)
+	vector.StrokeLine(screen, baseX+px*4*s, baseY+py*4*s, tipX, tipY, 2*s, arrowTone, true)
+	vector.StrokeLine(screen, baseX-px*4*s, baseY-py*4*s, tipX, tipY, 2*s, arrowTone, true)
 }
 
 func rectanglesOverlap(a, b rectangle) bool {
