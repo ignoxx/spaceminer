@@ -108,27 +108,31 @@ func drawReferenceCanvas(screen *ebiten.Image, target, reference rectangle, surf
 
 func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
 	l := worldMapPanelLayout(r)
-	fill := p.panel
-	fill.A = 248
-	drawQuietPanel(screen, r, fill, p.cyanSoft)
+	fill := color.RGBA{R: 7, G: 24, B: 31, A: 250}
+	drawAdaptiveSurface(screen, r, fill, color.RGBA{R: 27, G: 76, B: 87, A: 230}, 12, true)
 	s := responsiveTextScale(g.settings.TextScale, r.width, 1440)
-	drawText(screen, "Your map", float64(r.x+24), float64(r.y+18), 1.2*s, p.text)
-	drawText(screen, "Explored belts · saved pins · autopilot", float64(r.x+24), float64(r.y+42), .68*s, p.muted)
-	button(screen, l.Close, g.settings.Bindings["world_map"]+" close", true, p, s)
-	button(screen, l.SaveLocation, "Pin here", !g.mapMarkerTyping, p, s)
+	drawText(screen, "PERSONAL MAP", float64(r.x+24), float64(r.y+18), 1.2*s, p.text)
+	drawText(screen, "Fog clears permanently as you explore", float64(r.x+24), float64(r.y+45), .72*s, p.muted)
+	mx, my := ebiten.CursorPosition()
+	pressed := ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+	hover := func(bounds rectangle) bool { return bounds.contains(float32(mx), float32(my)) }
+	drawAdaptiveIconButton(screen, l.Close, adaptiveIconClose, false, hover(l.Close), hover(l.Close) && pressed, p)
+	drawAdaptiveButton(screen, l.SaveLocation, "SAVE POSITION", adaptiveActionQuiet, !g.mapMarkerTyping, false, hover(l.SaveLocation), hover(l.SaveLocation) && pressed, p, s)
 	_, _, hasSelection := g.selectedMapCoordinate()
-	button(screen, l.Rename, "Rename", hasSelection && !g.mapMarkerTyping, p, .78*s)
-	button(screen, l.Delete, "Delete", hasSelection && !g.mapMarkerTyping, p, .78*s)
+	if hasSelection {
+		drawAdaptiveButton(screen, l.Rename, "RENAME", adaptiveActionQuiet, !g.mapMarkerTyping, false, hover(l.Rename), hover(l.Rename) && pressed, p, .82*s)
+		drawAdaptiveButton(screen, l.Delete, "DELETE", adaptiveActionWarning, !g.mapMarkerTyping, false, hover(l.Delete), hover(l.Delete) && pressed, p, .82*s)
+	}
 	if g.mapMarkerTyping {
 		g.drawMapMarkerInput(screen, l, p, s)
 	}
 	g.ensureWorldMapView()
 	center, radius := g.mapViewCenter, g.mapViewRadius
 	mapArea := l.MapArea
-	vector.FillRect(screen, mapArea.x, mapArea.y, mapArea.width, mapArea.height, color.RGBA{R: 2, G: 8, B: 16, A: 255}, false)
+	drawAdaptiveSurface(screen, mapArea, color.RGBA{R: 2, G: 12, B: 18, A: 255}, color.RGBA{R: 18, G: 56, B: 66, A: 230}, 8, false)
 	tileSize := g.explorationTileSize()
-	mapTileFill := color.RGBA{R: 8, G: 43, B: 58, A: 255}
-	mapTileStroke := p.cyanSoft
+	mapTileFill := color.RGBA{R: 8, G: 37, B: 48, A: 255}
+	mapTileStroke := color.RGBA{R: 16, G: 58, B: 68, A: 220}
 	requestedBucketSize := mapTileBucketSize(len(g.personalMap.Tiles), tileSize, radius, mapArea)
 	if g.mapTileGroupRevision != g.mapRevision || g.mapTileGroupRequestedSize != requestedBucketSize || (len(g.mapTileGroups) == 0 && len(g.personalMap.Tiles) > 0) {
 		g.mapTileGroupRequestedSize = requestedBucketSize
@@ -172,34 +176,85 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 		vector.FillCircle(screen, x, y, 7, p.text, true)
 		vector.StrokeCircle(screen, x, y, 11, 1, p.cyan, true)
 	}
-	button(screen, l.ZoomIn, "+", true, p, 1.15*s)
-	button(screen, l.ZoomOut, "−", true, p, 1.15*s)
-	button(screen, l.ResetView, "Fit", true, p, .72*s)
-	x := l.Biomes.x
-	drawText(screen, "Biomes", float64(x), float64(l.Biomes.y), .88*s, p.cyan)
-	biomeY := l.Biomes.y + 22
-	maxBiomeRows := max(1, int((l.Biomes.height-22)/20))
+	drawAdaptiveButton(screen, l.ZoomIn, "+", adaptiveActionQuiet, true, false, hover(l.ZoomIn), hover(l.ZoomIn) && pressed, p, 1.1*s)
+	drawAdaptiveButton(screen, l.ZoomOut, "−", adaptiveActionQuiet, true, false, hover(l.ZoomOut), hover(l.ZoomOut) && pressed, p, 1.1*s)
+	drawAdaptiveButton(screen, l.ResetView, "FIT", adaptiveActionQuiet, true, false, hover(l.ResetView), hover(l.ResetView) && pressed, p, .76*s)
+
+	drawText(screen, "SAVED DESTINATIONS", float64(l.Destinations.x+4), float64(l.Destinations.y-23), .72*s, p.muted)
+	destinations := sortedCoordinates(g.personalMap.Destinations)
+	for i, destination := range destinations[:min(len(destinations), max(0, int((l.Destinations.height+8)/60)))] {
+		row := worldMapRowRect(l.Destinations, i, 52, 8)
+		distance := math.Hypot(destination.Point.X-player.X, destination.Point.Y-player.Y)
+		g.drawConnectedMapRow(screen, row, adaptiveIconPin, destination.Label, fmt.Sprintf("%.0f GU", distance), destination.ID == g.mapSelectedID, p, s)
+	}
+
+	drawText(screen, "BIOMES", float64(l.Biomes.x+4), float64(l.Biomes.y-22), .72*s, p.muted)
+	biomeY := l.Biomes.y
 	biomeRows := 0
 	for _, biome := range g.content.biomes {
-		if _, known := g.personalMap.Biomes[biome.ID]; known && biomeRows < maxBiomeRows {
-			drawText(screen, elide(biome.Name, 26), float64(x), float64(biomeY), .88*s, p.text)
-			biomeY += 20
+		if _, known := g.personalMap.Biomes[biome.ID]; known && biomeRows < max(1, int(l.Biomes.height/42)) {
+			row := rectangle{x: l.Biomes.x, y: biomeY, width: l.Biomes.width, height: 36}
+			drawAdaptiveSurface(screen, row, color.RGBA{R: 8, G: 27, B: 35, A: 235}, color.RGBA{R: 19, G: 54, B: 63, A: 210}, 6, false)
+			vector.FillCircle(screen, row.x+14, row.y+row.height/2, 4, biomeColor(biome.ID, p), true)
+			drawAdaptiveTextInRect(screen, elide(biome.Name, 25), rectangle{x: row.x + 28, y: row.y, width: row.width - 40, height: row.height}, .72*s, p.text, uiAlignStart)
+			biomeY += 42
 			biomeRows++
 		}
 	}
-	drawText(screen, "Saved pins", float64(x), float64(l.Rename.y-32), .92*s, p.cyan)
-	destinations := sortedCoordinates(g.personalMap.SavedCoordinates())
-	maxDestinationRows := max(0, int(l.Destinations.height/30))
-	for i, v := range destinations[:min(len(destinations), maxDestinationRows)] {
-		accent := p.text
-		prefix := "⌖"
-		if v.ID == g.mapSelectedID {
-			accent = p.amber
-			prefix = "◉"
-		}
-		drawText(screen, elide(fmt.Sprintf("%s %s", prefix, v.Label), 28), float64(x), float64(l.Destinations.y+float32(i)*30), s, accent)
+
+	drawText(screen, "PERSONAL MARKERS", float64(l.Markers.x+4), float64(l.Markers.y-22), .72*s, p.muted)
+	markers := sortedCoordinates(g.personalMap.Markers)
+	for i, marker := range markers[:min(len(markers), max(0, int((l.Markers.height+6)/50)))] {
+		row := worldMapRowRect(l.Markers, i, 44, 6)
+		g.drawConnectedMapRow(screen, row, adaptiveIconTarget, marker.Label, "", marker.ID == g.mapSelectedID, p, s)
 	}
-	drawText(screen, "Click pin to autopilot · wheel to zoom", float64(l.Legend.x), float64(l.Legend.y), .68*s, p.muted)
+
+	legendX := l.Legend.x
+	if hasSelection {
+		legendX = l.Delete.x + l.Delete.width + 16
+	}
+	drawAdaptiveTextInRect(screen, fmt.Sprintf("%d sectors charted · %d biomes discovered", len(g.personalMap.Tiles), len(g.personalMap.Biomes)), rectangle{x: legendX, y: l.Legend.y, width: max(float32(0), l.Legend.x+l.Legend.width-legendX), height: l.Legend.height}, .7*s, p.muted, uiAlignStart)
+	docked := g.station != nil && g.station.Docked
+	drawAdaptiveButton(screen, l.RouteStation, "ROUTE TO STATION", adaptiveActionPrimary, !docked, false, hover(l.RouteStation), hover(l.RouteStation) && pressed, p, s)
+}
+
+func worldMapRowRect(area rectangle, index int, height, gap float32) rectangle {
+	return rectangle{x: area.x, y: area.y + float32(index)*(height+gap), width: area.width, height: height}
+}
+
+func (g *game) drawConnectedMapRow(screen *ebiten.Image, row rectangle, icon adaptiveIcon, title, detail string, selected bool, p uiPalette, textScale float64) {
+	fill := color.RGBA{R: 10, G: 31, B: 39, A: 244}
+	border := color.RGBA{R: 23, G: 61, B: 71, A: 220}
+	if selected {
+		fill, border = adaptiveMix(fill, p.cyanSoft, .42), p.cyan
+	}
+	drawAdaptiveSurface(screen, row, fill, border, 7, false)
+	iconSize := min(float32(24), row.height-16)
+	drawAdaptiveIcon(screen, rectangle{x: row.x + 10, y: row.y + (row.height-iconSize)/2, width: iconSize, height: iconSize}, icon, chooseMapRowColor(selected, p))
+	textX := row.x + 44
+	textWidth := max(float32(0), row.x+row.width-12-textX)
+	if detail == "" {
+		drawAdaptiveTextInRect(screen, elide(title, 28), rectangle{x: textX, y: row.y, width: textWidth, height: row.height}, .76*textScale, p.text, uiAlignStart)
+		return
+	}
+	drawAdaptiveTextInRect(screen, elide(title, 28), rectangle{x: textX, y: row.y + 4, width: textWidth, height: 23}, .78*textScale, p.text, uiAlignStart)
+	drawAdaptiveTextInRect(screen, detail, rectangle{x: textX, y: row.y + 27, width: textWidth, height: 19}, .68*textScale, p.muted, uiAlignStart)
+}
+
+func chooseMapRowColor(selected bool, p uiPalette) color.RGBA {
+	if selected {
+		return p.cyan
+	}
+	return p.amber
+}
+
+func biomeColor(id string, p uiPalette) color.RGBA {
+	value := uint32(2166136261)
+	for _, char := range id {
+		value = (value ^ uint32(char)) * 16777619
+	}
+	colors := []color.RGBA{p.cyan, p.amber, p.magenta, color.RGBA{R: 111, G: 185, B: 145, A: 255}}
+	return colors[int(value%uint32(len(colors)))]
 }
 
 func drawSavedLocationIcon(screen *ebiten.Image, x, y, size float32, accent color.RGBA, selected bool) {

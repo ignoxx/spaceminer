@@ -2,6 +2,7 @@ package ebitenapp
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"image/png"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	gameclient "github.com/ignoxx/spaceminer/internal/client"
+	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
 	"github.com/ignoxx/spaceminer/internal/session"
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
@@ -55,9 +57,9 @@ func runPlaytestPanelCapture(output string) error {
 	}
 	ships := []session.ShipDefinition{
 		{ID: "prototype_deep_miner", Name: "Prototype Deep Miner", Role: "deep-space mining", Description: "Specialist for long hazardous expeditions", Visual: "images/ships/starter.png", Speed: 100, CargoCapacity: 60, MaxHull: 120, BatteryCapacity: 150, EnergyRegeneration: 8, MiningSpeed: 7, MiningRange: 150, DrillStrength: 30, RadiationResistance: 3, CreditCost: 4000},
-		{ID: "prototype_hauler", Name: "Prototype Hauler", Visual: "images/ships/starter.png", Speed: 80, CargoCapacity: 100, MaxHull: 170, RadiationResistance: 5},
-		{ID: "prototype_scout", Name: "Prototype Scout", Visual: "images/ships/starter.png", Speed: 190, CargoCapacity: 28, MaxHull: 65},
-		{ID: "starter", Name: "Prototype Starter", Visual: "images/ships/starter.png", Speed: 105, CargoCapacity: 40, MaxHull: 90},
+		{ID: "prototype_hauler", Name: "Prototype Hauler", Role: "heavy cargo platform", Description: "A durable hauler built for long returns with a full hold", Visual: "images/ships/starter.png", Speed: 80, CargoCapacity: 100, MaxHull: 170, RadiationResistance: 5},
+		{ID: "prototype_scout", Name: "Prototype Scout", Role: "rapid survey craft", Description: "Fast and light for charting the edge of known space", Visual: "images/ships/starter.png", Speed: 190, CargoCapacity: 28, MaxHull: 65},
+		{ID: "starter", Name: "Prototype Starter", Role: "balanced miner", Description: "A dependable first ship for nearby expeditions", Visual: "images/ships/starter.png", Speed: 105, CargoCapacity: 40, MaxHull: 90},
 	}
 	achievements := []session.AchievementDefinition{{ID: "first", Name: "Prototype First Haul"}, {ID: "collector", Name: "Prototype Collector"}, {ID: "earner", Name: "Prototype Earner"}, {ID: "fleet", Name: "Prototype Fleet"}, {ID: "regular", Name: "Prototype Regular"}}
 	progress := []*spaceminerpb.AchievementProgress{{AchievementId: "first", Earned: true}, {AchievementId: "collector", Current: 2, Threshold: 5}, {AchievementId: "earner", Earned: true}, {AchievementId: "fleet", Earned: true}, {AchievementId: "regular", Earned: true}}
@@ -83,11 +85,32 @@ func runPlaytestPanelCapture(output string) error {
 	g.content.world = session.WorldDefinition{StationName: "Central Station", StationX: 0, StationY: 0, SafeZoneRadius: 500}
 	g.content.asteroidFamilies = map[string]string{"crystal": "Crystal Cluster"}
 	g.station.Docked = false
-	g.session = &gameclient.GameSession{Initial: session.InitialState{World: session.WorldSnapshot{PlayerShipID: "ship:local"}}}
+	g.session = &gameclient.GameSession{Initial: session.InitialState{Identity: session.Identity{DisplayName: "local-player"}, World: session.WorldSnapshot{PlayerShipID: "ship:local"}}}
 	g.playerShipID = "ship:local"
 	g.flights = map[string]*gameclient.Flight{"ship:local": {State: movement.State{Position: movement.Point{}, Destination: movement.Point{}, Speed: 105, UpdatedAt: now}}}
 	g.asteroids["capture-asteroid"].state.Position = &spaceminerpb.QuantizedPoint{X: int32(280 * movement.UnitsPerWireUnit), Y: int32(-60 * movement.UnitsPerWireUnit)}
 	g.asteroids["capture-asteroid"].state.FamilyId = "crystal"
+	g.personalMap = exploration.Map{
+		Tiles: map[exploration.Tile]struct{}{
+			{X: -3, Y: -2}: {}, {X: -2, Y: -2}: {}, {X: -1, Y: -2}: {}, {X: 0, Y: -2}: {}, {X: 1, Y: -2}: {},
+			{X: -3, Y: -1}: {}, {X: -2, Y: -1}: {}, {X: -1, Y: -1}: {}, {X: 0, Y: -1}: {}, {X: 1, Y: -1}: {}, {X: 2, Y: -1}: {},
+			{X: -2, Y: 0}: {}, {X: -1, Y: 0}: {}, {X: 0, Y: 0}: {}, {X: 1, Y: 0}: {}, {X: 2, Y: 0}: {},
+			{X: -1, Y: 1}: {}, {X: 0, Y: 1}: {}, {X: 1, Y: 1}: {}, {X: 2, Y: 1}: {},
+		},
+		Biomes: map[string]struct{}{"eventide_halo": {}, "crystal_reach": {}, "ember_expanse": {}},
+		Destinations: map[string]exploration.SavedCoordinate{
+			"ember":  {ID: "ember", Label: "Ember Drift", Point: movement.Point{X: 850, Y: 420}},
+			"quiet":  {ID: "quiet", Label: "Quiet Expanse", Point: movement.Point{X: -900, Y: -650}},
+			"vesper": {ID: "vesper", Label: "Vesper Shelf", Point: movement.Point{X: 320, Y: 980}},
+		},
+		Markers: map[string]exploration.SavedCoordinate{
+			"ferric": {ID: "ferric", Label: "Rich ferric pocket", Point: movement.Point{X: -340, Y: 180}},
+			"debris": {ID: "debris", Label: "Debris field", Point: movement.Point{X: 640, Y: -540}},
+		},
+	}
+	g.content.biomes = []session.BiomeDefinition{{ID: "eventide_halo", Name: "Eventide Halo"}, {ID: "crystal_reach", Name: "Crystal Reach"}, {ID: "ember_expanse", Name: "Ember Expanse"}}
+	g.leaderboardCategory = "lifetime_score"
+	g.leaderboard = &spaceminerpb.Leaderboard{Category: "lifetime_score", Ranks: []*spaceminerpb.LeaderboardRank{{Rank: 41, DisplayName: "Mara", Value: 206400}, {Rank: 42, DisplayName: "local-player", Value: 184220, IsRequester: true}, {Rank: 43, DisplayName: "Ivo", Value: 181950}}}
 	activeFontRuntime = g.assets.fonts
 	const captureWidth, captureHeight = 1920, 1080
 	g.width, g.height = captureWidth, captureHeight
@@ -113,9 +136,48 @@ func runPlaytestPanelCapture(output string) error {
 		g.settings.UIScale, g.settings.TextScale, g.settings.MasterVolume = .85, .95, .8
 		g.settingsOpen = true
 		g.drawInterface(screen, p, now, movement.Point{}, session.BiomeDefinition{ID: "eventide_halo", Name: "Eventide Halo"})
-	}}, {"return", func(screen *ebiten.Image) { g.drawReturnSummary(screen, stationRect, p) }}, {"hangar", func(screen *ebiten.Image) { g.stationTab = 1; g.drawStation(screen, stationRect, p) }}, {"log", func(screen *ebiten.Image) { g.stationTab = 2; g.drawStation(screen, stationRect, p) }}, {"profile", func(screen *ebiten.Image) {
+	}}, {"map", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.resetWorldMapView()
+		g.drawWorldMapBase(screen, layoutFor(captureWidth, captureHeight, 1).Map, p, movement.Point{})
+	}}, {"map-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.resetWorldMapView()
+		g.drawWorldMapBase(screen, layoutFor(captureWidth, captureHeight, 1).Map, p, movement.Point{})
+	}}, {"return", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.drawReturnSummary(screen, stationRect, p)
+	}}, {"hangar", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.stationTab = 0
+		g.drawStationBase(screen, stationRect, p)
+	}}, {"hangar-large-text", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.settings.TextScale = 1.5
+		g.stationTab = 0
+		g.drawStationBase(screen, stationRect, p)
+	}}, {"station-profile", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.stationTab = 1
+		g.drawStationBase(screen, stationRect, p)
+	}}, {"leaderboards", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
+		g.stationTab = 2
+		g.drawStationBase(screen, stationRect, p)
+	}}, {"profile", func(screen *ebiten.Image) {
+		g.settings = DefaultSettings()
 		g.drawProfileOverlay(screen, layoutFor(captureWidth, captureHeight, 1).Profile, p)
 	}}}
+	if only := os.Getenv("SPACEMINER_CAPTURE_UI_SCREEN"); only != "" {
+		for _, capture := range captures {
+			if capture.name == only {
+				captures = captures[:1]
+				captures[0] = capture
+				break
+			}
+		}
+	}
 	runner := &captureRunner{width: captureWidth, height: captureHeight, output: output, captures: captures}
 	ebiten.SetWindowSize(runner.width, runner.height)
 	if err := ebiten.RunGame(runner); err != nil && err != ebiten.Termination {
@@ -150,12 +212,14 @@ func (r *captureRunner) Draw(screen *ebiten.Image) {
 	if r.done || r.err != nil {
 		return
 	}
-	screen.Clear()
 	capture := r.captures[r.index]
+	screen.Clear()
 	capture.draw(screen)
+	pixels := image.NewRGBA(image.Rect(0, 0, r.width, r.height))
+	screen.ReadPixels(pixels.Pix)
 	file, err := os.Create(filepath.Join(r.output, capture.name+".png"))
 	if err == nil {
-		err = png.Encode(file, screen)
+		err = png.Encode(file, pixels)
 		if closeErr := file.Close(); err == nil {
 			err = closeErr
 		}

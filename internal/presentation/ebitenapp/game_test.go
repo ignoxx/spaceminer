@@ -562,7 +562,7 @@ func TestStationWorkspaceOwnsInputAndUsesProgressiveTabs(t *testing.T) {
 	if !g.uiAt(layout.Station.x+10, layout.Station.y+10, layout) {
 		t.Fatal("station workspace leaked input to world")
 	}
-	if len(stationTabs) != 3 || stationTabs[0] != "TRADE" || stationTabs[2] != "LOG" {
+	if len(stationTabs) != 3 || stationTabs[0] != "HANGAR" || stationTabs[2] != "LEADERBOARDS" {
 		t.Fatalf("station tabs=%v", stationTabs)
 	}
 	if g.ownedShip("starter") == nil || g.ownedShip("hidden") != nil {
@@ -1284,10 +1284,7 @@ func TestStationClickTargetsAtMultipleScales(t *testing.T) {
 	for _, size := range sizes {
 		for _, scale := range scales {
 			layout := layoutFor(size.width, size.height, scale)
-			r := layout.Station
-			u := min(r.width/1120, r.height/780)
-			tabBounds := rectangle{x: r.x + 28*u, y: r.y + 74*u, width: r.width - 56*u, height: 34 * u}
-			pills := uiTabs{Bounds: tabBounds, Labels: stationTabs}.Rects()
+			pills := stationWorkspaceLayoutFor(layout.Station).Nav
 			for _, tab := range testTabs {
 				g.stationTab = 99
 				tabCenterX := pills[tab].x + pills[tab].width/2
@@ -1357,9 +1354,8 @@ func TestJournalTitleHitTestMatchesDrawnRowsAfterScroll(t *testing.T) {
 	}
 }
 
-func TestLeaderboardCategoryHitTestUsesRanksRectScale(t *testing.T) {
-	// drawLeaderboard scales the category row from the ranks rect; the click
-	// handler must use the same rect and scale or the category is unreachable.
+func TestLeaderboardCategoryHitTestUsesStationContentScale(t *testing.T) {
+	// drawLeaderboard and its click handler share the full station content rect.
 	g := &game{
 		settings:    DefaultSettings(),
 		station:     &spaceminerpb.StationState{Docked: true},
@@ -1369,12 +1365,11 @@ func TestLeaderboardCategoryHitTestUsesRanksRectScale(t *testing.T) {
 	for _, size := range [][2]int{{1280, 720}, {2560, 1440}} {
 		layout := layoutFor(size[0], size[1], 1)
 		body := stationBodyRect(layout.Station)
-		ranks := stationLogRanksRect(body)
-		ru := min(ranks.width/1052, ranks.height/590)
-		categoryY := leaderboardCategoryY(ranks, ru)
+		ru := min(body.width/1052, body.height/590)
+		categoryY := leaderboardCategoryY(body, ru)
 		for i, category := range leaderboardCategories {
-			categoryWidth := ranks.width / float32(len(leaderboardCategories))
-			x := ranks.x + float32(i)*categoryWidth + categoryWidth/2
+			categoryWidth := body.width / float32(len(leaderboardCategories))
+			x := body.x + float32(i)*categoryWidth + categoryWidth/2
 			if err := g.handleStationClick(x, categoryY+12*ru, layout); err != nil {
 				t.Fatalf("%dx%d category %q click error: %v", size[0], size[1], category, err)
 			}

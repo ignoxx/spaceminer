@@ -25,8 +25,8 @@ type interfaceLayout struct {
 }
 
 type worldMapLayout struct {
-	Panel, Close, SaveLocation, MapArea, Biomes, Destinations, Legend rectangle
-	Rename, Delete, ZoomIn, ZoomOut, ResetView                        rectangle
+	Panel, Close, SaveLocation, MapArea, Biomes, Destinations, Markers, Legend rectangle
+	Rename, Delete, RouteStation, ZoomIn, ZoomOut, ResetView                   rectangle
 }
 
 type settingsLayout struct {
@@ -80,21 +80,29 @@ const (
 )
 
 func worldMapPanelLayout(panel rectangle) worldMapLayout {
-	padding := float32(30)
-	headerHeight := float32(80)
-	footerHeight := float32(42)
-	sidebarX := panel.x + panel.width*.735
-	sidebarWidth := panel.x + panel.width - padding - sidebarX
+	padding := float32(20)
+	headerHeight := float32(74)
+	footerHeight := float32(70)
+	railWidth := min(float32(300), panel.width*.30)
+	mapWidth := panel.width - railWidth - 3*padding
+	sidebarX := panel.x + 2*padding + mapWidth
+	sidebarWidth := railWidth
+	contentHeight := panel.height - headerHeight - footerHeight
+	destinationHeight := min(float32(210), contentHeight*.36)
+	biomeHeight := min(float32(168), contentHeight*.30)
+	markersY := panel.y + headerHeight + destinationHeight + biomeHeight + 44
 	return worldMapLayout{
 		Panel:        panel,
-		Close:        rectangle{x: panel.x + panel.width - 150, y: panel.y + 20, width: 120, height: 34},
-		SaveLocation: rectangle{x: panel.x + panel.width - 330, y: panel.y + 20, width: 160, height: 34},
-		MapArea:      rectangle{x: panel.x + padding, y: panel.y + headerHeight, width: panel.width * .685, height: panel.height - headerHeight - footerHeight},
-		Biomes:       rectangle{x: sidebarX, y: panel.y + headerHeight, width: sidebarWidth, height: 112},
-		Destinations: rectangle{x: sidebarX, y: panel.y + 294, width: sidebarWidth, height: panel.height - 336},
-		Legend:       rectangle{x: panel.x + padding, y: panel.y + panel.height - 30, width: panel.width - 2*padding, height: 20},
-		Rename:       rectangle{x: sidebarX, y: panel.y + 246, width: (sidebarWidth - 8) / 2, height: 30},
-		Delete:       rectangle{x: sidebarX + (sidebarWidth-8)/2 + 8, y: panel.y + 246, width: (sidebarWidth - 8) / 2, height: 30},
+		Close:        rectangle{x: panel.x + panel.width - 56, y: panel.y + 16, width: 42, height: 42},
+		SaveLocation: rectangle{x: panel.x + panel.width - 224, y: panel.y + 18, width: 152, height: 38},
+		MapArea:      rectangle{x: panel.x + padding, y: panel.y + headerHeight, width: mapWidth, height: contentHeight},
+		Destinations: rectangle{x: sidebarX, y: panel.y + headerHeight + 24, width: sidebarWidth, height: destinationHeight - 24},
+		Biomes:       rectangle{x: sidebarX, y: panel.y + headerHeight + destinationHeight + 22, width: sidebarWidth, height: biomeHeight - 22},
+		Markers:      rectangle{x: sidebarX, y: markersY + 22, width: sidebarWidth, height: max(float32(0), panel.y+panel.height-footerHeight-markersY-22)},
+		Legend:       rectangle{x: panel.x + padding, y: panel.y + panel.height - 56, width: mapWidth, height: 42},
+		Rename:       rectangle{x: panel.x + padding, y: panel.y + panel.height - 54, width: 104, height: 38},
+		Delete:       rectangle{x: panel.x + padding + 112, y: panel.y + panel.height - 54, width: 104, height: 38},
+		RouteStation: rectangle{x: sidebarX, y: panel.y + panel.height - 54, width: sidebarWidth, height: 38},
 		ZoomIn:       rectangle{x: panel.x + padding + 10, y: panel.y + headerHeight + 10, width: 34, height: 34},
 		ZoomOut:      rectangle{x: panel.x + padding + 50, y: panel.y + headerHeight + 10, width: 34, height: 34},
 		ResetView:    rectangle{x: panel.x + padding + 90, y: panel.y + headerHeight + 10, width: 82, height: 34},

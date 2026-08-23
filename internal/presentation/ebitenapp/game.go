@@ -1169,6 +1169,13 @@ func (g *game) handleWorldMapClick(x, y int) error {
 	if mapLayout.Delete.contains(float32(x), float32(y)) {
 		return g.deleteSelectedMapCoordinate()
 	}
+	if mapLayout.RouteStation.contains(float32(x), float32(y)) {
+		if g.station == nil || !g.station.Docked {
+			g.worldMapOpen = false
+			return g.returnToStation(time.Now())
+		}
+		return nil
+	}
 	if savedID, ok := g.worldMapDestinationAt(float32(x), float32(y), layout); ok {
 		return g.startMapAutopilot(savedID)
 	}
@@ -2119,16 +2126,28 @@ func recoveredTravel(updates []*spaceminerpb.MovementUpdate, playerShipID string
 }
 
 func (g *game) worldMapDestinationAt(x, y float32, layout interfaceLayout) (string, bool) {
-	rows := worldMapPanelLayout(layout.Map).Destinations
-	if !rows.contains(x, y) {
-		return "", false
+	l := worldMapPanelLayout(layout.Map)
+	if l.Destinations.contains(x, y) {
+		index := int((y - l.Destinations.y) / 60)
+		values := sortedCoordinates(g.personalMap.Destinations)
+		if index >= 0 && index < len(values) {
+			row := worldMapRowRect(l.Destinations, index, 52, 8)
+			if row.contains(x, y) {
+				return values[index].ID, true
+			}
+		}
 	}
-	index := int((y - rows.y) / 30)
-	values := sortedCoordinates(g.personalMap.SavedCoordinates())
-	if index < 0 || index >= len(values) {
-		return "", false
+	if l.Markers.contains(x, y) {
+		index := int((y - l.Markers.y) / 50)
+		values := sortedCoordinates(g.personalMap.Markers)
+		if index >= 0 && index < len(values) {
+			row := worldMapRowRect(l.Markers, index, 44, 6)
+			if row.contains(x, y) {
+				return values[index].ID, true
+			}
+		}
 	}
-	return values[index].ID, true
+	return "", false
 }
 
 func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {

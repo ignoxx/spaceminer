@@ -76,5 +76,5 @@ func (g *game) handleDeathNoticeClick(x, y float32, layout interfaceLayout) erro
 func (g *game) dismissDeathNotice() {
 	g.deathNoticeOpen = false
 	g.openStationWorkspace()
-	g.stationTab = 1
+	g.stationTab = 0
 }

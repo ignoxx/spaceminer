@@ -14,7 +14,7 @@ func TestDeathNoticeClickReturnsToHangarFromAnyPointerTarget(t *testing.T) {
 	if g.deathNoticeOpen {
 		t.Fatal("death notice stayed open after pointer input")
 	}
-	if !g.stationOpen || g.stationTab != 1 {
+	if !g.stationOpen || g.stationTab != 0 {
 		t.Fatalf("recovery workspace = open:%v tab:%d, want hangar tab", g.stationOpen, g.stationTab)
 	}
 	if g.returnSummaryOpen || g.profileOpen {
