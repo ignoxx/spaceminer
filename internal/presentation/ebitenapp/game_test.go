@@ -908,7 +908,6 @@ func TestControlReferenceProjectsCurrentBindingsAndActualActions(t *testing.T) {
 	settings.Bindings["mine"] = "D"
 	settings.Bindings["cancel_autopilot"] = "H"
 	settings.Bindings["settings"] = "F10"
-	settings.Bindings["diagnostics"] = "F3"
 	lines := controlReference(settings)
 	want := map[string]string{
 		"Control reference": "C",
@@ -917,7 +916,6 @@ func TestControlReferenceProjectsCurrentBindingsAndActualActions(t *testing.T) {
 		"Mining beam":       "D",
 		"Cancel autopilot":  "H",
 		"Settings":          "F10",
-		"Diagnostics":       "F3",
 	}
 	for _, line := range lines {
 		if input, exists := want[line.Action]; exists {
@@ -929,6 +927,11 @@ func TestControlReferenceProjectsCurrentBindingsAndActualActions(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("control reference omitted binding-backed actions: %v", want)
+	}
+	for _, line := range lines {
+		if line.Action == "Diagnostics" {
+			t.Fatal("developer-only diagnostics appeared in the player control reference")
+		}
 	}
 	for _, action := range []string{"Select asteroid target", "Heading lock", "Global chat", "Public profile"} {
 		found := false

@@ -117,6 +117,21 @@ func runPlaytestPanelCapture(output string) error {
 	const captureWidth, captureHeight = 1920, 1080
 	g.width, g.height = captureWidth, captureHeight
 	stationRect := layoutFor(captureWidth, captureHeight, 1).Station
+	resetIntegrated := func() {
+		g.settings = DefaultSettings()
+		g.worldMapOpen, g.settingsOpen, g.stationOpen, g.returnSummaryOpen = false, false, false, false
+		g.profileOpen, g.controlsOpen, g.deathNoticeOpen = false, false, false
+		g.station.Docked, g.stationTab = false, 0
+		g.saleResult, g.salePending = nil, false
+		g.chat, g.chatExpanded, g.chatTyping, g.chatInput = nil, false, false, ""
+		g.notifications, g.worldPopups = nil, nil
+		g.biomeIntro, g.debugLegacyRadar, g.miningFeedback = biomeIntroState{}, false, false
+		g.rebindingAction, g.bindingFeedback = "", ""
+		g.mining.TargetAsteroidId = "capture-asteroid"
+		g.mining.MiningActive, g.mining.MiningIntent = false, false
+		g.mining.Hull, g.mining.RadiationExposure = 73, 3
+		g.session.AcknowledgeRecovery()
+	}
 	captures := []struct {
 		name string
 		draw func(*ebiten.Image)
@@ -255,25 +270,104 @@ func runPlaytestPanelCapture(output string) error {
 		g.settings.TextScale = 1.5
 		g.drawNotifications(screen, layoutFor(captureWidth, captureHeight, 1).Notifications, p, now)
 	}}, {"client-flight-integrated", func(screen *ebiten.Image) {
-		g.settings = DefaultSettings()
-		g.worldMapOpen, g.settingsOpen, g.stationOpen, g.returnSummaryOpen, g.profileOpen, g.controlsOpen, g.deathNoticeOpen = false, false, false, false, false, false, false
-		g.station.Docked = false
-		g.mining.TargetAsteroidId = "capture-asteroid"
+		resetIntegrated()
 		stationX := g.content.world.StationX
 		g.content.world.StationX = -3000
 		g.Draw(screen)
 		g.content.world.StationX = stationX
 	}}, {"client-station-integrated", func(screen *ebiten.Image) {
-		g.settings = DefaultSettings()
-		g.worldMapOpen, g.settingsOpen, g.returnSummaryOpen, g.profileOpen, g.controlsOpen, g.deathNoticeOpen = false, false, false, false, false, false
+		resetIntegrated()
 		g.station.Docked, g.stationOpen, g.stationTab = true, true, 0
 		g.mining.TargetAsteroidId = ""
 		g.Draw(screen)
 	}}, {"client-map-integrated", func(screen *ebiten.Image) {
-		g.settings = DefaultSettings()
-		g.worldMapOpen, g.settingsOpen, g.stationOpen, g.returnSummaryOpen, g.profileOpen, g.controlsOpen, g.deathNoticeOpen = true, false, false, false, false, false, false
-		g.station.Docked = false
+		resetIntegrated()
+		g.worldMapOpen = true
 		g.resetWorldMapView()
+		g.Draw(screen)
+	}}, {"client-settings-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.settingsOpen = true
+		g.Draw(screen)
+	}}, {"client-settings-rebinding-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.settingsOpen = true
+		g.rebindingAction = "world_map"
+		g.bindingFeedback = "Press a unique key for personal map"
+		g.Draw(screen)
+	}}, {"client-controls-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.controlsOpen = true
+		g.Draw(screen)
+	}}, {"client-profile-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.profileOpen = true
+		g.Draw(screen)
+	}}, {"client-station-profile-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.station.Docked, g.stationOpen, g.stationTab = true, true, 1
+		g.Draw(screen)
+	}}, {"client-leaderboards-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.station.Docked, g.stationOpen, g.stationTab = true, true, 2
+		g.Draw(screen)
+	}}, {"client-sell-cargo-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.station.Docked, g.returnSummaryOpen = true, true
+		g.Draw(screen)
+	}}, {"client-sale-summary-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.station.Docked, g.returnSummaryOpen = true, true
+		g.saleResult = &spaceminerpb.SaleResult{Accepted: true, CreditsEarned: 708, Credits: 982, LifetimeScore: 1142}
+		g.Draw(screen)
+	}}, {"client-death-recovery-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.deathNoticeOpen = true
+		g.deathNotice = &spaceminerpb.DeathNotice{ShipId: "prototype_hauler", Recovered: true, CargoLost: true, RecoveryHull: 170, RecoveryEnergy: 150, ShipExpeditions: 13, ShipDistance: 37483, ShipCargoUnits: 144}
+		g.Draw(screen)
+	}}, {"client-sync-recovery-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		sessionReady := g.session
+		g.session = &gameclient.GameSession{Initial: sessionReady.Initial}
+		g.Draw(screen)
+		g.session = sessionReady
+	}}, {"client-chat-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.chatExpanded, g.chatTyping, g.chatInput = true, true, "Found a rich prismite field"
+		g.chat = []*spaceminerpb.ChatMessage{{DisplayName: "Mara", Text: "The Eventide route is clear."}, {DisplayName: "local-player", Text: "Heading back with a full hold."}, {DisplayName: "Ivo", Text: "Nice haul."}}
+		g.Draw(screen)
+	}}, {"client-chat-large-text-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.settings.TextScale = 1.5
+		g.chatExpanded, g.chatTyping, g.chatInput = true, true, "Found a rich prismite field"
+		g.chat = []*spaceminerpb.ChatMessage{{DisplayName: "Mara", Text: "The Eventide route is clear."}, {DisplayName: "local-player", Text: "Heading back with a full hold."}, {DisplayName: "Ivo", Text: "Nice haul."}}
+		g.Draw(screen)
+	}}, {"client-local-scan-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.debugLegacyRadar = true
+		g.Draw(screen)
+	}}, {"client-local-scan-large-text-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.settings.TextScale = 1.5
+		g.debugLegacyRadar = true
+		g.Draw(screen)
+	}}, {"client-notifications-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		drawnAt := time.Now()
+		g.notifications = []notification{{Kind: notificationDiscovery, Message: "Prototype Prismite entered the collection", At: drawnAt}, {Kind: notificationAchievement, Message: "Prototype First Haul", At: drawnAt}, {Kind: notificationCargo, Message: "Cargo hold is full", At: drawnAt}}
+		g.Draw(screen)
+	}}, {"client-biome-intro-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		biomes := g.content.biomes
+		g.content.biomes = []session.BiomeDefinition{{ID: "eventide_halo", Name: "Eventide Halo", ExplorationSignificance: "frontier mineral belt", Radiation: 3, MinDistance: 0, MaxDistance: 10000, ArcDegrees: 360, AsteroidFamilies: []session.AsteroidFamilyWeight{{FamilyID: "crystal", Weight: 1}}}}
+		g.biomeIntro = biomeIntroState{ID: "eventide_halo", StartedAt: time.Now().Add(-time.Second)}
+		g.Draw(screen)
+		g.content.biomes = biomes
+	}}, {"client-world-feedback-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		drawnAt := time.Now()
+		g.miningFeedback = true
+		g.worldPopups = []worldPopup{{asteroidID: "capture-asteroid", kind: worldPopupLoot, text: "+6 PRISMITE", clr: galleryTheme.Warning, born: drawnAt.Add(-450 * time.Millisecond)}, {asteroidID: "capture-asteroid", kind: worldPopupStatus, text: "CARGO FULL", clr: galleryTheme.Danger, born: drawnAt.Add(-600 * time.Millisecond)}}
 		g.Draw(screen)
 	}}}
 	if only := os.Getenv("SPACEMINER_CAPTURE_UI_SCREEN"); only != "" {

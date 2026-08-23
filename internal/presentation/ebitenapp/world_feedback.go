@@ -137,9 +137,9 @@ func (g *game) pruneWorldPopups(now time.Time) {
 	g.worldPopups = kept
 }
 
-// drawWorldPopups renders loot popups first and status popups on top. Loot
-// drifts right and moves briskly; status drifts left, moves slowly, lives
-// longer, and is drawn larger so it always out-ranks loot in attention.
+// drawWorldPopups renders loot popups first and status popups on top. Their
+// separate lanes prevent simultaneous rewards and warnings from colliding.
+// Both lanes are clamped to the viewport so edge targets cannot bleed text.
 func (g *game) drawWorldPopups(screen *ebiten.Image, camera presentation.Camera, now time.Time) {
 	if !g.miningFeedback {
 		return
@@ -152,10 +152,12 @@ func (g *game) drawWorldPopups(screen *ebiten.Image, camera presentation.Camera,
 		lifetime := worldPopupLifetime.Seconds()
 		role := galleryCaption
 		riseAmount := float32(44)
+		anchorX, anchorY := float32(140), float32(-58)
 		if kind == worldPopupStatus {
 			lifetime = worldPopupStatusLifetime.Seconds()
 			role = galleryLabel
 			riseAmount = 26
+			anchorX, anchorY = -190, -16
 		}
 		for i := range g.worldPopups {
 			pop := &g.worldPopups[i]
@@ -195,7 +197,13 @@ func (g *game) drawWorldPopups(screen *ebiten.Image, camera presentation.Camera,
 			clr.A = uint8(float32(clr.A) * fadeIn * (1 - fadeOut))
 			textScale := responsiveTextScale(g.settings.TextScale, float32(g.width), 900)
 			value := galleryFitText(pop.text, 280, role, textScale)
-			galleryTextCentered(screen, value, rectangle{at.X + drift - 140, at.Y - rise + fall, 280, 28}, role, textScale, clr)
+			bounds := rectangle{
+				x:      min(max(8, at.X+anchorX+drift-140), float32(g.width)-288),
+				y:      min(max(8, at.Y+anchorY-rise+fall), float32(g.height)-36),
+				width:  280,
+				height: 28,
+			}
+			galleryTextCentered(screen, value, bounds, role, textScale, clr)
 		}
 	}
 }

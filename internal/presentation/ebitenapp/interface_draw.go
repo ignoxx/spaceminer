@@ -66,11 +66,11 @@ func minimapMarkerForAsteroid(state *spaceminerpb.AsteroidState) asteroidMinimap
 func drawMinimapAsteroidMarker(screen *ebiten.Image, x, y, size float32, marker asteroidMinimapMarker, p uiPalette) {
 	switch marker {
 	case asteroidMinimapDepleted:
-		vector.FillRect(screen, x-size, y-size, size*2, size*2, p.muted, false)
-		vector.StrokeLine(screen, x-size, y-size, x+size, y+size, 1, p.panel, true)
-		vector.StrokeLine(screen, x+size, y-size, x-size, y+size, 1, p.panel, true)
+		vector.FillRect(screen, x-size, y-size, size*2, size*2, galleryTheme.TextMuted, false)
+		vector.StrokeLine(screen, x-size, y-size, x+size, y+size, 1, galleryTheme.CanvasRaised, true)
+		vector.StrokeLine(screen, x+size, y-size, x-size, y+size, 1, galleryTheme.CanvasRaised, true)
 	default:
-		vector.StrokeRect(screen, x-size, y-size, size*2, size*2, 2, p.amber, true)
+		vector.StrokeRect(screen, x-size, y-size, size*2, size*2, 2, galleryTheme.Warning, true)
 	}
 }
 

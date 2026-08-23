@@ -139,11 +139,16 @@ func (g *game) adaptiveChatLayout(l interfaceLayout) adaptiveChatLayout {
 		panel = l.Flight.ChatExpanded
 	}
 	s := l.Flight.FlightScale()
+	sendWidth := 88 * s
+	if g.settings.TextScale > 1 {
+		sendWidth += 60 * s * float32(g.settings.TextScale-1)
+	}
+	sendWidth = min(sendWidth, 124*s)
 	return adaptiveChatLayout{
 		Panel:    panel,
 		Close:    rectangle{x: panel.x + panel.width - 46*s, y: panel.y + 8*s, width: 38 * s, height: 38 * s},
-		Composer: rectangle{x: panel.x + 12*s, y: panel.y + panel.height - 56*s, width: panel.width - 120*s, height: 44 * s},
-		Send:     rectangle{x: panel.x + panel.width - 100*s, y: panel.y + panel.height - 56*s, width: 88 * s, height: 44 * s},
+		Composer: rectangle{x: panel.x + 12*s, y: panel.y + panel.height - 56*s, width: panel.width - sendWidth - 32*s, height: 44 * s},
+		Send:     rectangle{x: panel.x + panel.width - sendWidth - 12*s, y: panel.y + panel.height - 56*s, width: sendWidth, height: 44 * s},
 	}
 }
 
@@ -192,7 +197,7 @@ func (g *game) drawAdaptiveChat(screen *ebiten.Image, l interfaceLayout, p uiPal
 			composer += "│"
 		}
 	}
-	galleryTextVCenter(screen, galleryFitText(composer, cl.Composer.width-24*s, galleryBody, textScale), rectangle{x: cl.Composer.x + 12*s, y: cl.Composer.y, width: cl.Composer.width - 24*s, height: cl.Composer.height}, galleryBody, textScale, composerColor)
+	galleryTextVCenter(screen, galleryFitTextTail(composer, cl.Composer.width-24*s, galleryBody, textScale), rectangle{x: cl.Composer.x + 12*s, y: cl.Composer.y, width: cl.Composer.width - 24*s, height: cl.Composer.height}, galleryBody, textScale, composerColor)
 	sendHover, sendPressed := g.adaptivePointerState(cl.Send)
 	drawAdaptiveWorldAction(screen, cl.Send, adaptiveIconSend, "SEND", adaptiveActionPrimary, sendHover, sendPressed, p, .88*textScale)
 }
@@ -503,14 +508,17 @@ func (g *game) adaptiveHUDAt(x, y float32, l interfaceLayout, now time.Time) boo
 }
 
 func (g *game) drawLegacyRadar(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point, now time.Time) {
-	cx, cy := r.x+r.width/2, r.y+r.height/2
-	plotRadius := min(r.width, r.height) * .41
-	adaptiveFillRounded(screen, r, 12, color.RGBA{R: 7, G: 18, B: 28, A: 224})
-	vector.StrokeCircle(screen, cx, cy, plotRadius, 1.2, p.cyan, true)
-	vector.StrokeCircle(screen, cx, cy, plotRadius*.5, .8, p.cyanSoft, true)
-	vector.StrokeLine(screen, cx-plotRadius, cy, cx+plotRadius, cy, .7, p.cyanSoft, true)
-	vector.StrokeLine(screen, cx, cy-plotRadius, cx, cy+plotRadius, .7, p.cyanSoft, true)
-	vector.FillCircle(screen, cx, cy, 5, p.cyan, true)
+	drawGallerySurface(screen, r, galleryCardSurface())
+	header := rectangle{r.x + 12, r.y + 8, r.width - 24, 24}
+	galleryTextCentered(screen, galleryFitText("LOCAL SCAN · 850 GU", header.width, galleryCaption, g.adaptiveTextScale()), header, galleryCaption, g.adaptiveTextScale(), galleryTheme.TextMuted)
+	plot := rectangle{r.x + 12, r.y + 38, r.width - 24, r.height - 50}
+	cx, cy := plot.x+plot.width/2, plot.y+plot.height/2
+	plotRadius := min(plot.width, plot.height) * .43
+	vector.StrokeCircle(screen, cx, cy, plotRadius, 1.2, galleryTheme.Accent, true)
+	vector.StrokeCircle(screen, cx, cy, plotRadius*.5, .8, galleryTheme.Border, true)
+	vector.StrokeLine(screen, cx-plotRadius, cy, cx+plotRadius, cy, .7, galleryTheme.BorderQuiet, true)
+	vector.StrokeLine(screen, cx, cy-plotRadius, cx, cy+plotRadius, .7, galleryTheme.BorderQuiet, true)
+	vector.FillCircle(screen, cx, cy, 5, galleryTheme.Accent, true)
 	const radius = 850.0
 	project := func(point movement.Point) (float32, float32, bool) {
 		dx, dy := point.X-player.X, point.Y-player.Y
@@ -530,17 +538,16 @@ func (g *game) drawLegacyRadar(screen *ebiten.Image, r rectangle, p uiPalette, p
 	for id, flight := range g.flights {
 		if id != g.playerShipID {
 			if x, y, ok := project(flight.PresentedAt(now).Position); ok {
-				vector.FillCircle(screen, x, y, 3, p.text, true)
+				vector.FillCircle(screen, x, y, 3, galleryTheme.Text, true)
 			}
 		}
 	}
 	station := g.stationPoint()
 	if x, y, ok := project(station); ok {
-		vector.StrokeRect(screen, x-5, y-5, 10, 10, 1.5, p.cyan, true)
+		vector.StrokeRect(screen, x-5, y-5, 10, 10, 1.5, galleryTheme.Accent, true)
 	} else {
-		drawMinimapDirection(screen, cx, cy, plotRadius-13, station, player, p.cyan)
+		drawMinimapDirection(screen, cx, cy, plotRadius-13, station, player, galleryTheme.Accent)
 	}
-	drawAdaptiveTextInRect(screen, "LEGACY RADAR · 850 GU", rectangle{x: r.x + 8, y: r.y + 8, width: r.width - 16, height: 22}, .62*g.adaptiveTextScale(), p.muted, uiAlignCenter)
 }
 
 func drawMinimapDirection(screen *ebiten.Image, cx, cy, radius float32, target, player movement.Point, clr color.RGBA) {

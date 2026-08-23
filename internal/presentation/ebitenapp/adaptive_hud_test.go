@@ -2,6 +2,7 @@ package ebitenapp
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,6 +94,15 @@ func TestAdaptiveChatAndSettingsHaveMousePaths(t *testing.T) {
 	chat = g.adaptiveChatLayout(layout)
 	if chat.Composer.x+chat.Composer.width+8*layout.Flight.FlightScale() != chat.Send.x {
 		t.Fatalf("composer/send gap changed: composer=%+v send=%+v", chat.Composer, chat.Send)
+	}
+	g.settings.TextScale = 1.5
+	chat = g.adaptiveChatLayout(layout)
+	if got := galleryFitText("SEND", chat.Send.width-54, galleryLabel, .88*g.adaptiveTextScale()); got != "SEND" {
+		t.Fatalf("maximum-text send label = %q, want fully visible", got)
+	}
+	composer := galleryFitTextTail("Found a rich prismite field│", chat.Composer.width-24*layout.Flight.FlightScale(), galleryBody, g.adaptiveTextScale())
+	if !strings.HasSuffix(composer, "field│") {
+		t.Fatalf("maximum-text composer lost its active tail: %q", composer)
 	}
 	handled, err = g.handleAdaptiveHUDPress(layout.Flight.SettingsButton.x+4, layout.Flight.SettingsButton.y+4, layout, time.Unix(20, 0))
 	if err != nil || !handled || !g.settingsOpen {

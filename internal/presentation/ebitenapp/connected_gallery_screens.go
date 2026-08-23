@@ -451,7 +451,7 @@ func (g *game) drawConnectedGallerySettings(screen *ebiten.Image, outer rectangl
 	drawConnectedGalleryChoice(l.Rows["indicators"], "SHAPES", "", &indicators)
 	drawConnectedGalleryChoice(l.Rows["own_label"], "OWN NAME", "", &ownLabel)
 	drawConnectedGalleryChoice(l.Rows["chat"], "COMMS", "", &chat)
-	for _, action := range []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"} {
+	for _, action := range []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"} {
 		binding := strings.ToUpper(g.settings.Bindings[action])
 		if g.rebindingAction == action {
 			binding = "LISTENING…"

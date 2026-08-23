@@ -106,6 +106,24 @@ func galleryFitText(value string, boundsWidth float32, role galleryTypeRole, tex
 	return ""
 }
 
+// galleryFitTextTail keeps the active end of editable text visible. This is
+// intentionally separate from galleryFitText: labels need their beginning,
+// while a composer needs its latest characters and caret.
+func galleryFitTextTail(value string, boundsWidth float32, role galleryTypeRole, textScale float64) string {
+	if w, _ := galleryMeasure(value, role, textScale); float32(w) <= boundsWidth {
+		return value
+	}
+	runes := []rune(strings.TrimSpace(value))
+	for len(runes) > 0 {
+		runes = runes[1:]
+		candidate := "…" + strings.TrimSpace(string(runes))
+		if w, _ := galleryMeasure(candidate, role, textScale); float32(w) <= boundsWidth {
+			return candidate
+		}
+	}
+	return ""
+}
+
 type gallerySurfaceStyle struct {
 	fill, border            color.RGBA
 	radius                  float32

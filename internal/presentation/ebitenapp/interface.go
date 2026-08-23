@@ -65,7 +65,7 @@ func settingsPanelLayout(panel rectangle) settingsLayout {
 	}
 	addRows(columns[0], []string{"vsync", "volume", "background", "quality", "reduced"})
 	addRows(columns[1], []string{"ui_scale", "text_scale", "indicators", "own_label", "chat"})
-	addRows(columns[2], []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"})
+	addRows(columns[2], []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"})
 	return settingsLayout{
 		Panel: r, Close: rectangle{x: r.x + r.width - 58, y: r.y + 16, width: 42, height: 42},
 		Display: columns[0], Interface: columns[1], Controls: columns[2], Rows: rows,
@@ -223,17 +223,16 @@ type controlReferenceLine struct {
 func controlReference(settings Settings) []controlReferenceLine {
 	return []controlReferenceLine{
 		{Input: settings.Bindings["controls"], Action: "Control reference"},
-		{Input: "LMB asteroid", Action: "Select asteroid target"},
+		{Input: "LMB", Action: "Select asteroid target"},
 		{Input: settings.Bindings["mine"], Action: "Mining beam"},
 		{Input: settings.Bindings["station"], Action: "Station"},
 		{Input: settings.Bindings["world_map"], Action: "Personal map"},
-		{Input: "LMB saved map destination", Action: "Start autopilot"},
+		{Input: "LMB", Action: "Start autopilot"},
 		{Input: settings.Bindings["cancel_autopilot"], Action: "Cancel autopilot"},
 		{Input: settings.Bindings["lock_heading"], Action: "Heading lock"},
 		{Input: "Enter", Action: "Global chat"},
-		{Input: "LMB player identity", Action: "Public profile"},
+		{Input: "LMB", Action: "Public profile"},
 		{Input: settings.Bindings["settings"], Action: "Settings"},
-		{Input: settings.Bindings["diagnostics"], Action: "Diagnostics"},
 	}
 }
 

@@ -200,7 +200,7 @@ func TestSettingsRowsStayInsideTheirColumns(t *testing.T) {
 			groups := map[string][]string{
 				"display":   {"vsync", "volume", "background", "quality", "reduced"},
 				"interface": {"ui_scale", "text_scale", "indicators", "chat"},
-				"controls":  {"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"},
+				"controls":  {"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"},
 			}
 			for columnName, names := range groups {
 				column := columns[columnName]
