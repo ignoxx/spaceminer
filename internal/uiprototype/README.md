@@ -64,7 +64,9 @@ The first complete screen is intentionally sparse:
 - Selecting an asteroid reveals its target marker and one contextual
   Mine/Stop action beside the world object.
 - UI scale and text size are independent mouse-operable settings; expedition
-  composition stays edge-anchored from 80–125% UI and 80–140% text.
+  composition stays edge-anchored from 80–125% UI and 80–140% text. Enlarged
+  text establishes a responsive minimum control size so labels retain their
+  insets instead of clipping at the smallest UI preference.
 
 ## Station flow
 

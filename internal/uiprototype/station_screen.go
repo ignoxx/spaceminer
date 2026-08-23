@@ -124,7 +124,6 @@ func (a *App) drawStationHome(screen *ebiten.Image) {
 		a.drawHangarView(screen, layout.Content, s)
 	}
 
-	a.labelRoleVerticallyCentered(screen, "Click into open space to depart · ESC closes", layout.Hint, typeCaption, theme.TextMuted)
 	a.drawStyledButton(screen, layout.Undock, "UNDOCK", buttonPrimary, a.pointerState(layout.Undock, false, false))
 	a.click(layout.Undock, func() {
 		a.expedition.Undock()
@@ -238,8 +237,15 @@ func (a *App) drawHangarDetail(screen *ebiten.Image, area rect, s float32) {
 
 	actionHeight := 48 * s
 	actionY := inner.y + inner.h - actionHeight
-	if history := joinNonEmpty(ship.History[:], "  ·  "); history != "" {
-		a.labelRoleVerticallyCentered(screen, history, rect{inner.x, actionY - 36*s, inner.w, 30 * s}, typeCaption, theme.TextMuted)
+	measureHistory := func(value string) float32 {
+		width, _ := a.labelRoleMeasure(value, typeCaption)
+		return float32(width)
+	}
+	historyLines := wrapJoinedItems(measureHistory, ship.History[:], " · ", inner.w, 2)
+	lineHeight := 22 * s
+	for i, line := range historyLines {
+		lineY := actionY - float32(len(historyLines)-i)*lineHeight - 8*s
+		a.labelRoleVerticallyCentered(screen, line, rect{inner.x, lineY, inner.w, lineHeight}, typeCaption, theme.TextMuted)
 	}
 	actionWidth := min(250*s, inner.w*.42)
 	primary := rect{inner.x + inner.w - actionWidth, actionY, actionWidth, actionHeight}
@@ -292,6 +298,69 @@ func joinNonEmpty(values []string, separator string) string {
 		joined += value
 	}
 	return joined
+}
+
+// wrapJoinedItems keeps each short record intact while fitting the combined
+// caption into bounded rows. If even the final allowed row cannot contain all
+// remaining records, it is shortened with an ellipsis instead of escaping its
+// card.
+func wrapJoinedItems(measure func(string) float32, values []string, separator string, maxWidth float32, limit int) []string {
+	items := make([]string, 0, len(values))
+	for _, value := range values {
+		if value != "" {
+			items = append(items, value)
+		}
+	}
+	if len(items) == 0 || limit <= 0 || maxWidth <= 0 {
+		return nil
+	}
+
+	lines := make([]string, 0, limit)
+	current := ""
+	for i, item := range items {
+		candidate := item
+		if current != "" {
+			candidate = current + separator + item
+		}
+		if measure(candidate) <= maxWidth {
+			current = candidate
+			continue
+		}
+		if current == "" {
+			current = fitTextToWidth(measure, item, maxWidth)
+			continue
+		}
+		if len(lines) == limit-1 {
+			remainder := candidate
+			for _, trailing := range items[i+1:] {
+				remainder += separator + trailing
+			}
+			lines = append(lines, fitTextToWidth(measure, remainder, maxWidth))
+			return lines
+		}
+		lines = append(lines, current)
+		current = item
+	}
+	if current != "" && len(lines) < limit {
+		lines = append(lines, fitTextToWidth(measure, current, maxWidth))
+	}
+	return lines
+}
+
+func fitTextToWidth(measure func(string) float32, value string, maxWidth float32) string {
+	if measure(value) <= maxWidth {
+		return value
+	}
+	const ellipsis = "…"
+	runes := []rune(value)
+	for len(runes) > 0 {
+		runes = runes[:len(runes)-1]
+		candidate := string(runes) + ellipsis
+		if measure(candidate) <= maxWidth {
+			return candidate
+		}
+	}
+	return ""
 }
 
 func (a *App) drawProfileView(screen *ebiten.Image, area rect, s float32) {

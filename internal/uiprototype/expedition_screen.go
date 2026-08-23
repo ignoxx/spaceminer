@@ -114,7 +114,11 @@ func (a *App) SetPresentationScales(ui, text float64) {
 }
 
 func (a *App) expeditionUIScale() float32 {
-	return float32(max(.8, min(1.25, a.uiScale)))
+	// Independent text scaling still needs enough physical control geometry to
+	// preserve insets and line height. Above the normal reading size, let text
+	// establish a responsive floor for the shared expedition composition.
+	textGeometryFloor := a.textScale * .9
+	return float32(max(.8, min(1.25, max(a.uiScale, textGeometryFloor))))
 }
 
 func (a *App) blockUI(bounds rect) { a.uiRegions = append(a.uiRegions, bounds) }
@@ -532,7 +536,6 @@ func (a *App) drawExpeditionChat(screen *ebiten.Image) {
 		a.labelRoleVerticallyCentered(screen, "CHAT", rect{panel.x + 43*s, panel.y + 8*s, 72 * s, 28 * s}, typeCaption, theme.TextMuted)
 		a.labelRole(screen, "Mara", panel.x+13*s, panel.y+41*s, typeCaption, theme.Accent)
 		a.labelRole(screen, "Crystal Reach is quiet tonight.", panel.x+61*s, panel.y+41*s, typeCaption, theme.Text)
-		a.labelRoleRightVerticallyCentered(screen, "CLICK TO OPEN", rect{panel.x, panel.y + 7*s, panel.w - 14*s, 30 * s}, typeCaption, theme.TextMuted)
 		a.click(panel, func() { a.chatExpanded = true })
 		return
 	}

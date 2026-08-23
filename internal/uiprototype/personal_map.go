@@ -248,11 +248,8 @@ func (a *App) drawMapRail(screen *ebiten.Image, rail rect, s float32) {
 	a.labelRole(screen, "SAVED DESTINATIONS", rail.x+padding, y, typeCaption, theme.TextMuted)
 	y += 24 * s
 	for _, destination := range savedDestinations {
-		row := rect{rail.x, y, rail.w, 44 * s}
-		a.drawSurface(screen, row, surfaceStyle{Fill: theme.SurfaceInteractive, Border: theme.BorderQuiet, Radius: theme.RadiusControl})
-		a.drawIcon(screen, rect{row.x + 6*s, row.y, row.h, row.h}, iconPin, theme.Warning)
-		a.labelRoleVerticallyCentered(screen, destination.Name, rect{row.x + row.h + 4*s, row.y + 3*s, row.w, 20 * s}, typeLabel, theme.Text)
-		a.labelRoleVerticallyCentered(screen, destination.Distance, rect{row.x + row.h + 4*s, row.y + row.h/2 - 2*s, row.w, 18 * s}, typeCaption, theme.TextMuted)
+		row := rect{rail.x, y, rail.w, 52 * s}
+		a.drawMapDestinationRow(screen, row, destination, s)
 		target := destination.Name
 		a.click(row, func() {
 			a.hasWorldDestination = false
@@ -289,6 +286,21 @@ func (a *App) drawMapRail(screen *ebiten.Image, rail rect, s float32) {
 		a.labelRoleVerticallyCentered(screen, marker, rect{row.x + row.h + 6*s, row.y, row.w - row.h - 12*s, row.h}, typeCaption, theme.Text)
 		y += row.h + rowGap
 	}
+}
+
+// drawMapDestinationRow is the single primitive for every saved destination;
+// the icon and both text lines share deliberate insets and never borrow width
+// beyond the row's right edge.
+func (a *App) drawMapDestinationRow(screen *ebiten.Image, bounds rect, destination savedDestination, s float32) {
+	a.drawSurface(screen, bounds, surfaceStyle{Fill: theme.SurfaceInteractive, Border: theme.BorderQuiet, Radius: theme.RadiusControl})
+	iconSize := 22 * s
+	iconBounds := rect{bounds.x + 12*s, bounds.y + (bounds.h-iconSize)/2, iconSize, iconSize}
+	a.drawIcon(screen, iconBounds, iconPin, theme.Warning)
+
+	textX := bounds.x + 46*s
+	textWidth := max(float32(0), bounds.x+bounds.w-12*s-textX)
+	a.labelRoleVerticallyCentered(screen, destination.Name, rect{textX, bounds.y + 4*s, textWidth, 23 * s}, typeLabel, theme.Text)
+	a.labelRoleVerticallyCentered(screen, destination.Distance, rect{textX, bounds.y + 27*s, textWidth, 19 * s}, typeCaption, theme.TextMuted)
 }
 
 func (a *App) biomeSiteCounts() [3]int {

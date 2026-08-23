@@ -162,3 +162,24 @@ func TestWrapLinesPrefersWordBoundariesWithinLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestWrapJoinedItemsNeverExceedsWidth(t *testing.T) {
+	measure := func(value string) float32 { return float32(len([]rune(value))) }
+	lines := wrapJoinedItems(measure, []string{
+		"41 expeditions",
+		"96,400 GU travelled",
+		"214 resources mined",
+		"3 discoveries made",
+	}, " · ", 38, 2)
+	if len(lines) != 2 {
+		t.Fatalf("lines = %q, want two bounded rows", lines)
+	}
+	for _, line := range lines {
+		if width := measure(line); width > 38 {
+			t.Fatalf("line %q width %.0f exceeds 38", line, width)
+		}
+	}
+	if lines[0] != "41 expeditions · 96,400 GU travelled" {
+		t.Fatalf("first line = %q", lines[0])
+	}
+}

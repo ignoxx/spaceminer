@@ -189,12 +189,16 @@ func TestPointerOwnerPriority(t *testing.T) {
 func TestExpeditionPresentationScalesClampToSupportedRange(t *testing.T) {
 	a := New(1920, 1080, 0, 0)
 	a.SetPresentationScales(.2, 4)
-	if a.uiScale != .8 || a.textScale != 1.4 || a.expeditionUIScale() != .8 {
+	if a.uiScale != .8 || a.textScale != 1.4 || a.expeditionUIScale() != 1.25 {
 		t.Fatalf("lower/upper clamp = UI %.2f text %.2f expedition %.2f", a.uiScale, a.textScale, a.expeditionUIScale())
 	}
 	a.SetPresentationScales(2, .1)
 	if a.uiScale != 1.25 || a.textScale != .8 || a.expeditionUIScale() != 1.25 {
 		t.Fatalf("upper/lower clamp = UI %.2f text %.2f expedition %.2f", a.uiScale, a.textScale, a.expeditionUIScale())
+	}
+	a.SetPresentationScales(.8, .8)
+	if a.expeditionUIScale() != .8 {
+		t.Fatalf("minimum scales = %.2f, want .8", a.expeditionUIScale())
 	}
 }
 
