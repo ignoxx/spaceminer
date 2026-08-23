@@ -10,21 +10,24 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
-const settingsVersion = 1
+const settingsVersion = 2
 
 // Settings is local presentation configuration. It never affects simulation.
 type Settings struct {
-	Version              int               `json:"version"`
-	WindowWidth          int               `json:"window_width"`
-	WindowHeight         int               `json:"window_height"`
-	WindowX              int               `json:"window_x"`
-	WindowY              int               `json:"window_y"`
-	WindowPositioned     bool              `json:"window_positioned"`
-	VSync                bool              `json:"vsync"`
-	MasterVolume         float64           `json:"master_volume"`
-	Diagnostics          bool              `json:"diagnostics"`
-	UIScale              float64           `json:"ui_scale"`
-	TextScale            float64           `json:"text_scale"`
+	Version          int     `json:"version"`
+	WindowWidth      int     `json:"window_width"`
+	WindowHeight     int     `json:"window_height"`
+	WindowX          int     `json:"window_x"`
+	WindowY          int     `json:"window_y"`
+	WindowPositioned bool    `json:"window_positioned"`
+	VSync            bool    `json:"vsync"`
+	MasterVolume     float64 `json:"master_volume"`
+	Diagnostics      bool    `json:"diagnostics"`
+	// UIScale and TextScale remain runtime fields so deterministic presentation
+	// stress tests can exercise oversized layouts. They are no longer player
+	// settings and are deliberately omitted from the persisted configuration.
+	UIScale              float64           `json:"-"`
+	TextScale            float64           `json:"-"`
 	ReducedEffects       bool              `json:"reduced_effects"`
 	ColorblindIndicators bool              `json:"colorblind_indicators"`
 	SpaceBackground      bool              `json:"space_background"`
@@ -53,12 +56,10 @@ func (s *Settings) normalize() {
 	if s.WindowHeight < 360 {
 		s.WindowHeight = defaults.WindowHeight
 	}
-	if s.UIScale < .75 || s.UIScale > 1.5 {
-		s.UIScale = defaults.UIScale
-	}
-	if s.TextScale < .85 || s.TextScale > 1.4 {
-		s.TextScale = defaults.TextScale
-	}
+	// Version 2 retires player-controlled presentation scaling. Normalizing old
+	// files also migrates any saved scale back to the authored layout.
+	s.UIScale = defaults.UIScale
+	s.TextScale = defaults.TextScale
 	if s.MasterVolume < 0 {
 		s.MasterVolume = 0
 	}
@@ -113,17 +114,13 @@ func settingsSliderSpecFor(action string) (settingsSliderSpec, bool) {
 	switch action {
 	case "volume":
 		return settingsSliderSpec{min: 0, max: 1}, true
-	case "ui_scale":
-		return settingsSliderSpec{min: .75, max: 1.5}, true
-	case "text_scale":
-		return settingsSliderSpec{min: .85, max: 1.4}, true
 	default:
 		return settingsSliderSpec{}, false
 	}
 }
 
 func settingsSliderActions() []string {
-	return []string{"volume", "ui_scale", "text_scale"}
+	return []string{"volume"}
 }
 
 func settingsSliderFraction(action string, value float64) float64 {

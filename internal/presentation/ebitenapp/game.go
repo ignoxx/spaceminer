@@ -170,6 +170,7 @@ type game struct {
 	worldMapOpen              bool
 	settingsOpen              bool
 	settingsSlider            string
+	galleryMotion             map[string]galleryMotionValue
 	controlsOpen              bool
 	mapMarkerTyping           bool
 	mapMarkerInput            string
@@ -2174,9 +2175,6 @@ func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
 	case "volume":
 		g.settingsSlider = action
 		g.updateSettingsSlider(action, x, l)
-	case "ui_scale", "text_scale":
-		g.settingsSlider = action
-		g.updateSettingsSlider(action, x, l)
 	case "reduced":
 		g.settings.ReducedEffects = !g.settings.ReducedEffects
 	case "background":
@@ -2211,7 +2209,7 @@ func settingsSliderTrack(r rectangle) rectangle {
 	)
 	return rectangle{
 		x:      r.x + padding,
-		y:      r.y + r.height - height - 4,
+		y:      r.y + r.height - height - 8,
 		width:  max(1, r.width-2*padding),
 		height: height,
 	}
@@ -2231,10 +2229,6 @@ func (g *game) updateSettingsSlider(action string, x float32, layout settingsLay
 	switch action {
 	case "volume":
 		g.settings.MasterVolume = value
-	case "ui_scale":
-		g.settings.UIScale = value
-	case "text_scale":
-		g.settings.TextScale = value
 	default:
 		return
 	}
@@ -2245,10 +2239,6 @@ func settingsSliderLabel(action string) string {
 	switch action {
 	case "volume":
 		return "MASTER AUDIO"
-	case "ui_scale":
-		return "HUD SCALE"
-	case "text_scale":
-		return "TEXT SCALE"
 	default:
 		return "SETTING"
 	}

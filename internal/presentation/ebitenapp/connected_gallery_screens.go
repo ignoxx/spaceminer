@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
@@ -402,64 +403,115 @@ func (g *game) drawConnectedGallerySettings(screen *ebiten.Image, outer rectangl
 	l := settingsPanelLayout(outer)
 	drawGalleryDim(screen, float32(g.width), float32(g.height))
 	drawGallerySurface(screen, l.Panel, galleryPanelSurface())
-	textScale := g.settings.TextScale * float64(min(l.Panel.width/840, l.Panel.height/552))
-	galleryText(screen, "SETTINGS", l.Panel.x+24, l.Panel.y+20, galleryTitle, textScale, galleryTheme.Text)
-	galleryText(screen, "Display · interface · controls", l.Panel.x+24, l.Panel.y+48, galleryCaption, textScale, galleryTheme.TextMuted)
+	textScale := g.settings.TextScale * float64(min(l.Panel.width/960, l.Panel.height/600))
+	galleryText(screen, "SHIP SYSTEMS", l.Panel.x+24, l.Panel.y+20, galleryTitle, textScale, galleryTheme.Text)
+	galleryText(screen, "Presentation · audio · pilot signal · command keys", l.Panel.x+24, l.Panel.y+48, galleryCaption, textScale, galleryTheme.TextMuted)
 	drawGalleryIconButton(screen, l.Close, adaptiveIconClose, false, true)
 
-	columns := []struct {
+	cards := []struct {
 		bounds          rectangle
 		title, subtitle string
 	}{
-		{l.Display, "DISPLAY", "Rendering & audio"},
-		{l.Interface, "INTERFACE", "Readability"},
-		{l.Controls, "CONTROLS", "Key bindings"},
+		{l.World, "WORLD PRESENTATION", "Renderer behavior"},
+		{l.Audio, "MASTER AUDIO", "Client mix"},
+		{l.Presence, "PILOT SIGNAL", "Identity and communication"},
+		{l.KeyBindings, "COMMAND KEYS", "Flight bindings"},
 	}
-	for _, column := range columns {
-		drawGallerySurface(screen, column.bounds, gallerySurfaceStyle{fill: galleryTheme.CanvasRaised, border: galleryTheme.BorderQuiet, radius: 9})
-		galleryText(screen, column.title, column.bounds.x+12, column.bounds.y+14, galleryLabel, textScale, galleryTheme.Text)
-		galleryText(screen, column.subtitle, column.bounds.x+12, column.bounds.y+37, galleryCaption, textScale, galleryTheme.TextMuted)
+	for _, card := range cards {
+		drawGallerySurface(screen, card.bounds, gallerySurfaceStyle{fill: galleryTheme.CanvasRaised, border: galleryTheme.BorderQuiet, radius: 9})
+		galleryText(screen, card.title, card.bounds.x+14, card.bounds.y+14, galleryLabel, textScale, galleryTheme.Text)
+		galleryText(screen, card.subtitle, card.bounds.x+14, card.bounds.y+36, galleryCaption, textScale, galleryTheme.TextMuted)
 	}
 
-	drawConnectedGalleryChoice := func(row rectangle, label, value string, on *bool) {
-		galleryTextVCenter(screen, label, rectangle{row.x, row.y, row.width * .58, row.height}, galleryCaption, textScale, galleryTheme.TextMuted)
-		if on != nil {
-			drawGalleryToggle(screen, rectangle{row.x + row.width - 44, row.y + (row.height-24)/2, 44, 24}, *on)
-			return
+	now := time.Now()
+	drawToggleTile := func(id, label, detail string, on bool) {
+		row := l.Rows[id]
+		hovered, pressed := galleryPointerState(row)
+		fill, border := galleryTheme.SurfaceInteractive, galleryTheme.BorderQuiet
+		if pressed {
+			fill, border = galleryTheme.SurfacePressed, galleryTheme.Accent
+		} else if hovered {
+			fill, border = galleryTheme.SurfaceHover, galleryTheme.Border
 		}
-		galleryTextRightVCenter(screen, galleryFitText(value, row.width*.42, galleryCaption, textScale), rectangle{row.x + row.width*.58, row.y, row.width * .42, row.height}, galleryCaption, textScale, galleryTheme.Accent)
+		drawGallerySurface(screen, row, galleryControlSurface(fill, border))
+		galleryText(screen, label, row.x+12, row.y+13, galleryLabel, textScale, galleryTheme.Text)
+		galleryText(screen, galleryFitText(detail, row.width-80, galleryCaption, textScale), row.x+12, row.y+38, galleryCaption, textScale, galleryTheme.TextMuted)
+		duration := 160 * time.Millisecond
+		if g.settings.ReducedEffects {
+			duration = 80 * time.Millisecond
+		}
+		target := float32(0)
+		if on {
+			target = 1
+		}
+		progress := g.galleryAnimate("settings-toggle:"+id, target, duration, now)
+		drawGalleryToggle(screen, rectangle{row.x + row.width - 58, row.y + (row.height-20)/2, 46, 20}, progress, hovered)
 	}
-	drawConnectedGallerySlider := func(row rectangle, label, value string, amount float64) {
-		galleryTextVCenter(screen, label, rectangle{row.x, row.y, row.width * .48, row.height * .55}, galleryCaption, textScale, galleryTheme.TextMuted)
-		galleryTextRightVCenter(screen, value, rectangle{row.x + row.width*.58, row.y, row.width * .42, row.height * .55}, galleryMono, textScale, galleryTheme.Accent)
+	drawSliderTile := func(id, label, value string, amount float64) {
+		row := l.Rows[id]
+		hovered, pressed := galleryPointerState(row)
+		fill, border := galleryTheme.SurfaceInteractive, galleryTheme.BorderQuiet
+		if pressed || g.settingsSlider == id {
+			border = galleryTheme.Accent
+		} else if hovered {
+			fill, border = galleryTheme.SurfaceHover, galleryTheme.Border
+		}
+		drawGallerySurface(screen, row, galleryControlSurface(fill, border))
+		galleryTextVCenter(screen, label, rectangle{row.x + 12, row.y, row.width * .55, row.height * .58}, galleryLabel, textScale, galleryTheme.Text)
+		galleryTextRightVCenter(screen, value, rectangle{row.x + row.width*.58, row.y, row.width*.42 - 12, row.height * .58}, galleryMono, textScale, galleryTheme.Accent)
 		track := settingsSliderTrack(row)
-		drawAdaptivePill(screen, track, galleryTheme.SurfaceInteractive)
-		drawAdaptivePill(screen, rectangle{track.x, track.y, track.width * float32(amount), track.height}, galleryTheme.Accent)
-		vector.FillCircle(screen, track.x+track.width*float32(amount), track.y+track.height/2, 7, galleryTheme.SurfaceRaised, true)
-		vector.StrokeCircle(screen, track.x+track.width*float32(amount), track.y+track.height/2, 6.5, 1.5, galleryTheme.Accent, true)
+		drawGallerySlider(screen, track, float32(amount), hovered || g.settingsSlider == id)
 	}
 
-	vsync, background, reduced := g.settings.VSync, g.settings.SpaceBackground, g.settings.ReducedEffects
-	indicators, ownLabel, chat := g.settings.ColorblindIndicators, g.settings.ShowOwnShipLabel, panelExpanded(g.settings, "chat")
-	drawConnectedGalleryChoice(l.Rows["vsync"], "V-SYNC", "", &vsync)
-	drawConnectedGallerySlider(l.Rows["volume"], "VOLUME", settingsPercent(g.settings.MasterVolume), settingsSliderFraction("volume", g.settings.MasterVolume))
-	drawConnectedGalleryChoice(l.Rows["background"], "STARFIELD", "", &background)
-	drawConnectedGalleryChoice(l.Rows["quality"], "SKY DETAIL", strings.ToUpper(backgroundQualityLabel(g.settings.BackgroundQuality)), nil)
-	drawConnectedGalleryChoice(l.Rows["reduced"], "REDUCE FX", "", &reduced)
-	drawConnectedGallerySlider(l.Rows["ui_scale"], "HUD SCALE", settingsPercent(g.settings.UIScale), settingsSliderFraction("ui_scale", g.settings.UIScale))
-	drawConnectedGallerySlider(l.Rows["text_scale"], "TEXT SIZE", settingsPercent(g.settings.TextScale), settingsSliderFraction("text_scale", g.settings.TextScale))
-	drawConnectedGalleryChoice(l.Rows["indicators"], "SHAPES", "", &indicators)
-	drawConnectedGalleryChoice(l.Rows["own_label"], "OWN NAME", "", &ownLabel)
-	drawConnectedGalleryChoice(l.Rows["chat"], "COMMS", "", &chat)
+	drawToggleTile("vsync", "V-SYNC", "Smooth frame pacing", g.settings.VSync)
+	drawToggleTile("background", "STARFIELD", "World atmosphere", g.settings.SpaceBackground)
+	drawToggleTile("reduced", "CALM EFFECTS", "Lower bloom and motion", g.settings.ReducedEffects)
+	quality := l.Rows["quality"]
+	qualityHover, qualityPressed := galleryPointerState(quality)
+	qualityFill, qualityBorder := galleryTheme.SurfaceInteractive, galleryTheme.BorderQuiet
+	if qualityPressed {
+		qualityFill, qualityBorder = galleryTheme.SurfacePressed, galleryTheme.Accent
+	} else if qualityHover {
+		qualityFill, qualityBorder = galleryTheme.SurfaceHover, galleryTheme.Border
+	}
+	drawGallerySurface(screen, quality, galleryControlSurface(qualityFill, qualityBorder))
+	galleryText(screen, "SKY DETAIL", quality.x+12, quality.y+12, galleryLabel, textScale, galleryTheme.Text)
+	qualityIndex := map[string]int{backgroundQualityLow: 0, backgroundQualityMedium: 1, backgroundQualityHigh: 2}[g.settings.BackgroundQuality]
+	drawGallerySegmented(screen, rectangle{quality.x + 12, quality.y + quality.height - 38, quality.width - 24, 28}, []string{"LOW", "MED", "HIGH"}, qualityIndex, textScale*.9)
+
+	drawSliderTile("volume", "OUTPUT", settingsPercent(g.settings.MasterVolume), settingsSliderFraction("volume", g.settings.MasterVolume))
+	drawToggleTile("indicators", "SHAPE CUES", "", g.settings.ColorblindIndicators)
+	drawToggleTile("own_label", "OWN CALLSIGN", "", g.settings.ShowOwnShipLabel)
+	drawToggleTile("chat", "GLOBAL COMMS", "", panelExpanded(g.settings, "chat"))
+
 	for _, action := range []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"} {
+		row := l.Rows[action]
+		hovered, pressed := galleryPointerState(row)
+		fill, border := galleryTheme.SurfaceInteractive, galleryTheme.BorderQuiet
+		if pressed {
+			fill, border = galleryTheme.SurfacePressed, galleryTheme.Accent
+		} else if hovered {
+			fill, border = galleryTheme.SurfaceHover, galleryTheme.Border
+		}
+		drawGallerySurface(screen, row, galleryControlSurface(fill, border))
 		binding := strings.ToUpper(g.settings.Bindings[action])
 		if g.rebindingAction == action {
-			binding = "LISTENING…"
+			binding = "PRESS"
+			border = galleryTheme.Warning
 		}
-		drawConnectedGalleryChoice(l.Rows[action], settingActionLabel(action), binding, nil)
+		keyWidth := min(float32(86), row.width*.36)
+		key := rectangle{row.x + row.width - keyWidth - 10, row.y + 9, keyWidth, row.height - 18}
+		drawGallerySurface(screen, key, galleryControlSurface(galleryTheme.CanvasRaised, border))
+		galleryTextVCenter(screen, galleryFitText(settingActionLabel(action), row.width-keyWidth-32, galleryCaption, textScale), rectangle{row.x + 12, row.y, row.width - keyWidth - 30, row.height}, galleryCaption, textScale, galleryTheme.Text)
+		galleryTextCentered(screen, galleryFitText(binding, key.width-12, galleryMono, textScale), key, galleryMono, textScale, func() color.RGBA {
+			if g.rebindingAction == action {
+				return galleryTheme.Warning
+			}
+			return galleryTheme.Accent
+		}())
 	}
 	if g.bindingFeedback != "" {
-		galleryText(screen, galleryFitText(g.bindingFeedback, l.Panel.width-48, galleryCaption, textScale), l.Panel.x+24, l.Panel.y+l.Panel.height-24, galleryCaption, textScale, galleryTheme.Warning)
+		galleryTextRightVCenter(screen, galleryFitText(g.bindingFeedback, l.KeyBindings.width*.58, galleryCaption, textScale), rectangle{l.KeyBindings.x + l.KeyBindings.width*.4, l.KeyBindings.y + 12, l.KeyBindings.width*.58 - 14, 30}, galleryCaption, textScale, galleryTheme.Warning)
 	}
 }
 

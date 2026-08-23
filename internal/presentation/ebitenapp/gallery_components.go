@@ -2,7 +2,9 @@ package ebitenapp
 
 import (
 	"image/color"
+	"math"
 	"strings"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
@@ -299,19 +301,72 @@ func drawGalleryNavigation(screen *ebiten.Image, r rectangle, label string, icon
 	}())
 }
 
-func drawGalleryToggle(screen *ebiten.Image, r rectangle, on bool) {
-	fill := galleryTheme.CanvasRaised
-	knob := galleryTheme.TextMuted
-	if on {
-		fill, knob = galleryTheme.AccentSoft, galleryTheme.Accent
+type galleryMotionValue struct {
+	value   float32
+	updated time.Time
+}
+
+func (g *game) galleryAnimate(key string, target float32, duration time.Duration, now time.Time) float32 {
+	if duration <= 0 {
+		return target
+	}
+	if g.galleryMotion == nil {
+		g.galleryMotion = make(map[string]galleryMotionValue)
+	}
+	state, exists := g.galleryMotion[key]
+	if !exists {
+		state = galleryMotionValue{value: target, updated: now}
+	}
+	delta := now.Sub(state.updated)
+	if delta < 0 {
+		delta = 0
+	}
+	if delta > 100*time.Millisecond {
+		delta = 100 * time.Millisecond
+	}
+	t := float32(1 - math.Exp(-5*float64(delta)/float64(duration)))
+	state.value += (target - state.value) * t
+	if math.Abs(float64(target-state.value)) < .002 {
+		state.value = target
+	}
+	state.updated = now
+	g.galleryMotion[key] = state
+	return state.value
+}
+
+func drawGalleryToggle(screen *ebiten.Image, r rectangle, progress float32, hovered bool) {
+	r, knob := galleryToggleGeometry(r, progress)
+	progress = max(float32(0), min(float32(1), progress))
+	fill := adaptiveMix(galleryTheme.SurfaceInteractive, galleryTheme.AccentSoft, progress)
+	border := adaptiveMix(galleryTheme.BorderQuiet, galleryTheme.Accent, progress)
+	if hovered {
+		border = adaptiveMix(border, galleryTheme.Highlight, .3)
 	}
 	drawAdaptivePill(screen, r, fill)
-	adaptiveStrokeRounded(screen, r, r.height/2, 1, galleryTheme.BorderQuiet)
-	x := r.x + r.height/2
-	if on {
-		x = r.x + r.width - r.height/2
+	adaptiveStrokeRounded(screen, r, r.height/2, 1, border)
+	drawAdaptivePill(screen, knob, adaptiveMix(galleryTheme.TextMuted, galleryTheme.Accent, progress))
+}
+
+func galleryToggleGeometry(r rectangle, progress float32) (rectangle, rectangle) {
+	progress = max(float32(0), min(float32(1), progress))
+	knobWidth := r.width * 20 / 46
+	knobHeight := r.height * 8 / 18
+	inset := r.width * 4 / 46
+	x := r.x + inset + (r.width-knobWidth-2*inset)*progress
+	return r, rectangle{x: x, y: r.y + (r.height-knobHeight)/2, width: knobWidth, height: knobHeight}
+}
+
+func drawGallerySlider(screen *ebiten.Image, r rectangle, amount float32, hovered bool) {
+	amount = max(float32(0), min(float32(1), amount))
+	drawAdaptivePill(screen, r, galleryTheme.SurfaceInteractive)
+	drawAdaptivePill(screen, rectangle{x: r.x, y: r.y, width: max(r.height, r.width*amount), height: r.height}, galleryTheme.Accent)
+	handleX := r.x + r.width*amount
+	handleFill := galleryTheme.SurfaceRaised
+	if hovered {
+		handleFill = galleryTheme.SurfaceHover
 	}
-	vector.FillCircle(screen, x, r.y+r.height/2, r.height*.32, knob, true)
+	vector.FillCircle(screen, handleX, r.y+r.height/2, 7, handleFill, true)
+	vector.StrokeCircle(screen, handleX, r.y+r.height/2, 6.5, 1.5, galleryTheme.Accent, true)
 }
 
 func drawGallerySegmented(screen *ebiten.Image, r rectangle, labels []string, selected int, textScale float64) {

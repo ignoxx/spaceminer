@@ -2,7 +2,9 @@ package ebitenapp
 
 import (
 	"math"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -10,18 +12,64 @@ import (
 func TestSettingsRoundTripAndNormalize(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "settings.json")
 	want := DefaultSettings()
+	// Runtime scale overrides are intentionally not player settings.
 	want.UIScale = 1.25
 	want.TextScale = 1.1
 	want.Bindings["mine"] = "M"
 	if err := SaveSettings(path, want); err != nil {
 		t.Fatal(err)
 	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "ui_scale") || strings.Contains(string(data), "text_scale") {
+		t.Fatalf("retired scale feature remained in persisted settings: %s", data)
+	}
 	got, err := LoadSettings(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.UIScale != 1.25 || got.TextScale != 1.1 || got.Bindings["mine"] != "M" {
+	if got.UIScale != 1 || got.TextScale != 1 || got.Bindings["mine"] != "M" {
 		t.Fatalf("loaded settings = %+v", got)
+	}
+}
+
+func TestRetiredPlayerScalesNormalizeToAuthoredPresentation(t *testing.T) {
+	settings := DefaultSettings()
+	settings.UIScale, settings.TextScale = 1.5, .85
+	settings.normalize()
+	if settings.UIScale != 1 || settings.TextScale != 1 {
+		t.Fatalf("retired scales survived normalization: UI %.2f text %.2f", settings.UIScale, settings.TextScale)
+	}
+	if _, ok := settingsSliderSpecFor("ui_scale"); ok {
+		t.Fatal("retired UI scale still exposed a slider specification")
+	}
+	if _, ok := settingsSliderSpecFor("text_scale"); ok {
+		t.Fatal("retired text scale still exposed a slider specification")
+	}
+}
+
+func TestGalleryToggleAnimatesWithoutChangingGeometry(t *testing.T) {
+	bounds := rectangle{x: 10, y: 20, width: 46, height: 20}
+	trackOff, knobOff := galleryToggleGeometry(bounds, 0)
+	trackMid, knobMid := galleryToggleGeometry(bounds, .5)
+	trackOn, knobOn := galleryToggleGeometry(bounds, 1)
+	if trackOff != trackMid || trackMid != trackOn {
+		t.Fatalf("toggle track changed during animation: off=%+v mid=%+v on=%+v", trackOff, trackMid, trackOn)
+	}
+	if knobOff.width != knobMid.width || knobMid.width != knobOn.width || knobOff.height != knobOn.height {
+		t.Fatalf("toggle knob resized during animation: off=%+v mid=%+v on=%+v", knobOff, knobMid, knobOn)
+	}
+	if !(knobOff.x < knobMid.x && knobMid.x < knobOn.x) {
+		t.Fatalf("toggle knob did not travel horizontally: off=%+v mid=%+v on=%+v", knobOff, knobMid, knobOn)
+	}
+
+	base := time.Unix(10, 0)
+	g := &game{galleryMotion: map[string]galleryMotionValue{"switch": {value: 0, updated: base}}}
+	progress := g.galleryAnimate("switch", 1, 160*time.Millisecond, base.Add(20*time.Millisecond))
+	if progress <= 0 || progress >= 1 {
+		t.Fatalf("toggle animation skipped its transition: %.3f", progress)
 	}
 }
 
@@ -33,8 +81,6 @@ func TestSettingsSlidersExposeFineMouseRanges(t *testing.T) {
 		midpoint float64
 	}{
 		{action: "volume", minimum: 0, maximum: 1, midpoint: .5},
-		{action: "ui_scale", minimum: .75, maximum: 1.5, midpoint: 1.13},
-		{action: "text_scale", minimum: .85, maximum: 1.4, midpoint: 1.13},
 	} {
 		t.Run(test.action, func(t *testing.T) {
 			minimum, ok := settingsSliderValue(test.action, 0)
@@ -56,18 +102,18 @@ func TestSettingsSlidersExposeFineMouseRanges(t *testing.T) {
 func TestSettingsSliderUpdatesWhileMouseIsHeld(t *testing.T) {
 	g := &game{settings: DefaultSettings(), settingsOpen: true, width: 1280, height: 720}
 	layout := settingsPanelLayout(layoutFor(g.width, g.height, g.settings.UIScale).Map)
-	track := settingsSliderTrack(layout.Rows["ui_scale"])
+	track := settingsSliderTrack(layout.Rows["volume"])
 	if err := g.updatePointer(time.Unix(1, 0), int(track.x), int(track.y), true, true); err != nil {
 		t.Fatal(err)
 	}
-	if g.settingsSlider != "ui_scale" || g.settings.UIScale != .75 {
-		t.Fatalf("slider start = %q, HUD scale %.2f; want ui_scale/.75", g.settingsSlider, g.settings.UIScale)
+	if g.settingsSlider != "volume" || g.settings.MasterVolume != 0 {
+		t.Fatalf("slider start = %q, volume %.2f; want volume/0", g.settingsSlider, g.settings.MasterVolume)
 	}
 	if err := g.updatePointer(time.Unix(1, 0), int(track.x+track.width/2), int(track.y), false, true); err != nil {
 		t.Fatal(err)
 	}
-	if g.settings.UIScale < 1.1 || g.settings.UIScale > 1.15 {
-		t.Fatalf("held slider HUD scale = %.2f, want ~1.13", g.settings.UIScale)
+	if g.settings.MasterVolume < .49 || g.settings.MasterVolume > .51 {
+		t.Fatalf("held slider volume = %.2f, want ~.50", g.settings.MasterVolume)
 	}
 	if err := g.updatePointer(time.Unix(1, 0), int(track.x+track.width/2), int(track.y), false, false); err != nil {
 		t.Fatal(err)
@@ -178,9 +224,9 @@ func TestPanelModesNormalizeAndToggleWithoutLosingPersistedChoice(t *testing.T) 
 	}
 }
 
-func TestSettingsLayoutExposesGameCategoriesAndHeadingBinding(t *testing.T) {
+func TestSettingsLayoutExposesAuthoredCardsAndBindings(t *testing.T) {
 	layout := settingsPanelLayout(layoutFor(1280, 720, 1).Map)
-	for _, action := range []string{"vsync", "volume", "ui_scale", "chat", "lock_heading", "mine", "world_map"} {
+	for _, action := range []string{"vsync", "background", "reduced", "quality", "volume", "indicators", "own_label", "chat", "lock_heading", "mine", "world_map"} {
 		row, ok := layout.Rows[action]
 		if !ok || !layout.Panel.contains(row.x, row.y) || !layout.Panel.contains(row.x+row.width, row.y+row.height) {
 			t.Fatalf("%s row missing or outside settings panel: %+v", action, row)
@@ -188,26 +234,28 @@ func TestSettingsLayoutExposesGameCategoriesAndHeadingBinding(t *testing.T) {
 	}
 }
 
-func TestSettingsRowsStayInsideTheirColumns(t *testing.T) {
+func TestSettingsRowsStayInsideTheirCards(t *testing.T) {
 	for _, size := range [][2]int{{1280, 720}, {1600, 900}, {2560, 1440}} {
 		for _, userScale := range []float64{.75, 1, 1.5} {
 			layout := settingsPanelLayout(layoutFor(size[0], size[1], userScale).Map)
-			columns := map[string]rectangle{
-				"display":   layout.Display,
-				"interface": layout.Interface,
-				"controls":  layout.Controls,
+			cards := map[string]rectangle{
+				"world":    layout.World,
+				"audio":    layout.Audio,
+				"presence": layout.Presence,
+				"bindings": layout.KeyBindings,
 			}
 			groups := map[string][]string{
-				"display":   {"vsync", "volume", "background", "quality", "reduced"},
-				"interface": {"ui_scale", "text_scale", "indicators", "chat"},
-				"controls":  {"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"},
+				"world":    {"vsync", "background", "quality", "reduced"},
+				"audio":    {"volume"},
+				"presence": {"indicators", "own_label", "chat"},
+				"bindings": {"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"},
 			}
-			for columnName, names := range groups {
-				column := columns[columnName]
+			for cardName, names := range groups {
+				card := cards[cardName]
 				for _, name := range names {
 					row := layout.Rows[name]
-					if row.x < column.x || row.y < column.y || row.x+row.width > column.x+column.width || row.y+row.height > column.y+column.height {
-						t.Fatalf("%dx%d scale %.2f %s row escaped %s column: row=%+v column=%+v", size[0], size[1], userScale, name, columnName, row, column)
+					if row.x < card.x || row.y < card.y || row.x+row.width > card.x+card.width || row.y+row.height > card.y+card.height {
+						t.Fatalf("%dx%d scale %.2f %s row escaped %s card: row=%+v card=%+v", size[0], size[1], userScale, name, cardName, row, card)
 					}
 				}
 			}

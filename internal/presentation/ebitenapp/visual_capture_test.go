@@ -127,6 +127,7 @@ func runPlaytestPanelCapture(output string) error {
 		g.notifications, g.worldPopups = nil, nil
 		g.biomeIntro, g.debugLegacyRadar, g.miningFeedback = biomeIntroState{}, false, false
 		g.rebindingAction, g.bindingFeedback = "", ""
+		g.galleryMotion = nil
 		g.mining.TargetAsteroidId = "capture-asteroid"
 		g.mining.MiningActive, g.mining.MiningIntent = false, false
 		g.mining.Hull, g.mining.RadiationExposure = 73, 3
@@ -156,11 +157,7 @@ func runPlaytestPanelCapture(output string) error {
 		g.drawInterface(screen, p, now, movement.Point{}, session.BiomeDefinition{ID: "eventide_halo", Name: "Eventide Halo"})
 	}}, {"settings", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
-		g.settings.UIScale, g.settings.TextScale, g.settings.MasterVolume = .85, .95, .8
-		g.drawConnectedGallerySettings(screen, layoutFor(captureWidth, captureHeight, g.settings.UIScale).Map)
-	}}, {"settings-large-text", func(screen *ebiten.Image) {
-		g.settings = DefaultSettings()
-		g.settings.TextScale = 1.5
+		g.galleryMotion = nil
 		g.drawConnectedGallerySettings(screen, layoutFor(captureWidth, captureHeight, 1).Map)
 	}}, {"controls", func(screen *ebiten.Image) {
 		g.settings = DefaultSettings()
@@ -288,6 +285,11 @@ func runPlaytestPanelCapture(output string) error {
 	}}, {"client-settings-integrated", func(screen *ebiten.Image) {
 		resetIntegrated()
 		g.settingsOpen = true
+		g.Draw(screen)
+	}}, {"client-settings-toggle-transition-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.settingsOpen = true
+		g.galleryMotion = map[string]galleryMotionValue{"settings-toggle:background": {value: .46, updated: time.Now()}}
 		g.Draw(screen)
 	}}, {"client-settings-rebinding-integrated", func(screen *ebiten.Image) {
 		resetIntegrated()
