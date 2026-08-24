@@ -83,24 +83,6 @@ func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, play
 	g.drawWorldMapBase(screen, r, p, player)
 }
 
-func (g *game) drawMapMarkerInput(screen *ebiten.Image, l worldMapLayout, p uiPalette, s float64) {
-	prompt := "Label: " + g.mapMarkerInput + "_"
-	drawTextRight(screen, prompt, float64(l.Close.x-16), float64(l.SaveLocation.y+l.SaveLocation.height+9), s, p.text)
-}
-
-func drawReferenceCanvas(screen *ebiten.Image, target, reference rectangle, surface **ebiten.Image, draw func(*ebiten.Image, rectangle)) {
-	width, height := int(math.Ceil(float64(reference.width))), int(math.Ceil(float64(reference.height)))
-	if *surface == nil || (*surface).Bounds().Dx() != width || (*surface).Bounds().Dy() != height {
-		*surface = ebiten.NewImage(width, height)
-	}
-	(*surface).Clear()
-	draw(*surface, reference)
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Scale(float64(target.width/reference.width), float64(target.height/reference.height))
-	op.GeoM.Translate(float64(target.x), float64(target.y))
-	screen.DrawImage(*surface, op)
-}
-
 func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
 	l := worldMapPanelLayout(r)
 	s := min(r.width/1020, r.height/650)
@@ -289,22 +271,8 @@ func drawNotificationCard(screen *ebiten.Image, r rectangle, kind notificationKi
 	galleryTextVCenter(screen, galleryFitText(value, r.width-28, galleryCaption, scale), rectangle{r.x + 16, r.y, r.width - 24, r.height}, galleryCaption, scale, galleryTheme.Text)
 }
 
-func notificationAccent(kind notificationKind, p uiPalette) color.RGBA {
-	if kind == notificationDiscovery || kind == notificationCollection {
-		return p.cyan
-	}
-	return p.amber
-}
-
 func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {
 	g.drawConnectedGallerySettings(screen, r)
-}
-
-func onOff(value bool) string {
-	if value {
-		return "ON"
-	}
-	return "OFF"
 }
 
 func settingsPercent(value float64) string {
@@ -317,35 +285,6 @@ func settingActionLabel(action string) string {
 		"cancel_autopilot": "CANCEL ROUTE", "station": "STATION", "diagnostics": "DIAGNOSTICS",
 		"settings": "SETTINGS", "controls": "HELP",
 	}[action]
-}
-
-func drawSettingsColumn(screen *ebiten.Image, r rectangle, title, subtitle string, p uiPalette, scale float64) {
-	fill := p.panel
-	fill.A = 160
-	drawQuietPanel(screen, r, fill, p.cyanSoft)
-	drawText(screen, title, float64(r.x+10), float64(r.y+10), .74*scale, p.cyan)
-	drawText(screen, subtitle, float64(r.x+10), float64(r.y+28), .54*scale, p.muted)
-}
-
-func drawSettingChoice(screen *ebiten.Image, r rectangle, label, value string, p uiPalette, scale float64) {
-	drawUISettingRow(screen, newUISettingRow(r, label, value, p, scale))
-}
-
-func drawSettingSlider(screen *ebiten.Image, r rectangle, label string, fraction float64, value string, p uiPalette, scale float64) {
-	row := newUISettingRow(r, label, value, p, scale)
-	row.HasMeter = true
-	row.HasSlider = true
-	row.MeterFraction = fraction
-	drawUISettingRow(screen, row)
-}
-
-func drawBindingChoice(screen *ebiten.Image, r rectangle, label, binding string, listening bool, p uiPalette, scale float64) {
-	row := newUISettingRow(r, label, binding, p, scale)
-	row.Listening = listening
-	if listening {
-		row.Value = "press key"
-	}
-	drawUISettingRow(screen, row)
 }
 
 func (g *game) drawControls(screen *ebiten.Image, r rectangle, p uiPalette) {

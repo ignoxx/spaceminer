@@ -42,7 +42,5 @@ func (g *game) openStationWorkspace() {
 
 func (g *game) openReturnSummaryModal() {
 	g.closeWorkspaceOverlays()
-	g.summaryScroll = scrollState{}
-	g.achievementScroll = scrollState{}
 	g.returnSummaryOpen = true
 }

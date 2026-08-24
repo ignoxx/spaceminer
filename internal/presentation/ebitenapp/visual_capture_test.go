@@ -329,6 +329,25 @@ func runPlaytestPanelCapture(output string) error {
 		g.station.Docked, g.stationOpen, g.stationTab = true, true, 0
 		g.mining.TargetAsteroidId = ""
 		g.Draw(screen)
+	}}, {"client-station-hangar-scrolled-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		originalShips := g.content.ships
+		originalIndex, originalCursor := g.stationShipIndex, g.stationShipCursorID
+		g.content.ships = append(append([]session.ShipDefinition(nil), originalShips...),
+			session.ShipDefinition{ID: "capture-citadel", Name: "Citadel Barge", Role: "armored cargo platform", Description: "A slow and heavily protected industrial carrier", Visual: "images/ships/starter.png", Speed: 62, CargoCapacity: 120, MaxHull: 220, BatteryCapacity: 180, MiningSpeed: 5, RadiationResistance: 8, CreditCost: 12000},
+			session.ShipDefinition{ID: "capture-ember", Name: "Ember Cutter", Role: "hazard-zone miner", Description: "Built to work through punishing thermal and radiation fields", Visual: "images/ships/starter.png", Speed: 122, CargoCapacity: 54, MaxHull: 110, BatteryCapacity: 160, MiningSpeed: 8, RadiationResistance: 9, CreditCost: 9400},
+			session.ShipDefinition{ID: "capture-freight", Name: "Freight Mule", Role: "bulk hauler", Description: "Carries oversized manifests back from established routes", Visual: "images/ships/starter.png", Speed: 74, CargoCapacity: 150, MaxHull: 150, BatteryCapacity: 130, MiningSpeed: 4, RadiationResistance: 4, CreditCost: 10500},
+			session.ShipDefinition{ID: "capture-horizon", Name: "Horizon Survey", Role: "long-range explorer", Description: "Efficient systems extend expeditions beyond mapped space", Visual: "images/ships/starter.png", Speed: 154, CargoCapacity: 44, MaxHull: 82, BatteryCapacity: 220, MiningSpeed: 6, RadiationResistance: 6, CreditCost: 8600},
+			session.ShipDefinition{ID: "capture-ion", Name: "Ion Runner", Role: "interceptor miner", Description: "Trades storage for exceptional transit speed", Visual: "images/ships/starter.png", Speed: 238, CargoCapacity: 24, MaxHull: 58, BatteryCapacity: 145, MiningSpeed: 6, RadiationResistance: 2, CreditCost: 7800},
+			session.ShipDefinition{ID: "capture-void", Name: "Void Lance", Role: "deep-space specialist", Description: "A focused mining platform for remote high-value targets", Visual: "images/ships/starter.png", Speed: 136, CargoCapacity: 68, MaxHull: 98, BatteryCapacity: 240, MiningSpeed: 10, RadiationResistance: 7, CreditCost: 14000},
+		)
+		sorted := sortedHangarShips(g.content.ships)
+		g.stationShipIndex, g.stationShipCursorID = 8, sorted[8].ID
+		g.station.Docked, g.stationOpen, g.stationTab = true, true, 0
+		g.mining.TargetAsteroidId = ""
+		g.Draw(screen)
+		g.content.ships = originalShips
+		g.stationShipIndex, g.stationShipCursorID = originalIndex, originalCursor
 	}}, {"client-map-integrated", func(screen *ebiten.Image) {
 		resetIntegrated()
 		g.worldMapOpen = true
@@ -469,6 +488,7 @@ type captureRunner struct {
 		draw func(*ebiten.Image)
 	}
 	index int
+	warm  bool
 	done  bool
 	err   error
 }
@@ -488,6 +508,13 @@ func (r *captureRunner) Draw(screen *ebiten.Image) {
 	screen.Clear()
 	screen.Fill(galleryTheme.Canvas)
 	capture.draw(screen)
+	// Render every state once before reading pixels. Ebitengine uploads newly
+	// created text and asset images lazily; capturing that first frame can leave
+	// otherwise valid surfaces or labels absent from a multi-screen audit.
+	if !r.warm {
+		r.warm = true
+		return
+	}
 	pixels := image.NewRGBA(image.Rect(0, 0, r.width, r.height))
 	screen.ReadPixels(pixels.Pix)
 	file, err := os.Create(filepath.Join(r.output, capture.name+".png"))
@@ -502,6 +529,7 @@ func (r *captureRunner) Draw(screen *ebiten.Image) {
 		return
 	}
 	r.index++
+	r.warm = false
 	r.done = r.index == len(r.captures)
 }
 

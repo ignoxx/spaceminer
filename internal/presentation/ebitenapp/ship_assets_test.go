@@ -5,7 +5,37 @@ import (
 	"math"
 	"path/filepath"
 	"testing"
+
+	"github.com/ignoxx/spaceminer/internal/session"
 )
+
+func TestPreloadShipSpritesDecodesEachSharedSheetOnce(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "assets")
+	runtime := newAssetRuntime(root)
+	ships := []session.ShipDefinition{
+		{ID: "starter", Visual: "images/ships/starter.png"},
+		{ID: "same-visual", Visual: "images/ships/starter.png"},
+		{ID: "missing-reference"},
+	}
+	runtime.preloadShipSprites(ships)
+
+	base := runtime.rotatingSprites["images/ships/starter.png"]
+	normal := runtime.rotatingSprites["images/ships/starter_n.png"]
+	if base == nil || normal == nil {
+		t.Fatalf("preloaded sheets = base:%v normal:%v", base != nil, normal != nil)
+	}
+	if len(runtime.rotatingSprites) != 2 {
+		t.Fatalf("preloaded sprite count = %d, want two deduplicated sheets", len(runtime.rotatingSprites))
+	}
+	if runtime.shader(ShipShaderPath) == nil {
+		t.Fatal("ship shader was not preloaded")
+	}
+
+	runtime.preloadShipSprites(ships)
+	if runtime.rotatingSprites["images/ships/starter.png"] != base || runtime.rotatingSprites["images/ships/starter_n.png"] != normal {
+		t.Fatal("second preload replaced cached ship sprites")
+	}
+}
 
 func TestImportedShipTurntablePreservesStableAsymmetricPivot(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "assets")

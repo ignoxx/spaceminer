@@ -3,7 +3,6 @@ package ebitenapp
 import (
 	"context"
 	"fmt"
-	"image/color"
 	"math"
 	"strings"
 	"testing"
@@ -600,11 +599,6 @@ func TestReturnedExpeditionOpensOpaqueSummaryAtSupportedSizes(t *testing.T) {
 	if g.saleResult != nil {
 		t.Fatal("new expedition summary retained the previous expedition sale result")
 	}
-	panel := color.RGBA{R: 9, G: 24, B: 43, A: 232}
-	if got := stationWorkspaceFill(panel); got.R != panel.R || got.G != panel.G || got.B != panel.B || got.A != 255 {
-		t.Fatalf("station workspace fill = %+v, want original colour with opaque alpha", got)
-	}
-
 	viewports := []struct {
 		name          string
 		width, height int
@@ -641,33 +635,6 @@ func TestReturnSummaryCanKeepFlyingWithoutOpeningStation(t *testing.T) {
 	}
 	if g.returnSummaryOpen || g.stationOpen {
 		t.Fatalf("keep flying left summary/workspace open: summary=%v station=%v", g.returnSummaryOpen, g.stationOpen)
-	}
-}
-
-func TestReturnSummaryAchievementProgressUsesDedicatedScrollableViewport(t *testing.T) {
-	progress := make([]*spaceminerpb.AchievementProgress, 14)
-	for i := range progress {
-		progress[i] = &spaceminerpb.AchievementProgress{AchievementId: fmt.Sprintf("achievement-%d", i), Current: uint64(i), Threshold: 20}
-	}
-	g := &game{
-		settings:          DefaultSettings(),
-		expeditionSummary: &spaceminerpb.ExpeditionSummary{AchievementProgress: progress},
-	}
-	layout := layoutFor(1280, 720, g.settings.UIScale)
-	g.refreshSummaryScrollState(layout.Station)
-	if !g.achievementScroll.NeedsScroll() {
-		t.Fatal("achievement progress did not report overflow")
-	}
-	if g.summaryScroll.NeedsScroll() {
-		t.Fatal("cargo summary unexpectedly overflowed with no returned cargo")
-	}
-	viewport := summaryAchievementScrollViewport(layout.Station)
-	if got := g.summaryScrollAt(layout.Station, viewport.x+viewport.width/2, viewport.y+viewport.height/2); got != &g.achievementScroll {
-		t.Fatal("summary input did not route the achievement viewport to its own scroll state")
-	}
-	g.achievementScroll.Page(1)
-	if g.achievementScroll.Offset() <= 0 {
-		t.Fatal("achievement page down did not reveal additional progress rows")
 	}
 }
 
@@ -999,7 +966,8 @@ func TestStationLogicalCanvasScalesAtSupportedSizes(t *testing.T) {
 			t.Fatalf("scale %.2f ratio %.2f", scale, got)
 		}
 		logicalBody := rectangle{x: 34, y: 160, width: 1052, height: 590}
-		action := stationHangarActionRect(logicalBody)
+		hangar := stationHangarLayoutFor(logicalBody, 10, stationContentScale(logicalBody))
+		action, _ := stationHangarActionRects(hangar, stationContentScale(logicalBody))
 		if action.y < logicalBody.y || action.y+action.height > logicalBody.y+logicalBody.height {
 			t.Fatalf("scale %.2f action outside logical body: %+v", scale, action)
 		}
@@ -1312,52 +1280,6 @@ func TestStationClickTargetsAtMultipleScales(t *testing.T) {
 	}
 }
 
-func TestJournalTitleHitTestMatchesDrawnRowsAfterScroll(t *testing.T) {
-	// The LOG tab draws the journal inside a rect that excludes the bottom
-	// leaderboard band (stationLogJournalRect). The hit-test must use that same
-	// rect and scale, otherwise a click on a scrolled title row maps to a
-	// different row. This guards the scroll-offset/scale mismatch that used to
-	// make the equip button unreachable after scrolling.
-	g := &game{
-		settings:   DefaultSettings(),
-		station:    &spaceminerpb.StationState{Docked: true},
-		stationTab: 2,
-	}
-	for i := 0; i < 12; i++ {
-		g.station.AchievementProgress = append(g.station.AchievementProgress, &spaceminerpb.AchievementProgress{AchievementId: fmt.Sprintf("achievement-%d", i), Current: uint64(i), Threshold: 20})
-		g.station.Titles = append(g.station.Titles, fmt.Sprintf("title-%d", i))
-	}
-	layout := layoutFor(1280, 720, 1)
-	body := stationBodyRect(layout.Station)
-	journal := stationLogJournalRect(body)
-	u := min(journal.width/1052, journal.height/590)
-	viewport := journalViewport(journal, u)
-
-	// Scroll far enough that title rows shift and the first rows leave the
-	// viewport; without matching geometry the row under the cursor drifts.
-	g.journalScroll.Set(g.journalContentHeight(u), viewport.height)
-	g.journalScroll.Scroll(-40 * u)
-
-	// Recompute the drawn Y of title rows exactly like drawJournal does.
-	contentY := viewport.y - g.journalScroll.Offset()
-	contentY += float32(len(g.station.AchievementProgress)) * 46 * u
-	contentY += 10*u + 30*u
-	for i, title := range g.station.Titles {
-		row := rectangle{x: viewport.x, y: contentY, width: viewport.width - 12, height: 39 * u}
-		contentY += 44 * u
-		if !journalRowVisible(row, viewport) {
-			continue
-		}
-		// Click at the visual centre of the title row's equip button area.
-		x := row.x + row.width - 52*u
-		y := row.y + row.height/2
-		got, ok := g.journalTitleAt(journal, x, y)
-		if !ok || got != title {
-			t.Fatalf("row %d title hit = %q, ok=%v, want %q (journal=%+v u=%.3f offset=%.1f)", i, got, ok, title, journal, u, g.journalScroll.Offset())
-		}
-	}
-}
-
 func TestLeaderboardCategoryHitTestUsesStationContentScale(t *testing.T) {
 	// drawLeaderboard and its click handler share the full station content rect.
 	g := &game{
@@ -1369,12 +1291,10 @@ func TestLeaderboardCategoryHitTestUsesStationContentScale(t *testing.T) {
 	for _, size := range [][2]int{{1280, 720}, {2560, 1440}} {
 		layout := layoutFor(size[0], size[1], 1)
 		body := stationBodyRect(layout.Station)
-		ru := min(body.width/1052, body.height/590)
-		categoryY := leaderboardCategoryY(body, ru)
+		ru := stationContentScale(body)
 		for i, category := range leaderboardCategories {
-			categoryWidth := body.width / float32(len(leaderboardCategories))
-			x := body.x + float32(i)*categoryWidth + categoryWidth/2
-			if err := g.handleStationClick(x, categoryY+12*ru, layout); err != nil {
+			bounds := stationLeaderboardCategoryRects(body, ru)[i]
+			if err := g.handleStationClick(bounds.x+bounds.width/2, bounds.y+bounds.height/2, layout); err != nil {
 				t.Fatalf("%dx%d category %q click error: %v", size[0], size[1], category, err)
 			}
 			if g.leaderboardCategory != category {

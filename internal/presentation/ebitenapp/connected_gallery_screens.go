@@ -3,16 +3,13 @@ package ebitenapp
 import (
 	"fmt"
 	"image/color"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
-	gamecontent "github.com/ignoxx/spaceminer/internal/content"
 	"github.com/ignoxx/spaceminer/internal/presentation"
-	"github.com/ignoxx/spaceminer/internal/session"
 )
 
 func galleryNumber(value uint64) string {
@@ -82,132 +79,6 @@ func (g *game) drawConnectedGalleryStation(screen *ebiten.Image, panel rectangle
 	drawGalleryButton(screen, l.Undock, "UNDOCK", galleryButtonPrimary, true, false, textScale)
 }
 
-func (g *game) drawConnectedGalleryHangar(screen *ebiten.Image, area rectangle, p uiPalette, u float32, textScale float64) {
-	ships := append([]session.ShipDefinition(nil), g.content.ships...)
-	sort.Slice(ships, func(i, j int) bool { return ships[i].Name < ships[j].Name })
-	if len(ships) == 0 {
-		galleryText(screen, "No ship definitions are available.", area.x, area.y, galleryBody, textScale, galleryTheme.TextMuted)
-		return
-	}
-	if g.stationShipCursorID == "" {
-		g.syncStationShipIndex()
-	}
-	if g.stationShipIndex < 0 || g.stationShipIndex >= len(ships) {
-		g.stationShipIndex = 0
-	}
-	listW := min(300*u, area.width*.36)
-	list := rectangle{area.x, area.y, listW, area.height}
-	detail := rectangle{area.x + listW + 20*u, area.y, area.width - listW - 20*u, area.height}
-	rows := stationHangarRows(list, len(ships), u)
-	for i, ship := range ships[:len(rows)] {
-		r := rows[i]
-		owned := g.ownedShip(ship.ID)
-		selected := i == g.stationShipIndex
-		fill, border := galleryTheme.SurfaceInteractive, galleryTheme.BorderQuiet
-		if selected {
-			fill, border = galleryMix(fill, galleryTheme.AccentSoft, .48), galleryTheme.Accent
-		}
-		drawGallerySurface(screen, r, gallerySurfaceStyle{fill: fill, border: border, radius: 9})
-		if ship.ID == g.station.SelectedShipId {
-			drawAdaptivePill(screen, rectangle{r.x + 6*u, r.y + 12*u, 3, r.height - 24*u}, galleryTheme.Accent)
-		}
-		portrait := rectangle{r.x + 14*u, r.y + 10*u, r.height - 20*u, r.height - 20*u}
-		drawGallerySurface(screen, portrait, galleryControlSurface(galleryTheme.CanvasRaised, galleryTheme.BorderQuiet))
-		iconTone := galleryTheme.TextDisabled
-		if owned != nil && owned.Usable {
-			iconTone = galleryTheme.Highlight
-		}
-		g.drawShipPresentationIcon(screen, presentation.Point{X: portrait.x + portrait.width/2, Y: portrait.y + portrait.height/2}, portrait.width*.72, ship, iconTone, p)
-		textX := portrait.x + portrait.width + 14*u
-		nameTone := galleryTheme.TextMuted
-		if owned != nil && owned.Usable {
-			nameTone = galleryTheme.Text
-		}
-		galleryText(screen, galleryFitText(ship.Name, r.x+r.width-textX-12*u, galleryHeading, textScale), textX, r.y+16*u, galleryHeading, textScale, nameTone)
-		role := ship.Role
-		roleTone := galleryTheme.TextMuted
-		if owned == nil || !owned.Usable {
-			role = "LOCKED · " + role
-			roleTone = galleryTheme.Warning
-		}
-		galleryText(screen, galleryFitText(role, r.x+r.width-textX-12*u, galleryCaption, textScale), textX, r.y+44*u, galleryCaption, textScale, roleTone)
-		status := "INSURED"
-		switch {
-		case owned == nil:
-			status = galleryNumber(ship.CreditCost) + " CR"
-		case ship.ID == g.station.SelectedShipId:
-			status = "CURRENT SHIP"
-		case !owned.Insured && ship.InsuranceMode != "never":
-			status = "NO ACTIVE INSURANCE"
-		}
-		galleryText(screen, galleryFitText(status, r.x+r.width-textX-12*u, galleryCaption, textScale), textX, r.y+66*u, galleryCaption, textScale, galleryTheme.TextMuted)
-	}
-
-	ship := ships[g.stationShipIndex]
-	drawGallerySurface(screen, detail, gallerySurfaceStyle{fill: galleryTheme.CanvasRaised, border: galleryTheme.BorderQuiet, radius: 12})
-	pad := 22 * u
-	inner := rectangle{detail.x + pad, detail.y + pad, detail.width - 2*pad, detail.height - 2*pad}
-	portraitH := min(190*u, inner.height*.42)
-	portrait := rectangle{inner.x, inner.y, min(300*u, inner.width*.42), portraitH}
-	portraitStyle := gallerySurfaceStyle{fill: galleryTheme.CanvasRaised, border: galleryTheme.BorderQuiet, radius: 12, edgeLight: true}
-	drawGallerySurface(screen, portrait, portraitStyle)
-	g.drawShipPresentationIcon(screen, presentation.Point{X: portrait.x + portrait.width/2, Y: portrait.y + portrait.height/2}, min(portrait.width, portrait.height)*.7, ship, galleryTheme.Highlight, p)
-	textX := portrait.x + portrait.width + 20*u
-	galleryText(screen, galleryFitText(ship.Name, inner.x+inner.width-textX, galleryDisplay, textScale), textX, inner.y+6*u, galleryDisplay, textScale, galleryTheme.Text)
-	galleryText(screen, galleryFitText(ship.Role, inner.x+inner.width-textX, galleryLabel, textScale), textX, inner.y+44*u, galleryLabel, textScale, galleryTheme.Accent)
-	description := galleryFitText(ship.Description, inner.x+inner.width-textX, galleryBody, textScale)
-	galleryText(screen, description, textX, inner.y+78*u, galleryBody, textScale, galleryTheme.TextMuted)
-
-	stats := []struct {
-		label, value string
-		amount       float32
-	}{
-		{"SPEED", fmt.Sprintf("%.0f GU/s", ship.Speed), float32(ship.Speed / 500)}, {"CARGO", fmt.Sprintf("%d CU", ship.CargoCapacity), float32(ship.CargoCapacity) / 100},
-		{"HULL", fmt.Sprintf("%.0f", ship.MaxHull), float32(ship.MaxHull / 300)}, {"BATTERY", fmt.Sprintf("%.0f", ship.BatteryCapacity), float32(ship.BatteryCapacity / 300)},
-		{"MINING", fmt.Sprintf("%.1f/s", ship.MiningSpeed), float32(ship.MiningSpeed / 10)}, {"RADIATION", fmt.Sprintf("%.1f", ship.RadiationResistance), float32(ship.RadiationResistance / 10)},
-	}
-	statsTop := max(inner.y+portraitH+18*u, inner.y+132*u)
-	gap := 24 * u
-	colW := (inner.width - gap) / 2
-	for i, v := range stats {
-		col, row := i%2, i/2
-		drawGalleryMeter(screen, rectangle{inner.x + float32(col)*(colW+gap), statsTop + float32(row)*34*u, colW, 30 * u}, v.label, v.value, v.amount, galleryTheme.Accent, true, textScale)
-	}
-
-	actionY := inner.y + inner.height - 48*u
-	primaryW := min(250*u, inner.width*.56)
-	primary := rectangle{inner.x + inner.width - primaryW, actionY, primaryW, 48 * u}
-	quietW := min(170*u, inner.width-primaryW-12*u)
-	quiet := rectangle{primary.x - 12*u - quietW, actionY, quietW, 48 * u}
-	owned := g.ownedShip(ship.ID)
-	cost := gamecontent.InsuranceCost(contentShip(ship))
-	action, enabled, _ := g.hangarAction(ship)
-	if action == "PURCHASE SHIP" {
-		action = "UNLOCK · " + galleryNumber(ship.CreditCost) + " CR"
-	}
-	if action == "SELECTED" {
-		action = "CURRENT SHIP"
-	}
-	drawGalleryButton(screen, primary, action, galleryButtonPrimary, enabled, action == "CURRENT SHIP", textScale)
-	_, insuranceEnabled := g.insuranceAction(ship, cost)
-	insuranceVisible := cost > 0 && owned != nil && (insuranceEnabled || (!owned.Insured && ship.InsuranceMode != "never"))
-	if insuranceVisible {
-		drawGalleryButton(screen, quiet, "INSURE · "+galleryNumber(cost)+" CR", galleryButtonSecondary, insuranceEnabled, false, textScale)
-	}
-	status := rectangle{inner.x, actionY - 56*u, inner.width, 44 * u}
-	if status.width > 40*u {
-		drawGallerySurface(screen, status, galleryControlSurface(galleryTheme.SurfaceInteractive, galleryTheme.BorderQuiet))
-		drawAdaptiveIcon(screen, rectangle{status.x + 8*u, status.y + 6*u, status.height - 12*u, status.height - 12*u}, adaptiveIconHull, galleryTheme.TextMuted)
-		insuranceLabel := "NOT INSURED"
-		tone := galleryTheme.TextMuted
-		if owned != nil && owned.Insured {
-			insuranceLabel = "INSURED · ONE RECOVERY"
-			tone = galleryTheme.Accent
-		}
-		galleryTextVCenter(screen, galleryFitText(insuranceLabel, status.width-status.height-12*u, galleryCaption, textScale), rectangle{status.x + status.height + 4*u, status.y, status.width - status.height - 8*u, status.height}, galleryCaption, textScale, tone)
-	}
-}
-
 func (g *game) drawConnectedGalleryProfile(screen *ebiten.Image, area rectangle, u float32, textScale float64) {
 	name := "Pilot"
 	if g.session != nil && strings.TrimSpace(g.session.Initial.Identity.DisplayName) != "" {
@@ -265,7 +136,7 @@ func (g *game) drawConnectedGalleryProfile(screen *ebiten.Image, area rectangle,
 
 func (g *game) drawConnectedGalleryRanks(screen *ebiten.Image, area rectangle, u float32, textScale float64) {
 	labels := []string{"LIFETIME", "DISCOVERIES", "SHIPS", "FURTHEST", "LARGEST HAUL"}
-	control := rectangle{area.x, area.y, min(760*u, area.width), 40 * u}
+	control := stationLeaderboardControl(area, u)
 	selected := 0
 	for i, v := range leaderboardCategories {
 		if v == g.leaderboardCategory {

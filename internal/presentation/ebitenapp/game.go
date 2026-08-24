@@ -109,19 +109,11 @@ type game struct {
 	stationTab                int
 	stationShipIndex          int
 	stationShipCursorID       string
-	cargoScroll               scrollState
-	summaryScroll             scrollState
-	achievementScroll         scrollState
-	collectionScroll          scrollState
-	journalScroll             scrollState
 	controlsScroll            scrollState
 	leaderboardCategory       string
 	mutePage                  int
-	stationSurface            *ebiten.Image
 	stationSpriteSurface      *ebiten.Image
 	stationGlowSurface        *ebiten.Image
-	profileSurface            *ebiten.Image
-	worldMapSurface           *ebiten.Image
 	worldSurface              *ebiten.Image
 	starsSurface              *ebiten.Image
 	showcaseCanvas            *ebiten.Image
@@ -368,10 +360,12 @@ func RunConnected(scene presentation.Scene, window foundation.Window, session *g
 		ebiten.SetWindowPosition(settings.WindowX, settings.WindowY)
 	}
 	ebiten.SetVsyncEnabled(settings.VSync)
+	assetRuntime := newConnectedAssetRuntime(assetRoot)
+	assetRuntime.preloadShipSprites(session.Initial.Content.Ships)
 	g := &game{
 		scene: scene, session: session, saver: session, sendMoveTo: session.SendMoveTo, sendUnlockTarget: session.SelectTarget, playerShipID: session.Initial.World.PlayerShipID, input: gameclient.NewDestinationInput(), flights: flights,
 		asteroids: make(map[string]asteroidView), activeMining: make(map[string]string), content: sessionContent{asteroidFamilies: families, asteroidVisuals: visuals, biomes: session.Initial.Content.Biomes, ships: session.Initial.Content.Ships, resources: session.Initial.Content.Resources, achievements: session.Initial.Content.Achievements, world: session.Initial.Content.World}, credits: session.Initial.Progression.Credits, personalMap: session.Initial.PersonalMap.Clone(), chat: chat, leaderboardCategory: "lifetime_score",
-		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: newConnectedAssetRuntime(assetRoot),
+		settings: settings, settingsPath: settingsPath, width: foundation.ReferenceWidth, height: foundation.ReferenceHeight, assets: assetRuntime,
 		cameraLookahead: defaultCameraLookahead, miningFeedback: true,
 		shipAngles: map[string]float64{session.Initial.World.PlayerShipID: 0}, shipFrames: map[string]int{}, shipDefinitions: map[string]string{}, lastAngleUpdate: time.Now(), shipFXs: map[string]*shipFX{},
 		shipTitles: map[string]string{},
@@ -683,90 +677,35 @@ input:
 	if g.justPressed("station") {
 		return g.activateStation(now)
 	}
-	if g.stationOpen && g.stationTab == 2 {
-		// Station lists consume scroll input only inside their shared viewport.
-		// This keeps the same pointer semantics for cargo, collection, and the
-		// journal while leaving title rows clickable below.
-		x, y := g.cursorPosition()
-		layout := layoutFor(g.width, g.height, g.settings.UIScale)
-		g.refreshStationScrollState(layout.Station)
-		if _, wheelY := ebiten.Wheel(); wheelY != 0 {
-			if state := g.stationScrollAt(layout.Station, float32(x), float32(y)); state != nil {
-				state.Scroll(-float32(wheelY) * 42)
-				return nil
-			}
-		}
-		if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) || inpututil.IsKeyJustPressed(ebiten.KeyUp) {
-			state := g.stationScrollAt(layout.Station, float32(x), float32(y))
-			if state == nil {
-				state = &g.journalScroll
-			}
-			state.Page(-1)
-			return nil
-		}
-		if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) || inpututil.IsKeyJustPressed(ebiten.KeyDown) {
-			state := g.stationScrollAt(layout.Station, float32(x), float32(y))
-			if state == nil {
-				state = &g.journalScroll
-			}
-			state.Page(1)
-			return nil
-		}
-	}
 	if g.stationOpen && g.stationTab == 0 {
 		x, y := g.cursorPosition()
-		layout := layoutFor(g.width, g.height, g.settings.UIScale)
-		g.refreshStationScrollState(layout.Station)
+		body := stationBodyRect(layoutFor(g.width, g.height, g.settings.UIScale).Station)
+		ships := sortedHangarShips(g.content.ships)
+		hangar := stationHangarLayoutFor(body, len(ships), stationContentScale(body))
 		if _, wheelY := ebiten.Wheel(); wheelY != 0 {
-			if state := g.stationScrollAt(layout.Station, float32(x), float32(y)); state != nil {
-				state.Scroll(-float32(wheelY) * 42)
+			if hangar.List.contains(float32(x), float32(y)) {
+				delta := 1
+				if wheelY > 0 {
+					delta = -1
+				}
+				g.moveStationShipCursor(delta)
 				return nil
 			}
 		}
-		if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) || inpututil.IsKeyJustPressed(ebiten.KeyUp) {
-			g.cargoScroll.Page(-1)
+		if inpututil.IsKeyJustPressed(ebiten.KeyUp) {
+			g.moveStationShipCursor(-1)
 			return nil
 		}
-		if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) || inpututil.IsKeyJustPressed(ebiten.KeyDown) {
-			g.cargoScroll.Page(1)
+		if inpututil.IsKeyJustPressed(ebiten.KeyDown) {
+			g.moveStationShipCursor(1)
 			return nil
 		}
-	}
-	if g.returnSummaryOpen {
-		_, wheelY := ebiten.Wheel()
-		if wheelY != 0 {
-			panel := layoutFor(g.width, g.height, g.settings.UIScale).Station
-			g.refreshSummaryScrollState(panel)
-			x, y := g.cursorPosition()
-			if state := g.summaryScrollAt(panel, float32(x), float32(y)); state != nil {
-				state.Scroll(-float32(wheelY) * 42)
-			}
+		if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) {
+			g.moveStationShipCursor(-max(1, hangar.Capacity))
 			return nil
 		}
-		if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) || inpututil.IsKeyJustPressed(ebiten.KeyUp) {
-			panel := layoutFor(g.width, g.height, g.settings.UIScale).Station
-			x, y := g.cursorPosition()
-			state := g.summaryScrollAt(panel, float32(x), float32(y))
-			if state == nil {
-				state = &g.achievementScroll
-				if !state.NeedsScroll() {
-					state = &g.summaryScroll
-				}
-			}
-			state.Page(-1)
-			return nil
-		}
-		if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) || inpututil.IsKeyJustPressed(ebiten.KeyDown) {
-			panel := layoutFor(g.width, g.height, g.settings.UIScale).Station
-			x, y := g.cursorPosition()
-			state := g.summaryScrollAt(panel, float32(x), float32(y))
-			if state == nil {
-				state = &g.achievementScroll
-				if !state.NeedsScroll() {
-					state = &g.summaryScroll
-				}
-			}
-			state.Page(1)
+		if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) {
+			g.moveStationShipCursor(max(1, hangar.Capacity))
 			return nil
 		}
 	}

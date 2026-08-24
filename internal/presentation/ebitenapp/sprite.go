@@ -43,9 +43,30 @@ const (
 )
 
 func normalMapPath(logicalAsset string) string {
+	if logicalAsset == "" {
+		return ""
+	}
 	ext := filepath.Ext(logicalAsset)
 	base := logicalAsset[:len(logicalAsset)-len(ext)]
 	return base + NormalMapSuffix + ext
+}
+
+// preloadShipSprites pays the decode and GPU-upload cost before the first
+// interactive frame. The runtime maps deduplicate shared visuals and retain
+// both turntable sheets for the lifetime of the client, so opening or browsing
+// the hangar never performs first-use image work.
+func (r *assetRuntime) preloadShipSprites(ships []session.ShipDefinition) {
+	if r == nil {
+		return
+	}
+	r.shader(ShipShaderPath)
+	for _, ship := range ships {
+		if ship.Visual == "" {
+			continue
+		}
+		r.rotatingSprite(ship.Visual)
+		r.rotatingSprite(normalMapPath(ship.Visual))
+	}
 }
 
 func shipAssetFor(assetPath string) bool {
