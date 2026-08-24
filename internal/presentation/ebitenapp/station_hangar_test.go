@@ -27,6 +27,10 @@ func TestStationHangarLayoutKeepsRowsInsideTheirColumn(t *testing.T) {
 		t.Fatalf("capacity = %d, want 5", layout.Capacity)
 	}
 	rows := stationHangarRows(layout.Rows, layout.Capacity, 1)
+	preview, ok := stationHangarPreviewRect(layout, 1)
+	if !ok || preview.y < rows[len(rows)-1].y+rows[len(rows)-1].height || preview.y+preview.height > layout.Rows.y+layout.Rows.height {
+		t.Fatalf("continuation preview escaped the list: preview=%+v rows=%+v", preview, layout.Rows)
+	}
 	for i, row := range rows {
 		if row.x < layout.Rows.x || row.y < layout.Rows.y || row.x+row.width > layout.Rows.x+layout.Rows.width || row.y+row.height > layout.Rows.y+layout.Rows.height {
 			t.Fatalf("row %d escaped rows viewport: row=%+v viewport=%+v", i, row, layout.Rows)
@@ -40,6 +44,26 @@ func TestStationHangarLayoutKeepsRowsInsideTheirColumn(t *testing.T) {
 		if action.x < layout.Detail.x || action.y < layout.Detail.y || action.x+action.width > layout.Detail.x+layout.Detail.width || action.y+action.height > layout.Detail.y+layout.Detail.height {
 			t.Fatalf("%s action escaped detail: action=%+v detail=%+v", name, action, layout.Detail)
 		}
+	}
+}
+
+func TestStationHangarScrollbarCanBeDraggedToEveryViewport(t *testing.T) {
+	g := &game{stationShipIndex: 0}
+	layout := stationHangarLayoutFor(rectangle{x: 20, y: 30, width: 800, height: 540}, 10, 1)
+	track, thumb, ok := stationHangarScrollBarGeometry(10, layout, 0)
+	if !ok {
+		t.Fatal("scrollbar geometry missing")
+	}
+	if !g.beginStationHangarScrollDrag(10, layout, thumb.x+thumb.width/2, thumb.y+thumb.height/2) {
+		t.Fatal("thumb did not accept pointer drag")
+	}
+	g.updateStationHangarScrollDrag(10, layout, track.y+track.height)
+	if g.stationHangarScrollStart != 5 {
+		t.Fatalf("dragged viewport starts at %d, want 5", g.stationHangarScrollStart)
+	}
+	g.updateStationHangarScrollDrag(10, layout, track.y)
+	if g.stationHangarScrollStart != 0 {
+		t.Fatalf("dragged viewport returned to %d, want 0", g.stationHangarScrollStart)
 	}
 }
 

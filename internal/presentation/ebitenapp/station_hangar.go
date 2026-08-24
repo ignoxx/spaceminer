@@ -52,6 +52,77 @@ func stationHangarWindowStart(count, capacity, selected int) int {
 	return min(max(0, selected-capacity+1), max(0, count-capacity))
 }
 
+func (g *game) stationHangarWindow(count, capacity int) int {
+	maximum := max(0, count-capacity)
+	if !g.stationHangarScrollReady {
+		g.stationHangarScrollStart = stationHangarWindowStart(count, capacity, g.stationShipIndex)
+		g.stationHangarScrollReady = true
+	}
+	g.stationHangarScrollStart = min(max(0, g.stationHangarScrollStart), maximum)
+	return g.stationHangarScrollStart
+}
+
+func (g *game) revealStationHangarSelection(count, capacity int) {
+	start := g.stationHangarWindow(count, capacity)
+	if g.stationShipIndex < start {
+		g.stationHangarScrollStart = g.stationShipIndex
+	} else if g.stationShipIndex >= start+capacity {
+		g.stationHangarScrollStart = g.stationShipIndex - capacity + 1
+	}
+	g.stationHangarScrollStart = min(max(0, g.stationHangarScrollStart), max(0, count-capacity))
+}
+
+func stationHangarScrollState(count int, layout stationHangarLayout, start int) scrollState {
+	state := scrollState{offset: float32(start) * layout.RowStep}
+	state.Set(float32(count)*layout.RowStep, float32(layout.Capacity)*layout.RowStep)
+	return state
+}
+
+func stationHangarScrollBarGeometry(count int, layout stationHangarLayout, start int) (track, thumb rectangle, ok bool) {
+	state := stationHangarScrollState(count, layout, start)
+	return uiScrollBarGeometry(layout.List, state, newUIScrollBarStyle(uiPalette{}))
+}
+
+func (g *game) beginStationHangarScrollDrag(count int, layout stationHangarLayout, x, y float32) bool {
+	start := g.stationHangarWindow(count, layout.Capacity)
+	track, thumb, ok := stationHangarScrollBarGeometry(count, layout, start)
+	if !ok {
+		return false
+	}
+	hit := rectangle{x: track.x - 9, y: track.y, width: track.width + 18, height: track.height}
+	if !hit.contains(x, y) {
+		return false
+	}
+	thumbHit := rectangle{x: hit.x, y: thumb.y - 3, width: hit.width, height: thumb.height + 6}
+	g.stationHangarScrollGrabY = thumb.height / 2
+	if thumbHit.contains(x, y) {
+		g.stationHangarScrollGrabY = y - thumb.y
+	}
+	g.stationHangarScrollDrag = true
+	g.updateStationHangarScrollDrag(count, layout, y)
+	return true
+}
+
+func (g *game) updateStationHangarScrollDrag(count int, layout stationHangarLayout, y float32) {
+	track, thumb, ok := stationHangarScrollBarGeometry(count, layout, g.stationHangarWindow(count, layout.Capacity))
+	if !ok {
+		return
+	}
+	travel := max(float32(1), track.height-thumb.height)
+	progress := min(max(float32(0), (y-g.stationHangarScrollGrabY-track.y)/travel), float32(1))
+	maximum := max(0, count-layout.Capacity)
+	g.stationHangarScrollStart = min(max(0, int(progress*float32(maximum)+.5)), maximum)
+}
+
+func stationHangarPreviewRect(layout stationHangarLayout, u float32) (rectangle, bool) {
+	y := layout.Rows.y + float32(layout.Capacity)*layout.RowStep
+	height := layout.Rows.y + layout.Rows.height - y
+	if height < 18*u {
+		return rectangle{}, false
+	}
+	return rectangle{x: layout.Rows.x, y: y, width: layout.Rows.width, height: height}, true
+}
+
 func stationHangarRows(area rectangle, count int, u float32) []rectangle {
 	rowHeight, gap := stationHangarRowHeight*u, stationHangarRowGap*u
 	capacity := max(0, int((area.height+gap)/(rowHeight+gap)))
@@ -100,7 +171,7 @@ func (g *game) drawConnectedGalleryHangar(screen *ebiten.Image, area rectangle, 
 		g.stationShipIndex = 0
 	}
 	layout := stationHangarLayoutFor(area, len(ships), u)
-	start := stationHangarWindowStart(len(ships), layout.Capacity, g.stationShipIndex)
+	start := g.stationHangarWindow(len(ships), layout.Capacity)
 	visible := min(layout.Capacity, len(ships)-start)
 	rows := stationHangarRows(layout.Rows, visible, u)
 	for visibleIndex, r := range rows {
@@ -148,9 +219,27 @@ func (g *game) drawConnectedGalleryHangar(screen *ebiten.Image, area rectangle, 
 		}
 		galleryText(screen, galleryFitText(status, textWidth, galleryCaption, textScale), textX, r.y+66*u, galleryCaption, textScale, galleryTheme.TextMuted)
 	}
+	if next := start + visible; next < len(ships) {
+		if preview, ok := stationHangarPreviewRect(layout, u); ok {
+			ship := ships[next]
+			fill, border := galleryTheme.SurfaceInteractive, galleryTheme.BorderQuiet
+			fill.A, border.A = 116, 100
+			drawGallerySurface(screen, preview, gallerySurfaceStyle{fill: fill, border: border, radius: 9})
+			portraitSize := max(12*u, preview.height-12*u)
+			portrait := rectangle{preview.x + 8*u, preview.y + 6*u, portraitSize, portraitSize}
+			drawGallerySurface(screen, portrait, galleryControlSurface(galleryTheme.CanvasRaised, border))
+			iconTone := galleryTheme.TextDisabled
+			iconTone.A = 125
+			g.drawShipPresentationIcon(screen, presentation.Point{X: portrait.x + portrait.width/2, Y: portrait.y + portrait.height/2}, portrait.width*.72, ship, iconTone, p)
+			nameTone := galleryTheme.TextMuted
+			nameTone.A = 138
+			textX := portrait.x + portrait.width + 10*u
+			galleryTextVCenter(screen, galleryFitText(ship.Name, preview.x+preview.width-textX-36*u, galleryCaption, textScale), rectangle{textX, preview.y, preview.width - (textX - preview.x) - 36*u, preview.height}, galleryCaption, textScale, nameTone)
+			drawAdaptiveIcon(screen, rectangle{preview.x + preview.width - 27*u, preview.y + (preview.height-18*u)/2, 18 * u, 18 * u}, adaptiveIconChevronDown, nameTone)
+		}
+	}
 	if len(ships) > layout.Capacity {
-		state := scrollState{offset: float32(start) * layout.RowStep}
-		state.Set(float32(len(ships))*layout.RowStep, float32(layout.Capacity)*layout.RowStep)
+		state := stationHangarScrollState(len(ships), layout, start)
 		drawUIScrollBar(screen, layout.List, state, newUIScrollBarStyle(p))
 	}
 

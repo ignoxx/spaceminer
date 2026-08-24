@@ -121,6 +121,23 @@ func TestSettingsSliderUpdatesWhileMouseIsHeld(t *testing.T) {
 	if g.settingsSlider != "" {
 		t.Fatalf("slider remained active after release: %q", g.settingsSlider)
 	}
+	if g.bindingFeedback != "" {
+		t.Fatalf("volume slider leaked feedback into command keys: %q", g.bindingFeedback)
+	}
+}
+
+func TestSettingsQualitySegmentsSelectTheirOwnValue(t *testing.T) {
+	g := &game{settings: DefaultSettings(), settingsOpen: true, width: 1280, height: 720}
+	layout := settingsPanelLayout(layoutFor(g.width, g.height, g.settings.UIScale).Map)
+	control := settingsQualityControl(layout.Rows["quality"])
+	wants := []string{backgroundQualityLow, backgroundQualityMedium, backgroundQualityHigh}
+	for index, want := range wants {
+		x := control.x + (float32(index)+.5)*control.width/3
+		g.handleSettingsClick(x, control.y+control.height/2, layoutFor(g.width, g.height, g.settings.UIScale))
+		if g.settings.BackgroundQuality != want {
+			t.Fatalf("segment %d selected %q, want %q", index, g.settings.BackgroundQuality, want)
+		}
+	}
 }
 
 func TestBackgroundSettingsDefaultAndNormalize(t *testing.T) {
@@ -226,7 +243,7 @@ func TestPanelModesNormalizeAndToggleWithoutLosingPersistedChoice(t *testing.T) 
 
 func TestSettingsLayoutExposesAuthoredCardsAndBindings(t *testing.T) {
 	layout := settingsPanelLayout(layoutFor(1280, 720, 1).Map)
-	for _, action := range []string{"vsync", "background", "reduced", "quality", "volume", "indicators", "own_label", "chat", "lock_heading", "mine", "world_map"} {
+	for _, action := range []string{"vsync", "background", "reduced", "quality", "volume", "lock_heading", "mine", "world_map"} {
 		row, ok := layout.Rows[action]
 		if !ok || !layout.Panel.contains(row.x, row.y) || !layout.Panel.contains(row.x+row.width, row.y+row.height) {
 			t.Fatalf("%s row missing or outside settings panel: %+v", action, row)
@@ -241,13 +258,11 @@ func TestSettingsRowsStayInsideTheirCards(t *testing.T) {
 			cards := map[string]rectangle{
 				"world":    layout.World,
 				"audio":    layout.Audio,
-				"presence": layout.Presence,
 				"bindings": layout.KeyBindings,
 			}
 			groups := map[string][]string{
 				"world":    {"vsync", "background", "quality", "reduced"},
 				"audio":    {"volume"},
-				"presence": {"indicators", "own_label", "chat"},
 				"bindings": {"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"},
 			}
 			for cardName, names := range groups {

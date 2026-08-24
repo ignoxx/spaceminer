@@ -371,7 +371,9 @@ func galleryToggleGeometry(r rectangle, progress float32) (rectangle, rectangle)
 
 func drawGallerySlider(screen *ebiten.Image, r rectangle, amount float32, hovered bool) {
 	amount = max(float32(0), min(float32(1), amount))
-	drawAdaptivePill(screen, r, galleryTheme.SurfaceInteractive)
+	// The empty portion is an authored state, not a hover affordance. Keep it
+	// visibly distinct from the containing tile at every value, including 0%.
+	drawAdaptivePill(screen, r, galleryMix(galleryTheme.Border, galleryTheme.TextMuted, .22))
 	drawAdaptivePill(screen, rectangle{x: r.x, y: r.y, width: max(r.height, r.width*amount), height: r.height}, galleryTheme.Accent)
 	handleX := r.x + r.width*amount
 	handleFill := galleryTheme.SurfaceRaised
@@ -380,6 +382,14 @@ func drawGallerySlider(screen *ebiten.Image, r rectangle, amount float32, hovere
 	}
 	vector.FillCircle(screen, handleX, r.y+r.height/2, 7, handleFill, true)
 	vector.StrokeCircle(screen, handleX, r.y+r.height/2, 6.5, 1.5, galleryTheme.Accent, true)
+}
+
+func gallerySegmentIndexAt(r rectangle, count int, x, y float32) (int, bool) {
+	if count <= 0 || r.width <= 0 || !r.contains(x, y) {
+		return 0, false
+	}
+	index := int((x - r.x) / (r.width / float32(count)))
+	return min(max(0, index), count-1), true
 }
 
 func drawGallerySegmented(screen *ebiten.Image, r rectangle, labels []string, selected int, textScale float64) {

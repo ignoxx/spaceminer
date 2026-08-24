@@ -30,9 +30,9 @@ type worldMapLayout struct {
 }
 
 type settingsLayout struct {
-	Panel, Close                        rectangle
-	World, Audio, Presence, KeyBindings rectangle
-	Rows                                map[string]rectangle
+	Panel, Close              rectangle
+	World, Audio, KeyBindings rectangle
+	Rows                      map[string]rectangle
 }
 
 func settingsPanelLayout(panel rectangle) settingsLayout {
@@ -41,35 +41,26 @@ func settingsPanelLayout(panel rectangle) settingsLayout {
 	r := rectangle{x: panel.x + (panel.width-width)/2, y: panel.y + (panel.height-height)/2, width: width, height: height}
 	inset, gap := float32(24), float32(16)
 	content := rectangle{x: r.x + inset, y: r.y + 88, width: r.width - inset*2, height: r.height - 112}
-	bindingsHeight := min(float32(196), content.height*.38)
-	topHeight := content.height - bindingsHeight - gap
-	worldWidth := content.width * .61
-	world := rectangle{x: content.x, y: content.y, width: worldWidth, height: topHeight}
-	rightWidth := content.width - worldWidth - gap
-	audioHeight := min(float32(116), topHeight*.4)
-	audio := rectangle{x: world.x + world.width + gap, y: content.y, width: rightWidth, height: audioHeight}
-	presence := rectangle{x: audio.x, y: audio.y + audio.height + gap, width: rightWidth, height: topHeight - audioHeight - gap}
-	keyBindings := rectangle{x: content.x, y: content.y + topHeight + gap, width: content.width, height: bindingsHeight}
+	bindingsHeight := min(float32(180), content.height*.35)
+	audioHeight := min(float32(108), content.height*.22)
+	worldHeight := content.height - bindingsHeight - audioHeight - 2*gap
+	world := rectangle{x: content.x, y: content.y, width: content.width, height: worldHeight}
+	audio := rectangle{x: content.x, y: world.y + world.height + gap, width: content.width, height: audioHeight}
+	keyBindings := rectangle{x: content.x, y: audio.y + audio.height + gap, width: content.width, height: bindingsHeight}
 	rows := map[string]rectangle{}
 	worldGap := float32(10)
-	worldRowY := world.y + 66
-	worldRowHeight := max(float32(54), (world.height-76-worldGap)/2)
-	worldColumnWidth := (world.width - 28 - worldGap) / 2
+	worldRowY := world.y + 58
+	worldRowHeight := max(float32(54), world.height-72)
+	worldColumnWidth := (world.width - 28 - 3*worldGap) / 4
 	for i, name := range []string{"vsync", "background", "reduced", "quality"} {
-		col, row := i%2, i/2
 		rows[name] = rectangle{
-			x:     world.x + 14 + float32(col)*(worldColumnWidth+worldGap),
-			y:     worldRowY + float32(row)*(worldRowHeight+worldGap),
+			x:     world.x + 14 + float32(i)*(worldColumnWidth+worldGap),
+			y:     worldRowY,
 			width: worldColumnWidth, height: worldRowHeight,
 		}
 	}
-	rows["volume"] = rectangle{x: audio.x + 14, y: audio.y + 58, width: audio.width - 28, height: audio.height - 70}
-	presenceRows := uiRowStack{Bounds: rectangle{x: presence.x + 14, y: presence.y + 58, width: presence.width - 28, height: presence.height - 68}, Count: 3, Gap: 5, MaxHeight: 34}.Rects()
-	for i, name := range []string{"indicators", "own_label", "chat"} {
-		if i < len(presenceRows) {
-			rows[name] = presenceRows[i]
-		}
-	}
+	volumeX := audio.x + audio.width*.38
+	rows["volume"] = rectangle{x: volumeX, y: audio.y + 14, width: audio.x + audio.width - 14 - volumeX, height: audio.height - 28}
 	keyActions := []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"}
 	keyGap := float32(10)
 	keyWidth := (keyBindings.width - 28 - keyGap*3) / 4
@@ -81,7 +72,7 @@ func settingsPanelLayout(panel rectangle) settingsLayout {
 	}
 	return settingsLayout{
 		Panel: r, Close: rectangle{x: r.x + r.width - 58, y: r.y + 16, width: 42, height: 42},
-		World: world, Audio: audio, Presence: presence, KeyBindings: keyBindings, Rows: rows,
+		World: world, Audio: audio, KeyBindings: keyBindings, Rows: rows,
 	}
 }
 

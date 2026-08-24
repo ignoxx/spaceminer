@@ -630,11 +630,26 @@ func TestReturnSummaryCanKeepFlyingWithoutOpeningStation(t *testing.T) {
 	g.width, g.height = 1280, 720
 	layout := layoutFor(1280, 720, g.settings.UIScale)
 	button := g.connectedGalleryReturnLayout().later
-	if err := g.handleReturnSummaryClick(button.x+button.width/2, button.y+button.height/2, layout); err != nil {
+	if handled, err := g.handleReturnSummaryClick(button.x+button.width/2, button.y+button.height/2, layout); err != nil || !handled {
 		t.Fatalf("keep flying click error = %v", err)
 	}
 	if g.returnSummaryOpen || g.stationOpen {
 		t.Fatalf("keep flying left summary/workspace open: summary=%v station=%v", g.returnSummaryOpen, g.stationOpen)
+	}
+}
+
+func TestReturnSummaryOutsideClickDismissesAndFallsThrough(t *testing.T) {
+	g := &game{settings: DefaultSettings(), station: &spaceminerpb.StationState{Docked: true}, returnSummaryOpen: true}
+	g.width, g.height = 1280, 720
+	g.saleResult = &spaceminerpb.SaleResult{Accepted: true}
+	layout := layoutFor(g.width, g.height, g.settings.UIScale)
+	panel := g.connectedGalleryReturnLayout().panel
+	handled, err := g.handleReturnSummaryClick(panel.x-20, panel.y-20, layout)
+	if err != nil || handled {
+		t.Fatalf("outside click handled=%t err=%v, want world fallthrough", handled, err)
+	}
+	if g.returnSummaryOpen || g.stationOpen {
+		t.Fatalf("outside click left summary/workspace open: summary=%v station=%v", g.returnSummaryOpen, g.stationOpen)
 	}
 }
 

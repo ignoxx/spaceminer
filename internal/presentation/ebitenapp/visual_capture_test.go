@@ -127,6 +127,8 @@ func runPlaytestPanelCapture(output string) error {
 		g.notifications, g.worldPopups = nil, nil
 		g.biomeIntro, g.debugLegacyRadar, g.miningFeedback = biomeIntroState{}, false, false
 		g.rebindingAction, g.bindingFeedback = "", ""
+		g.stationHangarScrollStart, g.stationHangarScrollGrabY = 0, 0
+		g.stationHangarScrollReady, g.stationHangarScrollDrag = false, false
 		g.diagnosticsSlider = false
 		g.galleryMotion = nil
 		g.mining.TargetAsteroidId = "capture-asteroid"
@@ -343,6 +345,7 @@ func runPlaytestPanelCapture(output string) error {
 		)
 		sorted := sortedHangarShips(g.content.ships)
 		g.stationShipIndex, g.stationShipCursorID = 8, sorted[8].ID
+		g.stationHangarScrollReady = false
 		g.station.Docked, g.stationOpen, g.stationTab = true, true, 0
 		g.mining.TargetAsteroidId = ""
 		g.Draw(screen)
@@ -361,6 +364,11 @@ func runPlaytestPanelCapture(output string) error {
 		resetIntegrated()
 		g.settingsOpen = true
 		g.galleryMotion = map[string]galleryMotionValue{"settings-toggle:background": {value: .46, updated: time.Now()}}
+		g.Draw(screen)
+	}}, {"client-settings-volume-zero-integrated", func(screen *ebiten.Image) {
+		resetIntegrated()
+		g.settingsOpen = true
+		g.settings.MasterVolume = 0
 		g.Draw(screen)
 	}}, {"client-settings-rebinding-integrated", func(screen *ebiten.Image) {
 		resetIntegrated()

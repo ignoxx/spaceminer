@@ -104,7 +104,7 @@ func (g *game) handleStationClick(x, y float32, l interfaceLayout) error {
 		}
 		u := stationContentScale(body)
 		hangar := stationHangarLayoutFor(body, len(ships), u)
-		start := stationHangarWindowStart(len(ships), hangar.Capacity, g.stationShipIndex)
+		start := g.stationHangarWindow(len(ships), hangar.Capacity)
 		visible := min(hangar.Capacity, len(ships)-start)
 		for visibleIndex, row := range stationHangarRows(hangar.Rows, visible, u) {
 			if row.contains(x, y) {

@@ -37,6 +37,8 @@ func (g *game) openWorldMapModal() {
 
 func (g *game) openStationWorkspace() {
 	g.closeWorkspaceOverlays()
+	g.stationHangarScrollReady = false
+	g.stationHangarScrollDrag = false
 	g.stationOpen = true
 }
 

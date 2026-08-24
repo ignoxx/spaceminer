@@ -32,6 +32,7 @@ const (
 	adaptiveIconCredit
 	adaptiveIconPin
 	adaptiveIconTarget
+	adaptiveIconChevronDown
 )
 
 type adaptiveVitalSpec struct {
@@ -352,5 +353,8 @@ func drawAdaptiveIcon(screen *ebiten.Image, r rectangle, icon adaptiveIcon, clr 
 		vector.StrokeLine(screen, cx+5*s, cy, cx+11*s, cy, line, clr, true)
 		vector.StrokeLine(screen, cx, cy-11*s, cx, cy-5*s, line, clr, true)
 		vector.StrokeLine(screen, cx, cy+5*s, cx, cy+11*s, line, clr, true)
+	case adaptiveIconChevronDown:
+		vector.StrokeLine(screen, cx-7*s, cy-4*s, cx, cy+3*s, line, clr, true)
+		vector.StrokeLine(screen, cx, cy+3*s, cx+7*s, cy-4*s, line, clr, true)
 	}
 }

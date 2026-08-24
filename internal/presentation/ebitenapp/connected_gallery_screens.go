@@ -276,7 +276,7 @@ func (g *game) drawConnectedGallerySettings(screen *ebiten.Image, outer rectangl
 	drawGallerySurface(screen, l.Panel, galleryPanelSurface())
 	textScale := g.settings.TextScale * float64(min(l.Panel.width/960, l.Panel.height/600))
 	galleryText(screen, "SHIP SYSTEMS", l.Panel.x+24, l.Panel.y+20, galleryTitle, textScale, galleryTheme.Text)
-	galleryText(screen, "Presentation · audio · pilot signal · command keys", l.Panel.x+24, l.Panel.y+48, galleryCaption, textScale, galleryTheme.TextMuted)
+	galleryText(screen, "Presentation · audio · command keys", l.Panel.x+24, l.Panel.y+48, galleryCaption, textScale, galleryTheme.TextMuted)
 	drawGalleryIconButton(screen, l.Close, adaptiveIconClose, false, true)
 
 	cards := []struct {
@@ -285,7 +285,6 @@ func (g *game) drawConnectedGallerySettings(screen *ebiten.Image, outer rectangl
 	}{
 		{l.World, "WORLD PRESENTATION", "Renderer behavior"},
 		{l.Audio, "MASTER AUDIO", "Client mix"},
-		{l.Presence, "PILOT SIGNAL", "Identity and communication"},
 		{l.KeyBindings, "COMMAND KEYS", "Flight bindings"},
 	}
 	for _, card := range cards {
@@ -336,7 +335,7 @@ func (g *game) drawConnectedGallerySettings(screen *ebiten.Image, outer rectangl
 
 	drawToggleTile("vsync", "V-SYNC", "Smooth frame pacing", g.settings.VSync)
 	drawToggleTile("background", "STARFIELD", "World atmosphere", g.settings.SpaceBackground)
-	drawToggleTile("reduced", "CALM EFFECTS", "Lower bloom and motion", g.settings.ReducedEffects)
+	drawToggleTile("reduced", "CALM EFFECTS", "Softer motion", g.settings.ReducedEffects)
 	quality := l.Rows["quality"]
 	qualityHover, qualityPressed := galleryPointerState(quality)
 	qualityFill, qualityBorder := galleryTheme.SurfaceInteractive, galleryTheme.BorderQuiet
@@ -348,12 +347,9 @@ func (g *game) drawConnectedGallerySettings(screen *ebiten.Image, outer rectangl
 	drawGallerySurface(screen, quality, galleryControlSurface(qualityFill, qualityBorder))
 	galleryText(screen, "SKY DETAIL", quality.x+12, quality.y+12, galleryLabel, textScale, galleryTheme.Text)
 	qualityIndex := map[string]int{backgroundQualityLow: 0, backgroundQualityMedium: 1, backgroundQualityHigh: 2}[g.settings.BackgroundQuality]
-	drawGallerySegmented(screen, rectangle{quality.x + 12, quality.y + quality.height - 38, quality.width - 24, 28}, []string{"LOW", "MED", "HIGH"}, qualityIndex, textScale*.9)
+	drawGallerySegmented(screen, settingsQualityControl(quality), []string{"LOW", "MED", "HIGH"}, qualityIndex, textScale*.9)
 
 	drawSliderTile("volume", "OUTPUT", settingsPercent(g.settings.MasterVolume), settingsSliderFraction("volume", g.settings.MasterVolume))
-	drawToggleTile("indicators", "SHAPE CUES", "", g.settings.ColorblindIndicators)
-	drawToggleTile("own_label", "OWN CALLSIGN", "", g.settings.ShowOwnShipLabel)
-	drawToggleTile("chat", "GLOBAL COMMS", "", panelExpanded(g.settings, "chat"))
 
 	for _, action := range []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"} {
 		row := l.Rows[action]

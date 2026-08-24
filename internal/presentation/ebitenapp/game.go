@@ -109,6 +109,10 @@ type game struct {
 	stationTab                int
 	stationShipIndex          int
 	stationShipCursorID       string
+	stationHangarScrollStart  int
+	stationHangarScrollReady  bool
+	stationHangarScrollDrag   bool
+	stationHangarScrollGrabY  float32
 	controlsScroll            scrollState
 	leaderboardCategory       string
 	mutePage                  int
@@ -689,23 +693,28 @@ input:
 					delta = -1
 				}
 				g.moveStationShipCursor(delta)
+				g.revealStationHangarSelection(len(ships), hangar.Capacity)
 				return nil
 			}
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyUp) {
 			g.moveStationShipCursor(-1)
+			g.revealStationHangarSelection(len(ships), hangar.Capacity)
 			return nil
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyDown) {
 			g.moveStationShipCursor(1)
+			g.revealStationHangarSelection(len(ships), hangar.Capacity)
 			return nil
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyPageUp) {
 			g.moveStationShipCursor(-max(1, hangar.Capacity))
+			g.revealStationHangarSelection(len(ships), hangar.Capacity)
 			return nil
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyPageDown) {
 			g.moveStationShipCursor(max(1, hangar.Capacity))
+			g.revealStationHangarSelection(len(ships), hangar.Capacity)
 			return nil
 		}
 	}
@@ -859,7 +868,10 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 		}
 	}
 	if pressed && g.returnSummaryOpen {
-		return g.handleReturnSummaryClick(px, py, layout)
+		handled, err := g.handleReturnSummaryClick(px, py, layout)
+		if handled || err != nil {
+			return err
+		}
 	}
 	if pressed && g.deathNoticeOpen {
 		return g.handleDeathNoticeClick(px, py, layout)
@@ -870,6 +882,22 @@ func (g *game) updatePointer(now time.Time, x, y int, pressed, down bool) error 
 	}
 	if pressed && g.profileOpen && layout.Profile.contains(px, py) {
 		return nil
+	}
+	if g.stationOpen && g.stationTab == 0 {
+		body := stationBodyRect(layout.Station)
+		ships := sortedHangarShips(g.content.ships)
+		hangar := stationHangarLayoutFor(body, len(ships), stationContentScale(body))
+		if g.stationHangarScrollDrag {
+			if down {
+				g.updateStationHangarScrollDrag(len(ships), hangar, py)
+			} else {
+				g.stationHangarScrollDrag = false
+			}
+			return nil
+		}
+		if pressed && g.beginStationHangarScrollDrag(len(ships), hangar, px, py) {
+			return nil
+		}
 	}
 	if pressed && g.stationOpen {
 		return g.handleStationClick(px, py, layout)
@@ -1726,6 +1754,9 @@ func (g *game) syncStationShipIndex() {
 	sort.Slice(ships, func(i, j int) bool { return ships[i].Name < ships[j].Name })
 	for i, ship := range ships {
 		if ship.ID == g.station.SelectedShipId {
+			if g.stationShipIndex != i || g.stationShipCursorID != ship.ID {
+				g.stationHangarScrollReady = false
+			}
 			g.stationShipIndex = i
 			g.stationShipCursorID = ship.ID
 			return
@@ -1772,16 +1803,22 @@ func (g *game) dismissReturnSummary() {
 	g.stationOpen = false
 }
 
-func (g *game) handleReturnSummaryClick(x, y float32, layout interfaceLayout) error {
+func (g *game) handleReturnSummaryClick(x, y float32, layout interfaceLayout) (bool, error) {
 	_ = layout
 	r := g.connectedGalleryReturnLayout()
+	if !r.panel.contains(x, y) {
+		g.dismissReturnSummary()
+		// The same click continues into world routing, so dismissing the summary
+		// never costs the player a flight or mining input.
+		return false, nil
+	}
 	if r.later.contains(x, y) || r.close.contains(x, y) {
 		g.dismissReturnSummary()
-		return nil
+		return true, nil
 	}
 	if r.enter.contains(x, y) {
 		g.enterStationFromSummary()
-		return nil
+		return true, nil
 	}
 	if r.sell.contains(x, y) && g.station != nil && g.station.Docked &&
 		g.cargo != nil && len(g.cargo.Items) > 0 && !g.salePending && g.session != nil {
@@ -1789,10 +1826,10 @@ func (g *game) handleReturnSummaryClick(x, y float32, layout interfaceLayout) er
 		g.salePending = true
 		if err := g.session.SellCargo(context.Background()); err != nil {
 			g.salePending = false
-			return err
+			return true, err
 		}
 	}
-	return nil
+	return true, nil
 }
 
 func (g *game) stationAccess() (string, bool) {
@@ -2117,13 +2154,9 @@ func (g *game) handleSettingsClick(x, y float32, layout interfaceLayout) {
 	case "background":
 		g.settings.SpaceBackground = !g.settings.SpaceBackground
 	case "quality":
-		g.settings.BackgroundQuality = nextBackgroundQuality(g.settings.BackgroundQuality)
-	case "indicators":
-		g.settings.ColorblindIndicators = !g.settings.ColorblindIndicators
-	case "own_label":
-		g.settings.ShowOwnShipLabel = !g.settings.ShowOwnShipLabel
-	case "chat":
-		g.settings.Panels["chat"] = !g.settings.Panels["chat"]
+		if quality, ok := settingsQualityAt(l.Rows["quality"], x, y); ok {
+			g.settings.BackgroundQuality = quality
+		}
 	case "lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls":
 		g.beginRebind(action)
 	}
@@ -2152,6 +2185,18 @@ func settingsSliderTrack(r rectangle) rectangle {
 	}
 }
 
+func settingsQualityControl(r rectangle) rectangle {
+	return rectangle{r.x + 12, r.y + r.height - 38, r.width - 24, 28}
+}
+
+func settingsQualityAt(row rectangle, x, y float32) (string, bool) {
+	index, ok := gallerySegmentIndexAt(settingsQualityControl(row), 3, x, y)
+	if !ok {
+		return "", false
+	}
+	return []string{backgroundQualityLow, backgroundQualityMedium, backgroundQualityHigh}[index], true
+}
+
 func (g *game) updateSettingsSlider(action string, x float32, layout settingsLayout) {
 	row, ok := layout.Rows[action]
 	if !ok {
@@ -2168,16 +2213,6 @@ func (g *game) updateSettingsSlider(action string, x float32, layout settingsLay
 		g.settings.MasterVolume = value
 	default:
 		return
-	}
-	g.bindingFeedback = fmt.Sprintf("%s  %s", settingsSliderLabel(action), settingsPercent(value))
-}
-
-func settingsSliderLabel(action string) string {
-	switch action {
-	case "volume":
-		return "MASTER AUDIO"
-	default:
-		return "SETTING"
 	}
 }
 
