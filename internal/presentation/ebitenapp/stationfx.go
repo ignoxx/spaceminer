@@ -80,7 +80,7 @@ func (g *game) drawStationSprite(screen *ebiten.Image, at presentation.Point, si
 		drawStationLightBloom(screen, glow, op)
 	}
 	screen.DrawImage(processed, op)
-	drawTextCentered(screen, label, float64(at.X), float64(at.Y+size*.5+18), .92, p.text)
+	drawGalleryWorldLabel(screen, label, at.X, at.Y+size*.5+18, max(200, size*1.35), galleryLabel, 1, galleryTheme.Text)
 	return true
 }
 

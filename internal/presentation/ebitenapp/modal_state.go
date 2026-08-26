@@ -37,12 +37,12 @@ func (g *game) openWorldMapModal() {
 
 func (g *game) openStationWorkspace() {
 	g.closeWorkspaceOverlays()
+	g.stationHangarScrollReady = false
+	g.stationHangarScrollDrag = false
 	g.stationOpen = true
 }
 
 func (g *game) openReturnSummaryModal() {
 	g.closeWorkspaceOverlays()
-	g.summaryScroll = scrollState{}
-	g.achievementScroll = scrollState{}
 	g.returnSummaryOpen = true
 }

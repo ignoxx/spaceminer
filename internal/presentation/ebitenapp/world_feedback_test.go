@@ -1,7 +1,6 @@
 package ebitenapp
 
 import (
-	"context"
 	"math"
 	"testing"
 	"time"
@@ -85,86 +84,6 @@ func TestStatusPopupReplacesAndSurvivesLoot(t *testing.T) {
 	g.pruneWorldPopups(base.Add(worldPopupStatusLifetime + time.Second))
 	if len(g.worldPopups) != 0 {
 		t.Fatalf("pruned popups = %d, want 0", len(g.worldPopups))
-	}
-}
-
-func TestRangeCueEnvelopeFadesInAndOut(t *testing.T) {
-	shipID := "ship-a"
-	start := time.Now()
-	g := &game{
-		settings: DefaultSettings(),
-		session:  &gameclient.GameSession{Initial: session.InitialState{World: session.WorldSnapshot{PlayerShipID: shipID}}},
-		flights: map[string]*gameclient.Flight{
-			shipID: {State: movement.State{Position: movement.Point{}, Destination: movement.Point{}, UpdatedAt: start}},
-		},
-		content:       sessionContent{ships: []session.ShipDefinition{{ID: "starter", MiningRange: 350}}},
-		currentShipID: "starter",
-	}
-	g.mining = &spaceminerpb.PlayerMiningState{TargetAsteroidId: "rock"}
-	// 600 GU is out of mining range (350) but below the 1000 GU unlock, so the
-	// envelope fades in without triggering a server unlock request.
-	g.asteroids = map[string]asteroidView{
-		"rock": {state: &spaceminerpb.AsteroidState{AsteroidId: "rock", Position: &spaceminerpb.QuantizedPoint{X: int32(600 * movement.UnitsPerWireUnit), Y: 0}, RemainingHp: 100, MaxHp: 100}, receivedAt: start},
-	}
-	now := start
-	for i := 0; i < 30; i++ {
-		now = now.Add(16 * time.Millisecond)
-		g.updateRangeCue(now)
-	}
-	if g.rangeCueEnvelope < 0.7 {
-		t.Fatalf("range cue did not fade in while out of range: %.2f", g.rangeCueEnvelope)
-	}
-	g.asteroids["rock"] = asteroidView{
-		state:      &spaceminerpb.AsteroidState{AsteroidId: "rock", Position: &spaceminerpb.QuantizedPoint{X: int32(100 * movement.UnitsPerWireUnit), Y: 0}, RemainingHp: 100, MaxHp: 100},
-		receivedAt: now,
-	}
-	for i := 0; i < 80; i++ {
-		now = now.Add(16 * time.Millisecond)
-		g.updateRangeCue(now)
-	}
-	if g.rangeCueEnvelope > 0.2 {
-		t.Fatalf("range cue did not fade out when in range: %.2f", g.rangeCueEnvelope)
-	}
-}
-
-func TestRangeCueFadesOutLocallyBeyondUnlockDistance(t *testing.T) {
-	shipID := "ship-a"
-	start := time.Now()
-	g := &game{
-		settings: DefaultSettings(),
-		session:  &gameclient.GameSession{Initial: session.InitialState{World: session.WorldSnapshot{PlayerShipID: shipID}}},
-		flights: map[string]*gameclient.Flight{
-			shipID: {State: movement.State{Position: movement.Point{}, Destination: movement.Point{}, UpdatedAt: start}},
-		},
-		content:          sessionContent{ships: []session.ShipDefinition{{ID: "starter", MiningRange: 350}}},
-		currentShipID:    "starter",
-		sendUnlockTarget: func(context.Context, string) error { return nil },
-	}
-	g.mining = &spaceminerpb.PlayerMiningState{TargetAsteroidId: "rock"}
-	g.asteroids = map[string]asteroidView{
-		// 600 GU: out of range but within the unlock window, so the cue is on.
-		"rock": {state: &spaceminerpb.AsteroidState{AsteroidId: "rock", Position: &spaceminerpb.QuantizedPoint{X: int32(600 * movement.UnitsPerWireUnit), Y: 0}, RemainingHp: 100, MaxHp: 100}, receivedAt: start},
-	}
-	now := start
-	for i := 0; i < 40; i++ {
-		now = now.Add(16 * time.Millisecond)
-		g.updateRangeCue(now)
-	}
-	if g.rangeCueEnvelope < 0.8 {
-		t.Fatalf("cue did not fade in within unlock window: %.2f", g.rangeCueEnvelope)
-	}
-	// The ship flies away past 1000 GU. The target is still selected (the
-	// server has not replied yet), but the cue must fade out locally.
-	g.asteroids["rock"] = asteroidView{
-		state:      &spaceminerpb.AsteroidState{AsteroidId: "rock", Position: &spaceminerpb.QuantizedPoint{X: int32(1400 * movement.UnitsPerWireUnit), Y: 0}, RemainingHp: 100, MaxHp: 100},
-		receivedAt: now,
-	}
-	for i := 0; i < 90; i++ {
-		now = now.Add(16 * time.Millisecond)
-		g.updateRangeCue(now)
-	}
-	if g.rangeCueEnvelope > 0.15 {
-		t.Fatalf("cue did not fade out past unlock distance: %.2f", g.rangeCueEnvelope)
 	}
 }
 

@@ -341,7 +341,7 @@ func (g *game) drawPresentationObject(screen *ebiten.Image, at presentation.Poin
 	op.GeoM.Scale(scale, scale)
 	op.GeoM.Translate(float64(at.X), float64(at.Y))
 	screen.DrawImage(image, op)
-	drawTextCentered(screen, label, float64(at.X), float64(at.Y+size/2+20), 1.1, p.text)
+	drawGalleryWorldLabel(screen, label, at.X, at.Y+size/2+20, max(180, size*1.8), galleryLabel, 1, galleryTheme.Text)
 }
 
 func (g *game) drawRotatingObject(screen *ebiten.Image, at presentation.Point, size float32, label, shipID, logicalAsset string, angle float64, accent color.RGBA, p uiPalette, throttle float32) {
@@ -368,7 +368,7 @@ func (g *game) drawRotatingObjectWithTitle(screen *ebiten.Image, at presentation
 			op.GeoM.Scale(scale, scale)
 			op.GeoM.Translate(float64(at.X), float64(at.Y))
 			screen.DrawImage(processed, op)
-			drawTextCentered(screen, label, float64(at.X), float64(at.Y+size/2+20), 1.1, p.text)
+			drawGalleryWorldLabel(screen, label, at.X, at.Y+size/2+20, max(180, size*1.8), galleryLabel, 1, galleryTheme.Text)
 			g.drawShipTitle(screen, at, size, title, p)
 			return
 		}
@@ -379,7 +379,7 @@ func (g *game) drawRotatingObjectWithTitle(screen *ebiten.Image, at presentation
 	op.GeoM.Scale(scale, scale)
 	op.GeoM.Translate(float64(at.X), float64(at.Y))
 	screen.DrawImage(img, op)
-	drawTextCentered(screen, label, float64(at.X), float64(at.Y+size/2+20), 1.1, p.text)
+	drawGalleryWorldLabel(screen, label, at.X, at.Y+size/2+20, max(180, size*1.8), galleryLabel, 1, galleryTheme.Text)
 	g.drawShipTitle(screen, at, size, title, p)
 }
 
@@ -388,7 +388,7 @@ func (g *game) drawShipTitle(screen *ebiten.Image, at presentation.Point, size f
 		return
 	}
 	title = elide(strings.ToUpper(strings.TrimSpace(title)), 24)
-	drawTextCentered(screen, "· "+title+" ·", float64(at.X), float64(at.Y-size/2-14), .72, p.amber)
+	drawGalleryWorldLabel(screen, "· "+title+" ·", at.X, at.Y-size/2-14, max(160, size*1.6), galleryCaption, 1, galleryTheme.Warning)
 }
 
 func (g *game) applyShipShader(shipID, logicalAsset string, frameIdx int, img *ebiten.Image, time float64, throttle float32) *ebiten.Image {

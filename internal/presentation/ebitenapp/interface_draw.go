@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	text "github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	"github.com/ignoxx/spaceminer/internal/exploration"
 	"github.com/ignoxx/spaceminer/internal/movement"
@@ -19,22 +18,8 @@ import (
 
 func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, position movement.Point, biome session.BiomeDefinition) {
 	l := layoutFor(g.width, g.height, g.settings.UIScale)
-	docked := g.station != nil && g.station.Docked
-
 	if !g.hasFocusedUI() {
-		g.drawExpeditionContext(screen, p, biome, docked)
-		g.drawKeyHints(screen, p, l)
-	}
-	g.drawBottomFlightConsole(screen, l.FlightConsole, p, now, position, biome)
-	g.drawHUDControls(screen, l, p)
-
-	if label, available := g.stationAccess(); available && !g.stationOpen && !g.worldMapOpen && !g.returnSummaryOpen {
-		drawTextCentered(screen, label, float64(l.FlightConsole.Bounds.x+l.FlightConsole.Bounds.width/2), float64(l.FlightConsole.Bounds.y-28), .56*responsiveTextScale(g.settings.TextScale, l.FlightConsole.Bounds.width, 900), p.cyan)
-	}
-	if panelExpanded(g.settings, "chat") && !g.hasFocusedUI() {
-		g.drawChatPanel(screen, l.Chat, p)
-	}
-	if !g.hasFocusedUI() {
+		g.drawAdaptiveFlightHUD(screen, l, p, now, position)
 		g.drawNotifications(screen, l.Notifications, p, now)
 	}
 	if g.worldMapOpen {
@@ -64,55 +49,6 @@ func (g *game) drawInterface(screen *ebiten.Image, p uiPalette, now time.Time, p
 	}
 }
 
-func radiationStatus(position movement.Point, world session.WorldDefinition, exposure, resistance float64) string {
-	distance := math.Hypot(position.X-world.StationX, position.Y-world.StationY)
-	if distance <= world.SafeZoneRadius {
-		return fmt.Sprintf("RADIATION SAFE  ·  %.0f GU TO HAZARD", max(0, world.SafeZoneRadius-distance))
-	}
-	if exposure <= resistance {
-		return fmt.Sprintf("RADIATION SHIELDED  %.1f / %.1f", exposure, resistance)
-	}
-	return fmt.Sprintf("RADIATION HULL DAMAGE  %.1f / %.1f", exposure, resistance)
-}
-
-func (g *game) drawChatPanel(screen *ebiten.Image, r rectangle, p uiPalette) {
-	drawSlimChatPanel(screen, r, p)
-	textScale := responsiveTextScale(g.settings.TextScale, r.width, 480)
-	drawText(screen, "Comms", float64(r.x+10), float64(r.y+6), .82*textScale, p.cyan)
-	muteRows := 0
-	if g.chatAdministrator {
-		muteRows = min(2, len(g.activeMutes))
-	}
-	muteHeight := muteRows * 18
-	if muteRows > 0 {
-		muteHeight += 18
-	}
-	count := int((r.height - 52 - float32(muteHeight)) / 18)
-	start, end, clamped := chatWindow(len(g.chat), count, g.chatScroll)
-	g.chatScroll = clamped
-	for i, m := range g.chat[start:end] {
-		marker := g.chatIdentityMarker(m.AccountId)
-		drawText(screen, marker+m.DisplayName+": "+m.Text, float64(r.x+10), float64(r.y+26+float32(i)*18), .78*textScale, p.text)
-	}
-	if maxOffset := max(0, len(g.chat)-count); maxOffset > 0 {
-		trackY := r.y + 24
-		trackHeight := max(16, r.height-50-float32(muteHeight))
-		thumbHeight := max(14, trackHeight*float32(count)/float32(len(g.chat)))
-		progress := float32(g.chatScroll) / float32(maxOffset)
-		thumbY := trackY + (trackHeight-thumbHeight)*(1-progress)
-		vector.FillRect(screen, r.x+r.width-5, trackY, 1.5, trackHeight, p.cyanSoft, false)
-		vector.FillRect(screen, r.x+r.width-6, thumbY, 3, thumbHeight, p.cyan, false)
-	}
-	composer := "Enter to chat"
-	if g.chatTyping {
-		composer = "> " + g.chatInput
-	}
-	drawText(screen, composer, float64(r.x+10), float64(r.y+r.height-18), .78*textScale, p.cyan)
-	if g.chatRejection != "" {
-		drawText(screen, elide("Blocked: "+g.chatRejection, 48), float64(r.x+10), float64(r.y+r.height-34), .7*textScale, p.amber)
-	}
-}
-
 type asteroidMinimapMarker uint8
 
 const (
@@ -130,95 +66,38 @@ func minimapMarkerForAsteroid(state *spaceminerpb.AsteroidState) asteroidMinimap
 func drawMinimapAsteroidMarker(screen *ebiten.Image, x, y, size float32, marker asteroidMinimapMarker, p uiPalette) {
 	switch marker {
 	case asteroidMinimapDepleted:
-		vector.FillRect(screen, x-size, y-size, size*2, size*2, p.muted, false)
-		vector.StrokeLine(screen, x-size, y-size, x+size, y+size, 1, p.panel, true)
-		vector.StrokeLine(screen, x+size, y-size, x-size, y+size, 1, p.panel, true)
+		vector.FillRect(screen, x-size, y-size, size*2, size*2, galleryTheme.TextMuted, false)
+		vector.StrokeLine(screen, x-size, y-size, x+size, y+size, 1, galleryTheme.CanvasRaised, true)
+		vector.StrokeLine(screen, x+size, y-size, x-size, y+size, 1, galleryTheme.CanvasRaised, true)
 	default:
-		vector.StrokeRect(screen, x-size, y-size, size*2, size*2, 2, p.amber, true)
+		vector.StrokeRect(screen, x-size, y-size, size*2, size*2, 2, galleryTheme.Warning, true)
 	}
 }
 
 func (g *game) drawRecoveryOverlay(screen *ebiten.Image, p uiPalette) {
-	drawUIModalBackdrop(screen, float32(g.width), float32(g.height))
-	cx, cy := float64(g.width)/2, float64(g.height)/2
-	drawTextCentered(screen, "Synchronizing world state", cx, cy-20, 1.1*g.settings.TextScale, p.cyan)
-	drawTextCentered(screen, "Flight input paused · comms still work", cx, cy+10, .74*g.settings.TextScale, p.muted)
-}
-
-func minimapLegendLines(colorblind bool, availableWidth float32, scale float64) []string {
-	if !colorblind {
-		return []string{"NEARBY"}
-	}
-	candidates := [][]string{
-		{"SHAPES  □ asteroid  ● player  ◇ station/destination"},
-		{"SHAPES  □ asteroid  ● player", "◇ station / destination"},
-		{"SHAPES", "□ asteroid  ● player", "◇ station / destination"},
-	}
-	face := activeFontRuntime.face(scale)
-	for _, lines := range candidates {
-		fits := true
-		for _, line := range lines {
-			width, _ := text.Measure(line, face, 0)
-			if width > float64(availableWidth) {
-				fits = false
-				break
-			}
-		}
-		if fits {
-			return lines
-		}
-	}
-	return candidates[len(candidates)-1]
+	g.drawConnectedGalleryRecovery(screen)
 }
 
 func (g *game) drawWorldMap(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
-	drawUIModalBackdrop(screen, float32(g.width), float32(g.height))
-	drawReferenceCanvas(screen, r, rectangle{width: r.width, height: r.height}, &g.worldMapSurface, func(surface *ebiten.Image, reference rectangle) {
-		g.drawWorldMapBase(surface, reference, p, player)
-	})
-}
-
-func (g *game) drawMapMarkerInput(screen *ebiten.Image, l worldMapLayout, p uiPalette, s float64) {
-	prompt := "Label: " + g.mapMarkerInput + "_"
-	drawTextRight(screen, prompt, float64(l.Close.x-16), float64(l.SaveLocation.y+l.SaveLocation.height+9), s, p.text)
-}
-
-func drawReferenceCanvas(screen *ebiten.Image, target, reference rectangle, surface **ebiten.Image, draw func(*ebiten.Image, rectangle)) {
-	width, height := int(math.Ceil(float64(reference.width))), int(math.Ceil(float64(reference.height)))
-	if *surface == nil || (*surface).Bounds().Dx() != width || (*surface).Bounds().Dy() != height {
-		*surface = ebiten.NewImage(width, height)
-	}
-	(*surface).Clear()
-	draw(*surface, reference)
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Scale(float64(target.width/reference.width), float64(target.height/reference.height))
-	op.GeoM.Translate(float64(target.x), float64(target.y))
-	screen.DrawImage(*surface, op)
+	drawGalleryDim(screen, float32(g.width), float32(g.height))
+	g.drawWorldMapBase(screen, r, p, player)
 }
 
 func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, player movement.Point) {
 	l := worldMapPanelLayout(r)
-	fill := p.panel
-	fill.A = 248
-	drawQuietPanel(screen, r, fill, p.cyanSoft)
-	s := responsiveTextScale(g.settings.TextScale, r.width, 1440)
-	drawText(screen, "Your map", float64(r.x+24), float64(r.y+18), 1.2*s, p.text)
-	drawText(screen, "Explored belts · saved pins · autopilot", float64(r.x+24), float64(r.y+42), .68*s, p.muted)
-	button(screen, l.Close, g.settings.Bindings["world_map"]+" close", true, p, s)
-	button(screen, l.SaveLocation, "Pin here", !g.mapMarkerTyping, p, s)
-	_, _, hasSelection := g.selectedMapCoordinate()
-	button(screen, l.Rename, "Rename", hasSelection && !g.mapMarkerTyping, p, .78*s)
-	button(screen, l.Delete, "Delete", hasSelection && !g.mapMarkerTyping, p, .78*s)
-	if g.mapMarkerTyping {
-		g.drawMapMarkerInput(screen, l, p, s)
-	}
+	s := min(r.width/1020, r.height/650)
+	textScale := g.settings.TextScale * float64(s)
+	drawGallerySurface(screen, r, galleryPanelSurface())
+	galleryText(screen, "PERSONAL MAP", r.x+24*s, r.y+18*s, galleryTitle, textScale, galleryTheme.Text)
+	galleryText(screen, "Fog clears permanently as you explore", r.x+24*s, r.y+46*s, galleryCaption, textScale, galleryTheme.TextMuted)
+	drawGalleryIconButton(screen, l.Close, adaptiveIconClose, false, true)
 	g.ensureWorldMapView()
 	center, radius := g.mapViewCenter, g.mapViewRadius
 	mapArea := l.MapArea
-	vector.FillRect(screen, mapArea.x, mapArea.y, mapArea.width, mapArea.height, color.RGBA{R: 2, G: 8, B: 16, A: 255}, false)
+	drawGallerySurface(screen, mapArea, gallerySurfaceStyle{fill: galleryTheme.CanvasRaised, border: galleryTheme.BorderQuiet, radius: 9})
 	tileSize := g.explorationTileSize()
-	mapTileFill := color.RGBA{R: 8, G: 43, B: 58, A: 255}
-	mapTileStroke := p.cyanSoft
+	mapTileFill := color.RGBA{R: 11, G: 42, B: 52, A: 255}
+	mapTileStroke := galleryTheme.BorderQuiet
 	requestedBucketSize := mapTileBucketSize(len(g.personalMap.Tiles), tileSize, radius, mapArea)
 	if g.mapTileGroupRevision != g.mapRevision || g.mapTileGroupRequestedSize != requestedBucketSize || (len(g.mapTileGroups) == 0 && len(g.personalMap.Tiles) > 0) {
 		g.mapTileGroupRequestedSize = requestedBucketSize
@@ -242,54 +121,98 @@ func (g *game) drawWorldMapBase(screen *ebiten.Image, r rectangle, p uiPalette, 
 	}
 	station := movement.Point{X: g.content.world.StationX, Y: g.content.world.StationY}
 	if x, y, ok := projectMapPoint(station, center, radius, mapArea); ok {
-		vector.StrokeRect(screen, x-7, y-7, 14, 14, 2, p.cyan, true)
+		vector.StrokeRect(screen, x-7*s, y-7*s, 14*s, 14*s, 2*s, galleryTheme.Accent, true)
 	}
 	for _, v := range g.personalMap.Destinations {
 		if x, y, ok := projectMapPoint(v.Point, center, radius, mapArea); ok {
-			drawWaypointIcon(screen, presentation.Point{X: x, Y: y}, 8, p.amber, g.mapSelectedID == v.ID)
+			drawWaypointIcon(screen, presentation.Point{X: x, Y: y}, 8*s, galleryTheme.Warning, g.mapSelectedID == v.ID)
 		}
 	}
 	for _, v := range g.personalMap.Markers {
 		if x, y, ok := projectMapPoint(v.Point, center, radius, mapArea); ok {
-			accent := p.text
+			accent := galleryTheme.Text
 			if strings.HasPrefix(v.ID, "death-") {
-				accent = p.danger
+				accent = galleryTheme.Danger
 			}
 			drawSavedLocationIcon(screen, x, y, 7, accent, g.mapSelectedID == v.ID)
 		}
 	}
 	if x, y, ok := projectMapPoint(player, center, radius, mapArea); ok {
-		vector.FillCircle(screen, x, y, 7, p.text, true)
-		vector.StrokeCircle(screen, x, y, 11, 1, p.cyan, true)
+		vector.FillCircle(screen, x, y, 7*s, galleryTheme.Text, true)
+		vector.StrokeCircle(screen, x, y, 11*s, 1, galleryTheme.Accent, true)
 	}
-	button(screen, l.ZoomIn, "+", true, p, 1.15*s)
-	button(screen, l.ZoomOut, "−", true, p, 1.15*s)
-	button(screen, l.ResetView, "Fit", true, p, .72*s)
-	x := l.Biomes.x
-	drawText(screen, "Biomes", float64(x), float64(l.Biomes.y), .88*s, p.cyan)
-	biomeY := l.Biomes.y + 22
-	maxBiomeRows := max(1, int((l.Biomes.height-22)/20))
+
+	galleryText(screen, "SAVED DESTINATIONS", l.Destinations.x, l.Destinations.y-26*s, galleryCaption, textScale, galleryTheme.TextMuted)
+	destinations := sortedCoordinates(g.personalMap.Destinations)
+	for i, destination := range destinations[:min(len(destinations), max(0, int((l.Destinations.height+8*s)/(52*s))))] {
+		row := worldMapRowRect(l.Destinations, i, 44*s, 8*s)
+		distance := math.Hypot(destination.Point.X-player.X, destination.Point.Y-player.Y)
+		g.drawConnectedMapRow(screen, row, adaptiveIconPin, destination.Label, fmt.Sprintf("%.0f GU", distance), destination.ID == g.mapSelectedID, p, textScale)
+	}
+
+	galleryText(screen, "BIOMES", l.Biomes.x, l.Biomes.y-24*s, galleryCaption, textScale, galleryTheme.TextMuted)
+	biomeY := l.Biomes.y
 	biomeRows := 0
 	for _, biome := range g.content.biomes {
-		if _, known := g.personalMap.Biomes[biome.ID]; known && biomeRows < maxBiomeRows {
-			drawText(screen, elide(biome.Name, 26), float64(x), float64(biomeY), .88*s, p.text)
-			biomeY += 20
+		if _, known := g.personalMap.Biomes[biome.ID]; known && biomeRows < max(1, int((l.Biomes.height+6*s)/(38*s))) {
+			row := rectangle{x: l.Biomes.x, y: biomeY, width: l.Biomes.width, height: 32 * s}
+			drawGallerySurface(screen, row, gallerySurfaceStyle{fill: galleryTheme.CanvasRaised, border: galleryTheme.BorderQuiet, radius: 4})
+			vector.FillCircle(screen, row.x+14*s, row.y+row.height/2, 4*s, biomeColor(biome.ID, p), true)
+			galleryTextVCenter(screen, galleryFitText(biome.Name, row.width-40*s, galleryCaption, textScale), rectangle{x: row.x + 28*s, y: row.y, width: row.width - 40*s, height: row.height}, galleryCaption, textScale, galleryTheme.Text)
+			biomeY += 38 * s
 			biomeRows++
 		}
 	}
-	drawText(screen, "Saved pins", float64(x), float64(l.Rename.y-32), .92*s, p.cyan)
-	destinations := sortedCoordinates(g.personalMap.SavedCoordinates())
-	maxDestinationRows := max(0, int(l.Destinations.height/30))
-	for i, v := range destinations[:min(len(destinations), maxDestinationRows)] {
-		accent := p.text
-		prefix := "⌖"
-		if v.ID == g.mapSelectedID {
-			accent = p.amber
-			prefix = "◉"
-		}
-		drawText(screen, elide(fmt.Sprintf("%s %s", prefix, v.Label), 28), float64(x), float64(l.Destinations.y+float32(i)*30), s, accent)
+
+	galleryText(screen, "PERSONAL MARKERS", l.Markers.x, l.Markers.y-24*s, galleryCaption, textScale, galleryTheme.TextMuted)
+	markers := sortedCoordinates(g.personalMap.Markers)
+	for i, marker := range markers[:min(len(markers), max(0, int((l.Markers.height+6*s)/(38*s))))] {
+		row := worldMapRowRect(l.Markers, i, 32*s, 6*s)
+		g.drawConnectedMapRow(screen, row, adaptiveIconTarget, marker.Label, "", marker.ID == g.mapSelectedID, p, textScale)
 	}
-	drawText(screen, "Click pin to autopilot · wheel to zoom", float64(l.Legend.x), float64(l.Legend.y), .68*s, p.muted)
+
+	galleryTextVCenter(screen, galleryFitText(fmt.Sprintf("%d sectors charted · %d biomes discovered", len(g.personalMap.Tiles), len(g.personalMap.Biomes)), l.Legend.width, galleryCaption, textScale), l.Legend, galleryCaption, textScale, galleryTheme.TextMuted)
+	docked := g.station != nil && g.station.Docked
+	drawGalleryButton(screen, l.RouteStation, "ROUTE TO STATION", galleryButtonPrimary, !docked, false, textScale)
+}
+
+func worldMapRowRect(area rectangle, index int, height, gap float32) rectangle {
+	return rectangle{x: area.x, y: area.y + float32(index)*(height+gap), width: area.width, height: height}
+}
+
+func (g *game) drawConnectedMapRow(screen *ebiten.Image, row rectangle, icon adaptiveIcon, title, detail string, selected bool, p uiPalette, textScale float64) {
+	fill := galleryTheme.CanvasRaised
+	border := galleryTheme.BorderQuiet
+	if selected {
+		fill, border = adaptiveMix(galleryTheme.SurfaceInteractive, galleryTheme.AccentSoft, .48), galleryTheme.Border
+	}
+	drawGallerySurface(screen, row, gallerySurfaceStyle{fill: fill, border: border, radius: 4})
+	iconSize := min(float32(24), row.height-16)
+	drawAdaptiveIcon(screen, rectangle{x: row.x + 10, y: row.y + (row.height-iconSize)/2, width: iconSize, height: iconSize}, icon, chooseMapRowColor(selected, p))
+	textX := row.x + 44
+	textWidth := max(float32(0), row.x+row.width-12-textX)
+	if detail == "" {
+		galleryTextVCenter(screen, galleryFitText(title, textWidth, galleryCaption, textScale), rectangle{x: textX, y: row.y, width: textWidth, height: row.height}, galleryCaption, textScale, galleryTheme.Text)
+		return
+	}
+	galleryTextVCenter(screen, galleryFitText(title, textWidth, galleryLabel, textScale), rectangle{x: textX, y: row.y + 2, width: textWidth, height: row.height * .56}, galleryLabel, textScale, galleryTheme.Text)
+	galleryTextVCenter(screen, detail, rectangle{x: textX, y: row.y + row.height*.5, width: textWidth, height: row.height * .45}, galleryCaption, textScale, galleryTheme.TextMuted)
+}
+
+func chooseMapRowColor(selected bool, p uiPalette) color.RGBA {
+	if selected {
+		return galleryTheme.Accent
+	}
+	return galleryTheme.Warning
+}
+
+func biomeColor(id string, p uiPalette) color.RGBA {
+	value := uint32(2166136261)
+	for _, char := range id {
+		value = (value ^ uint32(char)) * 16777619
+	}
+	colors := []color.RGBA{p.cyan, p.amber, p.magenta, color.RGBA{R: 111, G: 185, B: 145, A: 255}}
+	return colors[int(value%uint32(len(colors)))]
 }
 
 func drawSavedLocationIcon(screen *ebiten.Image, x, y, size float32, accent color.RGBA, selected bool) {
@@ -329,25 +252,6 @@ func projectMapPoint(point, center movement.Point, radius float64, area rectangl
 	return x, y, math.Abs(dx) <= 1 && math.Abs(dy) <= 1
 }
 
-func (g *game) drawDiagnostics(screen *ebiten.Image, r rectangle, p uiPalette) {
-	fill := p.panel
-	fill.A = 230
-	drawQuietPanel(screen, r, fill, p.muted)
-	messages, bytes := g.session.InboundTraffic()
-	correction := "unavailable in production"
-	if flight := g.flights[g.session.Initial.World.PlayerShipID]; flight != nil {
-		if value, available := flight.CorrectionDiagnostics(); available {
-			correction = fmt.Sprintf("#%d %s  error %.2f GU  applied %.2f GU", value.Count, value.Kind, value.ErrorDistance, value.AppliedDistance)
-		}
-	}
-	lines := diagnosticLines(g.frame.FPS, g.frame.Update, g.frame.Draw, g.session.RTT(), messages, bytes, len(g.flights)+len(g.asteroids), g.session.Initial.Content.Version, correction)
-	textScale := responsiveTextScale(g.settings.TextScale, r.width, 430)
-	step := diagnosticLineStep(r.height, len(lines))
-	for i, line := range lines {
-		drawText(screen, line, float64(r.x+14), float64(r.y+10+float32(i)*step), .9*textScale, p.text)
-	}
-}
-
 func (g *game) drawNotifications(screen *ebiten.Image, area rectangle, p uiPalette, now time.Time) {
 	rects := notificationRects(area, len(g.notifications))
 	visible := g.notifications[len(g.notifications)-len(rects):]
@@ -357,75 +261,18 @@ func (g *game) drawNotifications(screen *ebiten.Image, area rectangle, p uiPalet
 }
 
 func drawNotificationCard(screen *ebiten.Image, r rectangle, kind notificationKind, message string, p uiPalette, scale float64) {
-	fill := p.panel
-	fill.A = 220
-	drawFloatingCard(screen, r, fill, notificationAccent(kind, p))
-	drawText(screen, string(kind), float64(r.x+12), float64(r.y+6), .58*scale, notificationAccent(kind, p))
-	drawText(screen, elide(message, max(16, int(r.width/7))), float64(r.x+12), float64(r.y+22), .8*scale, p.text)
-}
-
-func notificationGlyph(kind notificationKind) string {
-	switch kind {
-	case notificationAchievement:
-		return "+"
-	case notificationTitle:
-		return "*"
-	case notificationShip:
-		return ">"
-	case notificationDiscovery, notificationCollection:
-		return "·"
-	default:
-		return "!"
-	}
-}
-
-func notificationAccent(kind notificationKind, p uiPalette) color.RGBA {
+	tone := galleryTheme.Warning
 	if kind == notificationDiscovery || kind == notificationCollection {
-		return p.cyan
+		tone = galleryTheme.Accent
 	}
-	return p.amber
+	drawGallerySurface(screen, r, gallerySurfaceStyle{fill: galleryTheme.SurfaceRaised, border: galleryTheme.BorderQuiet, radius: 4, shadow: true})
+	drawAdaptivePill(screen, rectangle{r.x + 5, r.y + 5, 3, r.height - 10}, tone)
+	value := string(kind) + " · " + message
+	galleryTextVCenter(screen, galleryFitText(value, r.width-28, galleryCaption, scale), rectangle{r.x + 16, r.y, r.width - 24, r.height}, galleryCaption, scale, galleryTheme.Text)
 }
 
 func (g *game) drawSettings(screen *ebiten.Image, r rectangle, p uiPalette) {
-	l := settingsPanelLayout(r)
-	drawUIModalBackdrop(screen, float32(g.width), float32(g.height))
-	fill := p.panel
-	fill.A = 248
-	drawQuietPanel(screen, l.Panel, fill, p.cyanSoft)
-	s := responsiveTextScale(g.settings.TextScale, l.Panel.width, 900)
-	drawText(screen, "Settings", float64(l.Panel.x+24), float64(l.Panel.y+18), 1.2*s, p.text)
-	button(screen, l.Close, "Close", true, p, .78*s)
-	drawSettingsColumn(screen, l.Display, "Display", "Rendering & audio", p, s)
-	drawSettingsColumn(screen, l.Interface, "Interface", "Readability", p, s)
-	drawSettingsColumn(screen, l.Controls, "Controls", "Key bindings", p, s)
-
-	drawSettingChoice(screen, l.Rows["vsync"], "V-SYNC", onOff(g.settings.VSync), p, s)
-	drawSettingSlider(screen, l.Rows["volume"], "VOLUME", settingsSliderFraction("volume", g.settings.MasterVolume), settingsPercent(g.settings.MasterVolume), p, s)
-	drawSettingChoice(screen, l.Rows["background"], "STARFIELD", onOff(g.settings.SpaceBackground), p, s)
-	drawSettingChoice(screen, l.Rows["quality"], "SKY DETAIL", strings.ToUpper(backgroundQualityLabel(g.settings.BackgroundQuality)), p, s)
-	drawSettingChoice(screen, l.Rows["reduced"], "REDUCE FX", onOff(g.settings.ReducedEffects), p, s)
-
-	drawSettingSlider(screen, l.Rows["ui_scale"], "HUD SCALE", settingsSliderFraction("ui_scale", g.settings.UIScale), settingsPercent(g.settings.UIScale), p, s)
-	drawSettingSlider(screen, l.Rows["text_scale"], "TEXT SIZE", settingsSliderFraction("text_scale", g.settings.TextScale), settingsPercent(g.settings.TextScale), p, s)
-	drawSettingChoice(screen, l.Rows["indicators"], "SHAPES", onOff(g.settings.ColorblindIndicators), p, s)
-	drawSettingChoice(screen, l.Rows["own_label"], "OWN NAME", onOff(g.settings.ShowOwnShipLabel), p, s)
-	drawSettingChoice(screen, l.Rows["chat"], "COMMS", onOff(panelExpanded(g.settings, "chat")), p, s)
-
-	for _, action := range []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"} {
-		drawBindingChoice(screen, l.Rows[action], settingActionLabel(action), g.settings.Bindings[action], g.rebindingAction == action, p, s)
-	}
-	feedback := g.bindingFeedback
-	if feedback == "" {
-		feedback = "Click a slider or binding to change it"
-	}
-	drawText(screen, elide(feedback, 72), float64(l.Panel.x+24), float64(l.Panel.y+l.Panel.height-20), .64*s, p.muted)
-}
-
-func onOff(value bool) string {
-	if value {
-		return "ON"
-	}
-	return "OFF"
+	g.drawConnectedGallerySettings(screen, r)
 }
 
 func settingsPercent(value float64) string {
@@ -440,55 +287,8 @@ func settingActionLabel(action string) string {
 	}[action]
 }
 
-func drawSettingsColumn(screen *ebiten.Image, r rectangle, title, subtitle string, p uiPalette, scale float64) {
-	fill := p.panel
-	fill.A = 160
-	drawQuietPanel(screen, r, fill, p.cyanSoft)
-	drawText(screen, title, float64(r.x+10), float64(r.y+10), .74*scale, p.cyan)
-	drawText(screen, subtitle, float64(r.x+10), float64(r.y+28), .54*scale, p.muted)
-}
-
-func drawSettingChoice(screen *ebiten.Image, r rectangle, label, value string, p uiPalette, scale float64) {
-	drawUISettingRow(screen, newUISettingRow(r, label, value, p, scale))
-}
-
-func drawSettingSlider(screen *ebiten.Image, r rectangle, label string, fraction float64, value string, p uiPalette, scale float64) {
-	row := newUISettingRow(r, label, value, p, scale)
-	row.HasMeter = true
-	row.HasSlider = true
-	row.MeterFraction = fraction
-	drawUISettingRow(screen, row)
-}
-
-func drawBindingChoice(screen *ebiten.Image, r rectangle, label, binding string, listening bool, p uiPalette, scale float64) {
-	row := newUISettingRow(r, label, binding, p, scale)
-	row.Listening = listening
-	if listening {
-		row.Value = "press key"
-	}
-	drawUISettingRow(screen, row)
-}
-
 func (g *game) drawControls(screen *ebiten.Image, r rectangle, p uiPalette) {
-	drawUIModalBackdrop(screen, float32(g.width), float32(g.height))
-	fill := p.panel
-	fill.A = 248
-	drawQuietPanel(screen, r, fill, p.cyanSoft)
-	drawText(screen, "Controls", float64(r.x+24), float64(r.y+18), 1.15*g.settings.TextScale, p.text)
-	button(screen, controlsCloseRect(r), "Close", true, p, g.settings.TextScale)
-	lines := controlReference(g.settings)
-	viewport := controlsViewport(r)
-	const rowHeight = float32(38)
-	g.controlsScroll.Set(float32(len(lines))*rowHeight, viewport.height)
-	drawUIViewport(screen, viewport, g.controlsScroll, newUIViewportStyle(p))
-	for i, line := range lines {
-		y := viewport.y + 8 + float32(i)*rowHeight - g.controlsScroll.Offset()
-		if y < viewport.y+4 || y+28 > viewport.y+viewport.height-4 {
-			continue
-		}
-		drawText(screen, elide(line.Input, 22), float64(viewport.x+10), float64(y), .86*g.settings.TextScale, p.cyan)
-		drawText(screen, elide(line.Action, 60), float64(viewport.x+viewport.width*.34), float64(y), .86*g.settings.TextScale, p.text)
-	}
+	g.drawConnectedGalleryControls(screen, r)
 }
 
 func controlsViewport(r rectangle) rectangle {

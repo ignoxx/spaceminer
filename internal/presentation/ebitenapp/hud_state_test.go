@@ -28,28 +28,6 @@ func TestChatWindowIsStableForDuplicateLabelsAndScrollOffsets(t *testing.T) {
 	}
 }
 
-func TestHullWarningStagesEscalateAtAuthoredFractions(t *testing.T) {
-	for _, test := range []struct {
-		hull float64
-		want int
-	}{{100, 0}, {40, 1}, {20, 2}, {8, 3}, {0, 4}} {
-		if got := hullWarningStage(test.hull, 100); got != test.want {
-			t.Fatalf("hull %.0f stage = %d, want %d", test.hull, got, test.want)
-		}
-	}
-}
-
-func TestHullCrisisCopyExplainsRadiationActionWithoutAFullScreenAlarm(t *testing.T) {
-	headline, detail := hullCrisisCopy(3, true)
-	if headline != "RADIATION CRITICAL" || detail != "Hull draining · turn toward SAFE BELT" {
-		t.Fatalf("radiation critical copy = %q / %q", headline, detail)
-	}
-	headline, detail = hullCrisisCopy(2, false)
-	if headline != "HULL WARNING" || detail != "Integrity falling · return to station" {
-		t.Fatalf("generic hull warning copy = %q / %q", headline, detail)
-	}
-}
-
 func TestRadiationVignetteOnlyActivatesWhenExposureExceedsResistance(t *testing.T) {
 	if damage, severity := radiationVignetteState(2, 2, 90, 90); damage != 0 || severity != 0 {
 		t.Fatalf("shielded vignette = %.2f / %.2f, want inactive", damage, severity)

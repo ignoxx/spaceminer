@@ -1,7 +1,6 @@
 package ebitenapp
 
 import (
-	"fmt"
 	"math"
 	"sort"
 	"time"
@@ -11,93 +10,96 @@ import (
 	spaceminerpb "github.com/ignoxx/spaceminer/proto/spaceminer/v1"
 )
 
-type flightConsoleLayout struct {
-	Bounds, Minimap rectangle
+type adaptiveFlightLayout struct {
+	Dock, Risk                  rectangle
+	ChatCollapsed, ChatExpanded rectangle
+	MapButton, SettingsButton   rectangle
+	DebugRadar, ReturnChip      rectangle
 }
 
 type interfaceLayout struct {
-	Scale                                    float32
-	FlightConsole                            flightConsoleLayout
-	Chat, Map, Diagnostics, Station, Profile rectangle
-	Controls, Notifications                  rectangle
-	ChatToggle, MapButton, SettingsButton    rectangle
-	DiagnosticsButton                        rectangle
+	Scale                   float32
+	Flight                  adaptiveFlightLayout
+	Map, Station, Profile   rectangle
+	Controls, Notifications rectangle
 }
 
 type worldMapLayout struct {
-	Panel, Close, SaveLocation, MapArea, Biomes, Destinations, Legend rectangle
-	Rename, Delete, ZoomIn, ZoomOut, ResetView                        rectangle
+	Panel, Close, SaveLocation, MapArea, Biomes, Destinations, Markers, Legend rectangle
+	Rename, Delete, RouteStation, ZoomIn, ZoomOut, ResetView                   rectangle
 }
 
 type settingsLayout struct {
-	Panel, Close                 rectangle
-	Display, Interface, Controls rectangle
-	Rows                         map[string]rectangle
+	Panel, Close              rectangle
+	World, Audio, KeyBindings rectangle
+	Rows                      map[string]rectangle
 }
 
 func settingsPanelLayout(panel rectangle) settingsLayout {
-	width := min(1040, panel.width*.82)
-	height := min(680, panel.height*.82)
+	width := min(1080, panel.width*.94)
+	height := min(650, panel.height*.94)
 	r := rectangle{x: panel.x + (panel.width-width)/2, y: panel.y + (panel.height-height)/2, width: width, height: height}
-	gap := float32(18)
-	inset := float32(26)
-	columnWidth := (r.width - inset*2 - gap*2) / 3
-	columns := [3]rectangle{
-		{x: r.x + inset, y: r.y + 104, width: columnWidth, height: r.height - 132},
-		{x: r.x + inset + columnWidth + gap, y: r.y + 104, width: columnWidth, height: r.height - 132},
-		{x: r.x + inset + (columnWidth+gap)*2, y: r.y + 104, width: columnWidth, height: r.height - 132},
-	}
+	inset, gap := float32(24), float32(16)
+	content := rectangle{x: r.x + inset, y: r.y + 88, width: r.width - inset*2, height: r.height - 112}
+	bindingsHeight := min(float32(180), content.height*.35)
+	audioHeight := min(float32(108), content.height*.22)
+	worldHeight := content.height - bindingsHeight - audioHeight - 2*gap
+	world := rectangle{x: content.x, y: content.y, width: content.width, height: worldHeight}
+	audio := rectangle{x: content.x, y: world.y + world.height + gap, width: content.width, height: audioHeight}
+	keyBindings := rectangle{x: content.x, y: audio.y + audio.height + gap, width: content.width, height: bindingsHeight}
 	rows := map[string]rectangle{}
-	addRows := func(column rectangle, names []string) {
-		rowBounds := uiRowStack{
-			Bounds:      rectangle{x: column.x + 12, y: column.y, width: column.width - 24, height: column.height},
-			Count:       len(names),
-			TopInset:    48,
-			BottomInset: 6,
-			Gap:         12,
-			MaxHeight:   36,
-		}.Rects()
-		for i, name := range names {
-			if i < len(rowBounds) {
-				rows[name] = rowBounds[i]
-			}
+	worldGap := float32(10)
+	worldRowY := world.y + 58
+	worldRowHeight := max(float32(54), world.height-72)
+	worldColumnWidth := (world.width - 28 - 3*worldGap) / 4
+	for i, name := range []string{"vsync", "background", "reduced", "quality"} {
+		rows[name] = rectangle{
+			x:     world.x + 14 + float32(i)*(worldColumnWidth+worldGap),
+			y:     worldRowY,
+			width: worldColumnWidth, height: worldRowHeight,
 		}
 	}
-	addRows(columns[0], []string{"vsync", "volume", "background", "quality", "reduced"})
-	addRows(columns[1], []string{"ui_scale", "text_scale", "indicators", "own_label", "chat"})
-	addRows(columns[2], []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"})
+	volumeX := audio.x + audio.width*.38
+	rows["volume"] = rectangle{x: volumeX, y: audio.y + 14, width: audio.x + audio.width - 14 - volumeX, height: audio.height - 28}
+	keyActions := []string{"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"}
+	keyGap := float32(10)
+	keyWidth := (keyBindings.width - 28 - keyGap*3) / 4
+	keyStart := min(float32(56), max(float32(42), keyBindings.height*.3))
+	keyHeight := max(float32(28), (keyBindings.height-keyStart-12-keyGap)/2)
+	for i, name := range keyActions {
+		col, row := i%4, i/4
+		rows[name] = rectangle{x: keyBindings.x + 14 + float32(col)*(keyWidth+keyGap), y: keyBindings.y + keyStart + float32(row)*(keyHeight+keyGap), width: keyWidth, height: keyHeight}
+	}
 	return settingsLayout{
-		Panel: r, Close: rectangle{x: r.x + r.width - 126, y: r.y + 24, width: 94, height: 34},
-		Display: columns[0], Interface: columns[1], Controls: columns[2], Rows: rows,
+		Panel: r, Close: rectangle{x: r.x + r.width - 58, y: r.y + 16, width: 42, height: 42},
+		World: world, Audio: audio, KeyBindings: keyBindings, Rows: rows,
 	}
 }
 
 const (
-	profileReferenceWidth  = float32(600)
-	profileReferenceHeight = float32(460)
-	profileContentInset    = float32(22)
-	profileCloseWidth      = float32(120)
+	profileReferenceWidth  = float32(940)
+	profileReferenceHeight = float32(590)
+	profileContentInset    = float32(16)
+	profileCloseWidth      = float32(42)
 )
 
 func worldMapPanelLayout(panel rectangle) worldMapLayout {
-	padding := float32(30)
-	headerHeight := float32(80)
-	footerHeight := float32(42)
-	sidebarX := panel.x + panel.width*.735
-	sidebarWidth := panel.x + panel.width - padding - sidebarX
+	s := min(panel.width/1020, panel.height/650)
+	padding := float32(20) * s
+	headerHeight := float32(74) * s
+	railWidth := min(float32(288)*s, panel.width*.36)
+	mapWidth := panel.width - railWidth - 48*s
+	contentHeight := panel.height - headerHeight - 88*s
+	sidebarX := panel.x + padding + mapWidth + 20*s
 	return worldMapLayout{
 		Panel:        panel,
-		Close:        rectangle{x: panel.x + panel.width - 150, y: panel.y + 20, width: 120, height: 34},
-		SaveLocation: rectangle{x: panel.x + panel.width - 330, y: panel.y + 20, width: 160, height: 34},
-		MapArea:      rectangle{x: panel.x + padding, y: panel.y + headerHeight, width: panel.width * .685, height: panel.height - headerHeight - footerHeight},
-		Biomes:       rectangle{x: sidebarX, y: panel.y + headerHeight, width: sidebarWidth, height: 112},
-		Destinations: rectangle{x: sidebarX, y: panel.y + 294, width: sidebarWidth, height: panel.height - 336},
-		Legend:       rectangle{x: panel.x + padding, y: panel.y + panel.height - 30, width: panel.width - 2*padding, height: 20},
-		Rename:       rectangle{x: sidebarX, y: panel.y + 246, width: (sidebarWidth - 8) / 2, height: 30},
-		Delete:       rectangle{x: sidebarX + (sidebarWidth-8)/2 + 8, y: panel.y + 246, width: (sidebarWidth - 8) / 2, height: 30},
-		ZoomIn:       rectangle{x: panel.x + padding + 10, y: panel.y + headerHeight + 10, width: 34, height: 34},
-		ZoomOut:      rectangle{x: panel.x + padding + 50, y: panel.y + headerHeight + 10, width: 34, height: 34},
-		ResetView:    rectangle{x: panel.x + padding + 90, y: panel.y + headerHeight + 10, width: 82, height: 34},
+		Close:        rectangle{x: panel.x + panel.width - 56*s, y: panel.y + 16*s, width: 42 * s, height: 42 * s},
+		MapArea:      rectangle{x: panel.x + padding, y: panel.y + headerHeight, width: mapWidth, height: contentHeight},
+		Destinations: rectangle{x: sidebarX, y: panel.y + headerHeight + 26*s, width: railWidth, height: 178 * s},
+		Biomes:       rectangle{x: sidebarX, y: panel.y + headerHeight + 238*s, width: railWidth, height: 112 * s},
+		Markers:      rectangle{x: sidebarX, y: panel.y + headerHeight + 384*s, width: railWidth, height: max(float32(0), contentHeight-384*s)},
+		Legend:       rectangle{x: panel.x + padding, y: panel.y + panel.height - 66*s, width: panel.width - 290*s, height: 46 * s},
+		RouteStation: rectangle{x: panel.x + panel.width - 254*s, y: panel.y + panel.height - 66*s, width: 234 * s, height: 46 * s},
 	}
 }
 
@@ -113,24 +115,6 @@ func routeWorldMap(open, toggle, escape, available bool) (nextOpen, consumed boo
 
 func responsiveTextScale(userScale float64, panelWidth, referenceWidth float32) float64 {
 	return userScale * float64(min(1, panelWidth/referenceWidth))
-}
-
-const (
-	hudControlSize = float32(44)
-	hudControlGap  = float32(8)
-)
-
-// hudControlRects places the persistent HUD actions on the right edge,
-// vertically centered so they stay reachable at every viewport height.
-func hudControlRects(width, height int, margin float32) (chat, worldMap, settings, diagnostics rectangle) {
-	size := hudControlSize
-	x := float32(width) - margin - size
-	totalHeight := 4*size + 3*hudControlGap
-	y := max(margin, (float32(height)-totalHeight)/2)
-	at := func(index int) rectangle {
-		return rectangle{x: x, y: y + float32(index)*(size+hudControlGap), width: size, height: size}
-	}
-	return at(0), at(1), at(2), at(3)
 }
 
 func panelExpanded(settings Settings, panel string) bool {
@@ -155,17 +139,13 @@ func togglePanelExpanded(settings *Settings, panel string) bool {
 }
 
 func controlsCloseRect(controls rectangle) rectangle {
-	return rectangle{x: controls.x + controls.width - 150, y: controls.y + 20, width: 120, height: 34}
+	u := min(controls.width/880, controls.height/640)
+	return rectangle{x: controls.x + controls.width - 58*u, y: controls.y + 16*u, width: 42 * u, height: 42 * u}
 }
 
 func profileCloseRect(profile rectangle) rectangle {
-	scale := profile.width / profileReferenceWidth
-	return rectangle{
-		x:      profile.x + (profileReferenceWidth-profileContentInset-profileCloseWidth)*scale,
-		y:      profile.y + 14*scale,
-		width:  profileCloseWidth * scale,
-		height: 34 * scale,
-	}
+	u := min(profile.width/940, profile.height/590)
+	return rectangle{x: profile.x + profile.width - 58*u, y: profile.y + 16*u, width: 42 * u, height: 42 * u}
 }
 
 func layoutFor(width, height int, userScale float64) interfaceLayout {
@@ -174,38 +154,33 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 	s := float32(math.Max(.75, math.Min(1.5, userScale)))
 	w, h := float32(width), float32(height)
 	margin := min(float32(48), max(float32(20), min(w, h)*.04))
-	consoleScale := min(s, (w-2*margin)/760, (h*.45-margin)/300)
-	if w <= 1280 {
-		consoleScale = min(consoleScale, 1)
-	}
-	consoleWidth := 700 * consoleScale
-	minimapSize := min(268*consoleScale, consoleWidth*.44)
-	consoleHeight := max(250*consoleScale, minimapSize+16*consoleScale)
-	consoleX := w/2 - consoleWidth/2
-	consoleY := h - margin - consoleHeight
-	consoleBounds := rectangle{x: consoleX, y: consoleY, width: consoleWidth, height: consoleHeight}
-	minimap := rectangle{x: w/2 - minimapSize/2, y: consoleY + 8*consoleScale, width: minimapSize, height: minimapSize}
+	flightScale := min(s, max(float32(.75), (w-2*margin)/1240), max(float32(.75), (h-2*margin)/680))
+	bottom := h - 24*flightScale
+	dockWidth := min(620*flightScale, max(360*flightScale, w-2*(margin+278*flightScale+18*flightScale)))
+	dock := rectangle{x: (w - dockWidth) / 2, y: bottom - 58*flightScale, width: dockWidth, height: 58 * flightScale}
+	risk := rectangle{x: dock.x, y: dock.y - 66*flightScale, width: dock.width, height: 56 * flightScale}
+	chatWidth := min(374*flightScale, max(260*flightScale, (w-dockWidth)/2-margin-18*flightScale))
+	chatCollapsed := rectangle{x: margin, y: bottom - 82*flightScale, width: chatWidth, height: 82 * flightScale}
+	chatExpanded := rectangle{x: margin, y: bottom - 254*flightScale, width: min(404*flightScale, w-2*margin), height: 254 * flightScale}
+	buttonSize := 48 * flightScale
+	settingsButton := rectangle{x: w - margin - buttonSize, y: bottom - buttonSize, width: buttonSize, height: buttonSize}
+	mapButton := rectangle{x: settingsButton.x - buttonSize - 10*flightScale, y: settingsButton.y, width: buttonSize, height: buttonSize}
+	radarSize := min(248*flightScale, h*.34)
+	debugRadar := rectangle{x: w - margin - radarSize, y: settingsButton.y - 16*flightScale - radarSize, width: radarSize, height: radarSize}
+	returnChip := rectangle{x: (w - 390*flightScale) / 2, y: margin, width: 390 * flightScale, height: 46 * flightScale}
 
-	chatToggle, mapButton, settingsButton, diagnosticsButton := hudControlRects(width, height, margin)
-
-	chatWidth := min(340*s, w*.3)
-	chatHeight := min(110*s, max(72, consoleY-margin-12))
-	chatY := consoleY - chatHeight - 10
-
-	diagnosticsWidth := min(380*s, w*.28)
-	diagnosticsHeight := min(200*s, h*.26)
-	mapWidth := min(1320*s, w-2*margin)
-	mapHeight := min(920*s, h-2*margin)
-	stationScale := min(s, (w-2*margin)/1120, (h-2*margin)/780)
-	stationWidth := 1120 * stationScale
-	stationHeight := 780 * stationScale
+	mapWidth := min(1020*s, w-72)
+	mapHeight := min(650*s, h-72)
+	stationScale := min(s, (w-64)/1080, (h-64)/690)
+	stationWidth := 1080 * stationScale
+	stationHeight := 690 * stationScale
 	if stationHeight > h-2*margin {
 		stationHeight = h - 2*margin
-		stationWidth = stationHeight * 1120 / 780
+		stationWidth = stationHeight * 1080 / 690
 	}
 	stationX := w/2 - stationWidth/2
-	stationY := h - margin - stationHeight
-	profileScale := min(s, (w-2*margin)/profileReferenceWidth, (h-2*margin)/profileReferenceHeight)
+	stationY := h/2 - stationHeight/2
+	profileScale := min(s, (w-64)/profileReferenceWidth, (h-64)/profileReferenceHeight)
 	profileWidth := profileReferenceWidth * profileScale
 	profileHeight := profileReferenceHeight * profileScale
 	controlsWidth := min(880*s, w-2*margin)
@@ -213,22 +188,19 @@ func layoutFor(width, height int, userScale float64) interfaceLayout {
 
 	notificationWidth := min(340, w*.34)
 	return interfaceLayout{
-		Scale:   s,
-		FlightConsole: flightConsoleLayout{Bounds: consoleBounds, Minimap: minimap},
-		Chat:    rectangle{x: margin, y: chatY, width: chatWidth, height: chatHeight},
-		Map:     rectangle{x: w/2 - mapWidth/2, y: h/2 - mapHeight/2, width: mapWidth, height: mapHeight},
-		Diagnostics: rectangle{x: w - margin - diagnosticsWidth, y: margin, width: diagnosticsWidth, height: diagnosticsHeight},
-		Station: rectangle{x: stationX, y: stationY, width: stationWidth, height: stationHeight},
-		Profile: rectangle{x: w - margin - profileWidth, y: h/2 - profileHeight/2, width: profileWidth, height: profileHeight},
+		Scale: s,
+		Flight: adaptiveFlightLayout{
+			Dock: dock, Risk: risk, ChatCollapsed: chatCollapsed, ChatExpanded: chatExpanded,
+			MapButton: mapButton, SettingsButton: settingsButton, DebugRadar: debugRadar, ReturnChip: returnChip,
+		},
+		Map:      rectangle{x: w/2 - mapWidth/2, y: h/2 - mapHeight/2, width: mapWidth, height: mapHeight},
+		Station:  rectangle{x: stationX, y: stationY, width: stationWidth, height: stationHeight},
+		Profile:  rectangle{x: w/2 - profileWidth/2, y: h/2 - profileHeight/2, width: profileWidth, height: profileHeight},
 		Controls: rectangle{x: w/2 - controlsWidth/2, y: h/2 - controlsHeight/2, width: controlsWidth, height: controlsHeight},
 		Notifications: rectangle{
 			x: w/2 - notificationWidth/2, y: margin,
-			width: notificationWidth, height: min(150, consoleY-margin-8),
+			width: notificationWidth, height: min(150, dock.y-margin-8),
 		},
-		ChatToggle:        chatToggle,
-		MapButton:         mapButton,
-		SettingsButton:    settingsButton,
-		DiagnosticsButton: diagnosticsButton,
 	}
 }
 
@@ -254,21 +226,17 @@ type controlReferenceLine struct {
 
 func controlReference(settings Settings) []controlReferenceLine {
 	return []controlReferenceLine{
-		{Input: settings.Bindings["controls"], Action: "Open / close this control reference"},
-		{Input: "LMB empty space / hold", Action: "Travel / retarget destination"},
-		{Input: "LMB asteroid", Action: "Select asteroid target"},
-		{Input: settings.Bindings["mine"], Action: "Start / stop mining selected asteroid"},
-		{Input: settings.Bindings["station"], Action: "Return to station / open or close while docked"},
-		{Input: settings.Bindings["world_map"], Action: "Open / close world map outside station"},
-		{Input: "LMB saved map destination", Action: "Start autopilot"},
-		{Input: settings.Bindings["cancel_autopilot"], Action: "Cancel active autopilot"},
-		{Input: settings.Bindings["lock_heading"], Action: "Lock the held flight heading"},
-		{Input: "Enter", Action: "Open chat / send message"},
-		{Input: "LMB player or chat identity", Action: "Open player profile"},
-		{Input: settings.Bindings["settings"], Action: "Open / close local settings"},
-		{Input: settings.Bindings["diagnostics"], Action: "Toggle development diagnostics"},
-		{Input: "Escape", Action: "Close controls, station, or profile"},
-		{Input: "Tab in station", Action: "Open next station tab"},
+		{Input: settings.Bindings["controls"], Action: "Control reference"},
+		{Input: "LMB", Action: "Select asteroid target"},
+		{Input: settings.Bindings["mine"], Action: "Mining beam"},
+		{Input: settings.Bindings["station"], Action: "Station"},
+		{Input: settings.Bindings["world_map"], Action: "Personal map"},
+		{Input: "LMB", Action: "Start autopilot"},
+		{Input: settings.Bindings["cancel_autopilot"], Action: "Cancel autopilot"},
+		{Input: settings.Bindings["lock_heading"], Action: "Heading lock"},
+		{Input: "Enter", Action: "Global chat"},
+		{Input: "LMB", Action: "Public profile"},
+		{Input: settings.Bindings["settings"], Action: "Settings"},
 	}
 }
 
@@ -380,24 +348,3 @@ func (s *frameStats) finish(now time.Time) {
 	s.Last = now
 	s.Frames++
 }
-
-func diagnosticLines(fps float64, update, draw, ping time.Duration, inboundMessages, inboundBytes uint64, subscribed int, content, correction string) []string {
-	return []string{
-		fmt.Sprintf("FPS %.0f  FRAME %.2f ms", fps, durationMillis(update+draw)),
-		fmt.Sprintf("UPDATE %.2f ms  DRAW %.2f ms", durationMillis(update), durationMillis(draw)),
-		fmt.Sprintf("PING %.0f ms", durationMillis(ping)),
-		fmt.Sprintf("TRAFFIC IN %d msg / %d B  OUT unavailable", inboundMessages, inboundBytes), fmt.Sprintf("ENTITIES %d subscribed  VISIBLE/DRAWN unavailable", subscribed),
-		"INTEREST server-filtered  GRID unavailable", "CONTENT " + content,
-		"CORRECTION " + correction,
-	}
-}
-
-func diagnosticLineStep(height float32, count int) float32 {
-	if count <= 1 {
-		return 0
-	}
-	// Reserve enough bottom room for the font's descent even when the panel is
-	// height-capped on short windows.
-	return min(28, max(16, (height-34)/float32(count-1)))
-}
-func durationMillis(v time.Duration) float64 { return float64(v) / float64(time.Millisecond) }

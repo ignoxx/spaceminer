@@ -42,7 +42,7 @@ func TestForegroundSpaceVeilIsCloserThanWorldObjects(t *testing.T) {
 }
 
 func TestAsteroidAndWorldVignetteShadersCompile(t *testing.T) {
-	for _, logicalPath := range []string{AsteroidShaderPath, WorldVignetteShaderPath, HullCrisisShaderPath} {
+	for _, logicalPath := range []string{AsteroidShaderPath, WorldVignetteShaderPath} {
 		source, err := os.ReadFile(filepath.Join("..", "..", "..", "assets", filepath.FromSlash(logicalPath)))
 		if err != nil {
 			t.Fatal(err)

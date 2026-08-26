@@ -2,29 +2,74 @@ package ebitenapp
 
 import (
 	"math"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
-
-	"github.com/ignoxx/spaceminer/internal/movement"
-	"github.com/ignoxx/spaceminer/internal/session"
 )
 
 func TestSettingsRoundTripAndNormalize(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "settings.json")
 	want := DefaultSettings()
+	// Runtime scale overrides are intentionally not player settings.
 	want.UIScale = 1.25
 	want.TextScale = 1.1
 	want.Bindings["mine"] = "M"
 	if err := SaveSettings(path, want); err != nil {
 		t.Fatal(err)
 	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "ui_scale") || strings.Contains(string(data), "text_scale") {
+		t.Fatalf("retired scale feature remained in persisted settings: %s", data)
+	}
 	got, err := LoadSettings(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.UIScale != 1.25 || got.TextScale != 1.1 || got.Bindings["mine"] != "M" {
+	if got.UIScale != 1 || got.TextScale != 1 || got.Bindings["mine"] != "M" {
 		t.Fatalf("loaded settings = %+v", got)
+	}
+}
+
+func TestRetiredPlayerScalesNormalizeToAuthoredPresentation(t *testing.T) {
+	settings := DefaultSettings()
+	settings.UIScale, settings.TextScale = 1.5, .85
+	settings.normalize()
+	if settings.UIScale != 1 || settings.TextScale != 1 {
+		t.Fatalf("retired scales survived normalization: UI %.2f text %.2f", settings.UIScale, settings.TextScale)
+	}
+	if _, ok := settingsSliderSpecFor("ui_scale"); ok {
+		t.Fatal("retired UI scale still exposed a slider specification")
+	}
+	if _, ok := settingsSliderSpecFor("text_scale"); ok {
+		t.Fatal("retired text scale still exposed a slider specification")
+	}
+}
+
+func TestGalleryToggleAnimatesWithoutChangingGeometry(t *testing.T) {
+	bounds := rectangle{x: 10, y: 20, width: 46, height: 20}
+	trackOff, knobOff := galleryToggleGeometry(bounds, 0)
+	trackMid, knobMid := galleryToggleGeometry(bounds, .5)
+	trackOn, knobOn := galleryToggleGeometry(bounds, 1)
+	if trackOff != trackMid || trackMid != trackOn {
+		t.Fatalf("toggle track changed during animation: off=%+v mid=%+v on=%+v", trackOff, trackMid, trackOn)
+	}
+	if knobOff.width != knobMid.width || knobMid.width != knobOn.width || knobOff.height != knobOn.height {
+		t.Fatalf("toggle knob resized during animation: off=%+v mid=%+v on=%+v", knobOff, knobMid, knobOn)
+	}
+	if !(knobOff.x < knobMid.x && knobMid.x < knobOn.x) {
+		t.Fatalf("toggle knob did not travel horizontally: off=%+v mid=%+v on=%+v", knobOff, knobMid, knobOn)
+	}
+
+	base := time.Unix(10, 0)
+	g := &game{galleryMotion: map[string]galleryMotionValue{"switch": {value: 0, updated: base}}}
+	progress := g.galleryAnimate("switch", 1, 160*time.Millisecond, base.Add(20*time.Millisecond))
+	if progress <= 0 || progress >= 1 {
+		t.Fatalf("toggle animation skipped its transition: %.3f", progress)
 	}
 }
 
@@ -36,8 +81,6 @@ func TestSettingsSlidersExposeFineMouseRanges(t *testing.T) {
 		midpoint float64
 	}{
 		{action: "volume", minimum: 0, maximum: 1, midpoint: .5},
-		{action: "ui_scale", minimum: .75, maximum: 1.5, midpoint: 1.13},
-		{action: "text_scale", minimum: .85, maximum: 1.4, midpoint: 1.13},
 	} {
 		t.Run(test.action, func(t *testing.T) {
 			minimum, ok := settingsSliderValue(test.action, 0)
@@ -59,24 +102,41 @@ func TestSettingsSlidersExposeFineMouseRanges(t *testing.T) {
 func TestSettingsSliderUpdatesWhileMouseIsHeld(t *testing.T) {
 	g := &game{settings: DefaultSettings(), settingsOpen: true, width: 1280, height: 720}
 	layout := settingsPanelLayout(layoutFor(g.width, g.height, g.settings.UIScale).Map)
-	track := settingsSliderTrack(layout.Rows["ui_scale"])
+	track := settingsSliderTrack(layout.Rows["volume"])
 	if err := g.updatePointer(time.Unix(1, 0), int(track.x), int(track.y), true, true); err != nil {
 		t.Fatal(err)
 	}
-	if g.settingsSlider != "ui_scale" || g.settings.UIScale != .75 {
-		t.Fatalf("slider start = %q, HUD scale %.2f; want ui_scale/.75", g.settingsSlider, g.settings.UIScale)
+	if g.settingsSlider != "volume" || g.settings.MasterVolume != 0 {
+		t.Fatalf("slider start = %q, volume %.2f; want volume/0", g.settingsSlider, g.settings.MasterVolume)
 	}
 	if err := g.updatePointer(time.Unix(1, 0), int(track.x+track.width/2), int(track.y), false, true); err != nil {
 		t.Fatal(err)
 	}
-	if g.settings.UIScale < 1.1 || g.settings.UIScale > 1.15 {
-		t.Fatalf("held slider HUD scale = %.2f, want ~1.13", g.settings.UIScale)
+	if g.settings.MasterVolume < .49 || g.settings.MasterVolume > .51 {
+		t.Fatalf("held slider volume = %.2f, want ~.50", g.settings.MasterVolume)
 	}
 	if err := g.updatePointer(time.Unix(1, 0), int(track.x+track.width/2), int(track.y), false, false); err != nil {
 		t.Fatal(err)
 	}
 	if g.settingsSlider != "" {
 		t.Fatalf("slider remained active after release: %q", g.settingsSlider)
+	}
+	if g.bindingFeedback != "" {
+		t.Fatalf("volume slider leaked feedback into command keys: %q", g.bindingFeedback)
+	}
+}
+
+func TestSettingsQualitySegmentsSelectTheirOwnValue(t *testing.T) {
+	g := &game{settings: DefaultSettings(), settingsOpen: true, width: 1280, height: 720}
+	layout := settingsPanelLayout(layoutFor(g.width, g.height, g.settings.UIScale).Map)
+	control := settingsQualityControl(layout.Rows["quality"])
+	wants := []string{backgroundQualityLow, backgroundQualityMedium, backgroundQualityHigh}
+	for index, want := range wants {
+		x := control.x + (float32(index)+.5)*control.width/3
+		g.handleSettingsClick(x, control.y+control.height/2, layoutFor(g.width, g.height, g.settings.UIScale))
+		if g.settings.BackgroundQuality != want {
+			t.Fatalf("segment %d selected %q, want %q", index, g.settings.BackgroundQuality, want)
+		}
 	}
 }
 
@@ -137,38 +197,31 @@ func TestSettingsNormalizationRepairsPersistedCollisionsDeterministically(t *tes
 func TestResponsiveLayoutKeepsPanelsEdgeAnchored(t *testing.T) {
 	standard := layoutFor(2560, 1440, 1)
 	wide := layoutFor(3440, 1440, 1)
-	if standard.Chat.x != wide.Chat.x {
+	if standard.Flight.ChatCollapsed.x != wide.Flight.ChatCollapsed.x {
 		t.Fatal("chat moved away from its edge anchor on ultrawide layout")
 	}
-	if got := wide.FlightConsole.Bounds.x + wide.FlightConsole.Bounds.width/2; math.Abs(float64(got-1720)) > .001 {
-		t.Fatalf("bottom console center = %.1f, want 1720", got)
+	if got := wide.Flight.Dock.x + wide.Flight.Dock.width/2; math.Abs(float64(got-1720)) > .001 {
+		t.Fatalf("bottom dock center = %.1f, want 1720", got)
 	}
-	if got := wide.SettingsButton.x + wide.SettingsButton.width; got > 3440 || got < 3440-92 {
-		t.Fatalf("rail right anchor = %.1f, want near 3440", got)
+	if got := wide.Flight.SettingsButton.x + wide.Flight.SettingsButton.width; got > 3440 || got < 3440-92 {
+		t.Fatalf("settings right anchor = %.1f, want near 3440", got)
 	}
 	if got := wide.Notifications.x + wide.Notifications.width/2; math.Abs(float64(got-float32(3440)/2)) > 2 {
 		t.Fatalf("notifications not top-centered on ultrawide: center=%.1f", got)
 	}
 }
 
-func TestFlightConsoleIsBottomCenteredAndExpeditionChromeIsEdgeAnchored(t *testing.T) {
+func TestAdaptiveDockIsBottomCenteredAndFlightActionsAreEdgeAnchored(t *testing.T) {
 	for _, size := range [][2]int{{1280, 720}, {1506, 947}, {2560, 1440}, {3440, 1440}} {
 		layout := layoutFor(size[0], size[1], 1)
-		if got := layout.FlightConsole.Bounds.x + layout.FlightConsole.Bounds.width/2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
-			t.Fatalf("%dx%d console center %.1f, want %.1f", size[0], size[1], got, float32(size[0])/2)
+		if got := layout.Flight.Dock.x + layout.Flight.Dock.width/2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
+			t.Fatalf("%dx%d dock center %.1f, want %.1f", size[0], size[1], got, float32(size[0])/2)
 		}
-		if got := layout.FlightConsole.Minimap.x + layout.FlightConsole.Minimap.width/2; math.Abs(float64(got-float32(size[0])/2)) > .001 {
-			t.Fatalf("%dx%d radar center %.1f, want %.1f", size[0], size[1], got, float32(size[0])/2)
+		if layout.Flight.MapButton.width <= 0 || layout.Flight.MapButton.height <= 0 || layout.Flight.SettingsButton.width <= 0 {
+			t.Fatalf("%dx%d action buttons missing: map=%+v settings=%+v", size[0], size[1], layout.Flight.MapButton, layout.Flight.SettingsButton)
 		}
-		if !layout.FlightConsole.Bounds.contains(layout.FlightConsole.Minimap.x, layout.FlightConsole.Minimap.y) ||
-			!layout.FlightConsole.Bounds.contains(layout.FlightConsole.Minimap.x+layout.FlightConsole.Minimap.width, layout.FlightConsole.Minimap.y+layout.FlightConsole.Minimap.height) {
-			t.Fatalf("%dx%d radar escaped composed console: console=%+v radar=%+v", size[0], size[1], layout.FlightConsole.Bounds, layout.FlightConsole.Minimap)
-		}
-		if layout.MapButton.width <= 0 || layout.MapButton.height <= 0 || layout.SettingsButton.width <= 0 {
-			t.Fatalf("%dx%d rail buttons missing: map=%+v settings=%+v", size[0], size[1], layout.MapButton, layout.SettingsButton)
-		}
-		if layout.Chat.y >= layout.FlightConsole.Bounds.y {
-			t.Fatalf("%dx%d chat sits on top of console", size[0], size[1])
+		if layout.Flight.Dock.y+layout.Flight.Dock.height > float32(size[1]) || layout.Flight.ChatCollapsed.y+layout.Flight.ChatCollapsed.height > float32(size[1]) {
+			t.Fatalf("%dx%d bottom chrome escaped viewport", size[0], size[1])
 		}
 	}
 }
@@ -188,9 +241,9 @@ func TestPanelModesNormalizeAndToggleWithoutLosingPersistedChoice(t *testing.T) 
 	}
 }
 
-func TestSettingsLayoutExposesGameCategoriesAndHeadingBinding(t *testing.T) {
+func TestSettingsLayoutExposesAuthoredCardsAndBindings(t *testing.T) {
 	layout := settingsPanelLayout(layoutFor(1280, 720, 1).Map)
-	for _, action := range []string{"vsync", "volume", "ui_scale", "chat", "lock_heading", "mine", "world_map"} {
+	for _, action := range []string{"vsync", "background", "reduced", "quality", "volume", "lock_heading", "mine", "world_map"} {
 		row, ok := layout.Rows[action]
 		if !ok || !layout.Panel.contains(row.x, row.y) || !layout.Panel.contains(row.x+row.width, row.y+row.height) {
 			t.Fatalf("%s row missing or outside settings panel: %+v", action, row)
@@ -198,26 +251,26 @@ func TestSettingsLayoutExposesGameCategoriesAndHeadingBinding(t *testing.T) {
 	}
 }
 
-func TestSettingsRowsStayInsideTheirColumns(t *testing.T) {
+func TestSettingsRowsStayInsideTheirCards(t *testing.T) {
 	for _, size := range [][2]int{{1280, 720}, {1600, 900}, {2560, 1440}} {
 		for _, userScale := range []float64{.75, 1, 1.5} {
 			layout := settingsPanelLayout(layoutFor(size[0], size[1], userScale).Map)
-			columns := map[string]rectangle{
-				"display":   layout.Display,
-				"interface": layout.Interface,
-				"controls":  layout.Controls,
+			cards := map[string]rectangle{
+				"world":    layout.World,
+				"audio":    layout.Audio,
+				"bindings": layout.KeyBindings,
 			}
 			groups := map[string][]string{
-				"display":   {"vsync", "volume", "background", "quality", "reduced"},
-				"interface": {"ui_scale", "text_scale", "indicators", "chat"},
-				"controls":  {"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "diagnostics", "settings", "controls"},
+				"world":    {"vsync", "background", "quality", "reduced"},
+				"audio":    {"volume"},
+				"bindings": {"lock_heading", "mine", "world_map", "cancel_autopilot", "station", "settings", "controls"},
 			}
-			for columnName, names := range groups {
-				column := columns[columnName]
+			for cardName, names := range groups {
+				card := cards[cardName]
 				for _, name := range names {
 					row := layout.Rows[name]
-					if row.x < column.x || row.y < column.y || row.x+row.width > column.x+column.width || row.y+row.height > column.y+column.height {
-						t.Fatalf("%dx%d scale %.2f %s row escaped %s column: row=%+v column=%+v", size[0], size[1], userScale, name, columnName, row, column)
+					if row.x < card.x || row.y < card.y || row.x+row.width > card.x+card.width || row.y+row.height > card.y+card.height {
+						t.Fatalf("%dx%d scale %.2f %s row escaped %s card: row=%+v card=%+v", size[0], size[1], userScale, name, cardName, row, card)
 					}
 				}
 			}
@@ -234,8 +287,9 @@ func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
 		for _, scale := range []float64{.75, 1, 1.5} {
 			layout := layoutFor(size[0], size[1], scale)
 			panels := map[string]rectangle{
-				"console": layout.FlightConsole.Bounds, "chat": layout.Chat, "minimap": layout.FlightConsole.Minimap,
-				"map": layout.Map, "diagnostics": layout.Diagnostics, "station": layout.Station,
+				"dock": layout.Flight.Dock, "risk": layout.Flight.Risk, "chat": layout.Flight.ChatCollapsed,
+				"map-button": layout.Flight.MapButton, "settings-button": layout.Flight.SettingsButton, "radar": layout.Flight.DebugRadar,
+				"map": layout.Map, "station": layout.Station,
 				"profile": layout.Profile, "controls": layout.Controls, "notifications": layout.Notifications,
 			}
 			for name, panel := range panels {
@@ -244,13 +298,13 @@ func TestResponsiveLayoutBoundsPanelsAndPreservesWorldCenter(t *testing.T) {
 					t.Fatalf("%dx%d scale %.2f %s outside viewport: %+v", size[0], size[1], scale, name, panel)
 				}
 			}
-			for _, pair := range [][2]string{{"console", "chat"}, {"chat", "minimap"}} {
+			for _, pair := range [][2]string{{"dock", "chat"}, {"dock", "map-button"}, {"map-button", "settings-button"}} {
 				if overlaps(panels[pair[0]], panels[pair[1]]) {
 					t.Fatalf("%dx%d scale %.2f default panels overlap: %s/%s", size[0], size[1], scale, pair[0], pair[1])
 				}
 			}
 			centerX, centerY := float32(size[0])/2, float32(size[1])/2
-			if layout.FlightConsole.Bounds.contains(centerX, centerY) || layout.Chat.contains(centerX, centerY) {
+			if layout.Flight.Dock.contains(centerX, centerY) || layout.Flight.ChatCollapsed.contains(centerX, centerY) {
 				t.Fatalf("%dx%d scale %.2f essential panel obscures exact world center", size[0], size[1], scale)
 			}
 		}
@@ -276,17 +330,6 @@ func TestPublicProfileKeepsReferenceGeometryAtSupportedSizes(t *testing.T) {
 	}
 }
 
-func TestSmallViewportRadarRemainsLargeAndInsideConsole(t *testing.T) {
-	layout := layoutFor(1280, 720, 1)
-	if layout.FlightConsole.Minimap.width < 240 {
-		t.Fatalf("small radar diameter %.1f is no longer the console focus", layout.FlightConsole.Minimap.width)
-	}
-	if !layout.FlightConsole.Bounds.contains(layout.FlightConsole.Minimap.x, layout.FlightConsole.Minimap.y) ||
-		!layout.FlightConsole.Bounds.contains(layout.FlightConsole.Minimap.x+layout.FlightConsole.Minimap.width, layout.FlightConsole.Minimap.y+layout.FlightConsole.Minimap.height) {
-		t.Fatalf("small radar escaped console: console=%+v radar=%+v", layout.FlightConsole.Bounds, layout.FlightConsole.Minimap)
-	}
-}
-
 func TestSmallViewportNotificationsStayTopCentered(t *testing.T) {
 	layout := layoutFor(1280, 720, 1)
 	overlaps := func(a, b rectangle) bool {
@@ -304,8 +347,8 @@ func TestSmallViewportNotificationsStayTopCentered(t *testing.T) {
 		if r.y < layout.Notifications.y {
 			t.Fatalf("notification above reserved area: %+v", r)
 		}
-		if overlaps(r, layout.SettingsButton) || overlaps(r, layout.Diagnostics) {
-			t.Fatalf("notification overlaps rail or diagnostics: %+v", r)
+		if overlaps(r, layout.Flight.SettingsButton) {
+			t.Fatalf("notification overlaps settings action: %+v", r)
 		}
 	}
 }
@@ -313,14 +356,14 @@ func TestSmallViewportNotificationsStayTopCentered(t *testing.T) {
 func TestSmallViewportCapsUIScaleWithoutCompoundingTextScale(t *testing.T) {
 	normal := layoutFor(1280, 720, 1)
 	enlarged := layoutFor(1280, 720, 1.5)
-	if enlarged.FlightConsole.Bounds.width != normal.FlightConsole.Bounds.width {
-		t.Fatalf("small viewport compounded console scale: normal=%+v enlarged=%+v", normal.FlightConsole.Bounds, enlarged.FlightConsole.Bounds)
+	if enlarged.Flight.Dock.width != normal.Flight.Dock.width {
+		t.Fatalf("small viewport compounded dock scale: normal=%+v enlarged=%+v", normal.Flight.Dock, enlarged.Flight.Dock)
 	}
-	if got := responsiveTextScale(1.4, enlarged.FlightConsole.Bounds.width, 650); got > 1.4 {
+	if got := responsiveTextScale(1.4, enlarged.Flight.Dock.width, 650); got > 1.4 {
 		t.Fatalf("automatic layout enlarged text scale to %.2f", got)
 	}
 	stationRatio := enlarged.Station.width / enlarged.Station.height
-	if math.Abs(float64(stationRatio-1120.0/780.0)) > .001 {
+	if math.Abs(float64(stationRatio-1080.0/690.0)) > .001 {
 		t.Fatalf("small station aspect ratio = %.3f", stationRatio)
 	}
 }
@@ -333,37 +376,5 @@ func TestNotificationTimingUsesElapsedTime(t *testing.T) {
 	}
 	if got := visibleNotifications(values, now, true); len(got) != 0 {
 		t.Fatalf("reduced visible = %+v", got)
-	}
-}
-
-func TestDiagnosticsReportUnavailableValuesHonestly(t *testing.T) {
-	lines := diagnosticLines(144, time.Millisecond, 2*time.Millisecond, 20*time.Millisecond, 8, 512, 12, "rev-1", "#2 gradual  error 4.00 GU  applied 1.00 GU")
-	if lines[3] != "TRAFFIC IN 8 msg / 512 B  OUT unavailable" || lines[5] != "INTEREST server-filtered  GRID unavailable" {
-		t.Fatalf("lines = %v", lines)
-	}
-	if lines[4] != "ENTITIES 12 subscribed  VISIBLE/DRAWN unavailable" || lines[7] != "CORRECTION #2 gradual  error 4.00 GU  applied 1.00 GU" {
-		t.Fatalf("truthful lines = %v", lines)
-	}
-}
-
-func TestDiagnosticsFitEveryRowInsideShortPanel(t *testing.T) {
-	height := float32(192)
-	count := len(diagnosticLines(144, time.Millisecond, 2*time.Millisecond, 20*time.Millisecond, 8, 512, 12, "rev-1", "arrival ease"))
-	step := diagnosticLineStep(height, count)
-	if bottom := 12 + float32(count-1)*step + 18; bottom > height {
-		t.Fatalf("diagnostic rows end at %.1f outside %.1f panel", bottom, height)
-	}
-}
-
-func TestRadiationStatusExplainsSafeShieldedAndDamagingStates(t *testing.T) {
-	world := session.WorldDefinition{StationX: 100, StationY: 50, SafeZoneRadius: 6000}
-	if got := radiationStatus(movement.Point{X: 2100, Y: 50}, world, 0, 0); got != "RADIATION SAFE  ·  4000 GU TO HAZARD" {
-		t.Fatalf("safe status = %q", got)
-	}
-	if got := radiationStatus(movement.Point{X: 6200, Y: 50}, world, 1, 2); got != "RADIATION SHIELDED  1.0 / 2.0" {
-		t.Fatalf("shielded status = %q", got)
-	}
-	if got := radiationStatus(movement.Point{X: 6200, Y: 50}, world, 3, 2); got != "RADIATION HULL DAMAGE  3.0 / 2.0" {
-		t.Fatalf("damaging status = %q", got)
 	}
 }

@@ -1,0 +1,49 @@
+//kage:unit pixels
+
+package main
+
+var Fill vec4
+var Border vec4
+var Highlight vec4
+var SurfaceSize vec2
+var Radius float
+var BorderWidth float
+var GlassTint float
+var RimLight float
+
+func roundedDistance(position, size vec2, radius float) float {
+	q := abs(position-size*0.5) - (size*0.5-radius)
+	return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	position := srcPos
+	size := SurfaceSize
+	distance := roundedDistance(position, size, Radius)
+	coverage := smoothstep(0.85, -0.85, distance)
+	if coverage <= 0.0 {
+		return vec4(0.0)
+	}
+
+	uv := position/max(size, vec2(1.0))
+	// Very quiet top-to-bottom tint: material, not a glossy plastic gradient.
+	vertical := (1.0-uv.y)*GlassTint
+	fillRGB := Fill.rgb + vec3(vertical*0.035, vertical*0.080, vertical*0.095)
+
+	inside := max(-distance, 0.0)
+	borderMask := 1.0-smoothstep(0.15, BorderWidth+0.9, inside)
+	topMask := pow(clamp(1.0-uv.y, 0.0, 1.0), 12.0)
+	rimMask := borderMask*topMask*RimLight
+
+	baseAlpha := Fill.a
+	rgb := fillRGB
+	rgb = mix(rgb, Border.rgb, borderMask*Border.a)
+	rgb = mix(rgb, Highlight.rgb, rimMask*Highlight.a)
+	alpha := max(baseAlpha, borderMask*Border.a)
+	alpha = max(alpha, rimMask*Highlight.a)
+	// Ebitengine shader outputs are premultiplied-alpha colours. Multiplying the
+	// final straight-space material colour by the covered alpha prevents bright
+	// fringes around translucent, antialiased glass edges.
+	outAlpha := alpha*coverage
+	return vec4(rgb*outAlpha, outAlpha)
+}

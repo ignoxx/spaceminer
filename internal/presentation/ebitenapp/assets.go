@@ -21,7 +21,7 @@ import (
 
 const (
 	showcaseSampleRate = 48000
-	UIFontAssetPath    = "fonts/Go-Regular.ttf"
+	UIFontAssetPath    = "fonts/InterVariable.ttf"
 	baseUIFontSize     = 14
 )
 
@@ -39,6 +39,7 @@ type shaderResource struct {
 
 type fontFaceKey struct {
 	size     int
+	weight   int
 	fallback bool
 }
 
@@ -99,12 +100,22 @@ func (r *fontRuntime) faceSize(scale float64) int {
 
 // faceAt returns a face at an explicit size in pixels.
 func (r *fontRuntime) faceAt(size int) text.Face {
+	return r.faceAtWeight(size, 450)
+}
+
+// faceAtWeight exposes the same Inter variable-font weights used by the
+// component gallery.  The built-in recovery face is intentionally left at its
+// native weight because it has no variable-font axis.
+func (r *fontRuntime) faceAtWeight(size, weight int) text.Face {
 	source, fallback := r.loadSource()
-	key := fontFaceKey{size: size, fallback: fallback}
+	key := fontFaceKey{size: size, weight: weight, fallback: fallback}
 	if face := r.faces[key]; face != nil {
 		return face
 	}
 	face := &text.GoTextFace{Source: source, Size: float64(size)}
+	if !fallback {
+		face.SetVariation(text.MustParseTag("wght"), float32(weight))
+	}
 	r.faces[key] = face
 	return face
 }

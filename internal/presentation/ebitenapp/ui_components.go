@@ -273,23 +273,32 @@ func newUIScrollBarStyle(p uiPalette) uiScrollBarStyle {
 }
 
 func drawUIScrollBar(screen *ebiten.Image, viewport rectangle, state scrollState, style uiScrollBarStyle) {
-	if !state.NeedsScroll() || viewport.height <= 0 {
+	track, thumb, ok := uiScrollBarGeometry(viewport, state, style)
+	if !ok {
 		return
 	}
-	track := rectangle{
+	vector.FillRect(screen, track.x, track.y, track.width, track.height, style.Track, false)
+	vector.FillRect(screen, thumb.x, thumb.y, thumb.width, thumb.height, style.Thumb, false)
+}
+
+func uiScrollBarGeometry(viewport rectangle, state scrollState, style uiScrollBarStyle) (track, thumb rectangle, ok bool) {
+	if !state.NeedsScroll() || viewport.height <= 0 {
+		return rectangle{}, rectangle{}, false
+	}
+	track = rectangle{
 		x:      viewport.x + viewport.width - style.Width - 1,
 		y:      viewport.y + style.Inset,
 		width:  style.Width,
 		height: max(10, viewport.height-2*style.Inset),
 	}
-	vector.FillRect(screen, track.x, track.y, track.width, track.height, style.Track, false)
-	thumbHeight := max(style.MinThumbHeight, track.height*viewport.height/state.contentHeight)
+	thumbHeight := min(track.height, max(style.MinThumbHeight, track.height*viewport.height/state.contentHeight))
 	progress := state.Offset() / state.maxOffset()
 	if style.Reverse {
 		progress = 1 - progress
 	}
 	thumbY := track.y + (track.height-thumbHeight)*progress
-	vector.FillRect(screen, track.x-2, thumbY, track.width+4, thumbHeight, style.Thumb, false)
+	thumb = rectangle{x: track.x - 2, y: thumbY, width: track.width + 4, height: thumbHeight}
+	return track, thumb, true
 }
 
 type uiViewportStyle struct {

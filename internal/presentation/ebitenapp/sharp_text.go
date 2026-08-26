@@ -33,6 +33,7 @@ const (
 type textSpriteKey struct {
 	text       string
 	size       int
+	weight     int
 	runtimeID  uint64
 	generation uint64
 }
@@ -45,12 +46,16 @@ type textSpriteCache struct {
 var activeTextSprites textSpriteCache
 
 func (c *textSpriteCache) get(value string, fonts *fontRuntime, scale float64) *ebiten.Image {
+	return c.getWeighted(value, fonts, scale, 450)
+}
+
+func (c *textSpriteCache) getWeighted(value string, fonts *fontRuntime, scale float64, weight int) *ebiten.Image {
 	size := fonts.faceSize(scale)
-	key := textSpriteKey{text: value, size: size, runtimeID: fonts.id, generation: fonts.generation}
+	key := textSpriteKey{text: value, size: size, weight: weight, runtimeID: fonts.id, generation: fonts.generation}
 	if img, ok := c.images[key]; ok {
 		return img
 	}
-	face := fonts.faceAt(size * int(textSupersample))
+	face := fonts.faceAtWeight(size*int(textSupersample), weight)
 	rendered := truncateToWidth(value, face, textSpriteMaxWidth)
 	width, height := text.Measure(rendered, face, 0)
 	imageWidth := max(1, int(math.Ceil(width)))

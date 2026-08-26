@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spaceminer UI Review"
+  short_description: "Verify every visual prototype change"
+  default_prompt: "Use $spaceminer-ui-review to verify and present this UI prototype change."
